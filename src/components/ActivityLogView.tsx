@@ -607,8 +607,6 @@ export default function ActivityLogView({ customers, products, invoices, payment
               <section className="overflow-hidden rounded-xl border border-slate-300 bg-white shadow-sm">
                 <div className="flex w-full flex-wrap items-center justify-between gap-2 bg-[#eaf1f8] px-3 py-3 text-right text-xs font-extrabold text-slate-800 sm:px-4 sm:text-sm">
                   <span className="flex items-center gap-2">
-                    <span className="rounded-full bg-blue-100 px-3 py-1 text-blue-900">بيع</span>
-                    <span className="rounded-full bg-emerald-100 px-3 py-1 text-emerald-900">تسديد</span>
                     <button
                       type="button"
                       aria-label={collapsedDays.has(group.date) ? "فتح تفاصيل " + formatDate(group.date) : "طي تفاصيل " + formatDate(group.date)}
@@ -624,6 +622,8 @@ export default function ActivityLogView({ customers, products, invoices, payment
                     >
                       <ChevronDown className={`h-4 w-4 shrink-0 transition-transform ${collapsedDays.has(group.date) ? "-rotate-90" : "rotate-0"}`} />
                     </button>
+                    <span className="rounded-full bg-blue-100 px-3 py-1 text-blue-900">بيع</span>
+                    <span className="rounded-full bg-emerald-100 px-3 py-1 text-emerald-900">تسديد</span>
                   </span>
                   <span className="flex flex-wrap items-center gap-2 text-[11px] sm:text-xs">
                     <span className="rounded-full bg-white/80 px-2.5 py-1 text-slate-700">الحركات: {(group.sales.length + group.payments.length).toLocaleString("en-US")}</span>
