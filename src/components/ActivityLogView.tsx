@@ -599,33 +599,36 @@ export default function ActivityLogView({ customers, products, invoices, payment
               </div>}
               <div className="flex items-center gap-3 py-1" aria-label={"تاريخ " + formatDate(group.date)}>
                 <span className="h-px flex-1 bg-blue-200" />
-                <button
-                  type="button"
-                  aria-expanded={!collapsedDays.has(group.date)}
-                  aria-controls={`activity-day-${group.date}`}
-                  onClick={() => setCollapsedDays(previous => {
-                    const next = new Set(previous);
-                    if (next.has(group.date)) next.delete(group.date);
-                    else next.add(group.date);
-                    return next;
-                  })}
-                  className="inline-flex items-center gap-2 rounded-full border border-blue-100 bg-blue-50 px-4 py-1.5 text-sm font-extrabold text-slate-700 shadow-sm transition-colors hover:bg-blue-100"
-                >
-                  <ChevronDown className={`h-4 w-4 shrink-0 transition-transform ${collapsedDays.has(group.date) ? "-rotate-90" : "rotate-0"}`} />
-                  <span>{formatDate(group.date)}</span>
-                </button>
+                <span className="rounded-full border border-blue-100 bg-blue-50 px-4 py-1.5 text-sm font-extrabold text-slate-700 shadow-sm">
+                  {formatDate(group.date)}
+                </span>
                 <span className="h-px flex-1 bg-blue-200" />
               </div>
               <section className="overflow-hidden rounded-xl border border-slate-300 bg-white shadow-sm">
                 <div className="flex w-full flex-wrap items-center justify-between gap-2 bg-[#eaf1f8] px-3 py-3 text-right text-xs font-extrabold text-slate-800 sm:px-4 sm:text-sm">
+                  <span className="flex items-center gap-2">
+                    <span className="rounded-full bg-blue-100 px-3 py-1 text-blue-900">بيع</span>
+                    <span className="rounded-full bg-emerald-100 px-3 py-1 text-emerald-900">تسديد</span>
+                    <button
+                      type="button"
+                      aria-label={collapsedDays.has(group.date) ? "فتح تفاصيل " + formatDate(group.date) : "طي تفاصيل " + formatDate(group.date)}
+                      aria-expanded={!collapsedDays.has(group.date)}
+                      aria-controls={`activity-day-${group.date}`}
+                      onClick={() => setCollapsedDays(previous => {
+                        const next = new Set(previous);
+                        if (next.has(group.date)) next.delete(group.date);
+                        else next.add(group.date);
+                        return next;
+                      })}
+                      className="rounded-full border border-slate-300 bg-white p-1.5 text-slate-600 shadow-sm transition-colors hover:bg-slate-50"
+                    >
+                      <ChevronDown className={`h-4 w-4 shrink-0 transition-transform ${collapsedDays.has(group.date) ? "-rotate-90" : "rotate-0"}`} />
+                    </button>
+                  </span>
                   <span className="flex flex-wrap items-center gap-2 text-[11px] sm:text-xs">
                     <span className="rounded-full bg-white/80 px-2.5 py-1 text-slate-700">الحركات: {(group.sales.length + group.payments.length).toLocaleString("en-US")}</span>
                     <span className="rounded-full bg-blue-100 px-2.5 py-1 text-blue-900">بيع: {group.sales.length.toLocaleString("en-US")}</span>
                     <span className="rounded-full bg-emerald-100 px-2.5 py-1 text-emerald-900">تسديد: {group.payments.length.toLocaleString("en-US")}</span>
-                  </span>
-                  <span className="flex items-center gap-2">
-                    <span className="rounded-full bg-blue-100 px-3 py-1 text-blue-900">بيع</span>
-                    <span className="rounded-full bg-emerald-100 px-3 py-1 text-emerald-900">تسديد</span>
                   </span>
                 </div>
 
