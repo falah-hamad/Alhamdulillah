@@ -169,7 +169,8 @@ export default function AIChatSettingsModal({
 
   return (
     <div className={embedded ? "w-full" : "fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-slate-900/60 backdrop-blur-xs"}>
-      <div className={embedded ? "bg-white  border border-slate-200  rounded-2xl shadow-sm w-full min-h-[70vh] flex flex-col overflow-hidden" : "bg-white  border border-slate-200  rounded-2xl sm:rounded-3xl shadow-2xl w-full max-w-3xl max-h-[92vh] flex flex-col overflow-hidden animate-in fade-in zoom-in-95 duration-200"}>
+      <div className={embedded ? "w-full min-w-0 flex flex-col" : "bg-white border border-slate-200 rounded-2xl sm:rounded-3xl shadow-2xl w-full max-w-3xl max-h-[92vh] flex flex-col overflow-hidden animate-in fade-in zoom-in-95 duration-200"}>
+        {!embedded && (
         {/* Header */}
         <div className="px-5 py-4 border-b border-slate-100  flex items-center justify-between bg-slate-50/70 ">
           <div className="flex items-center gap-2.5">
@@ -194,13 +195,15 @@ export default function AIChatSettingsModal({
           </button>
         </div>
 
+        )}
+
         {/* Tab Body */}
-        <div className="flex-1 overflow-y-auto p-4 sm:p-6 space-y-6">
+        <div className={embedded ? "flex-1 min-w-0 p-0" : "flex-1 overflow-y-auto p-4 sm:p-6 space-y-6"}>
 
           {/* 1. APPEARANCE TAB */}
           <details
             open={displayedTab === "appearance"} style={selectedSection ? { display: selectedSection === "appearance" ? undefined : "none" } : undefined}
-            className="group overflow-hidden rounded-2xl border border-slate-200 bg-white  "
+            className={selectedSection ? "group min-w-0" : "group overflow-hidden rounded-2xl border border-slate-200 bg-white"}
           >
             <summary
               hidden={Boolean(selectedSection)}
@@ -220,7 +223,7 @@ export default function AIChatSettingsModal({
               <ChevronDown className={`h-4 w-4 shrink-0 text-slate-500 transition-transform ${displayedTab === "appearance" ? "rotate-180" : ""}`} />
             </summary>
             {displayedTab === "appearance" && (
-              <div className="border-t border-slate-100 p-3 sm:p-5 ">
+              <div className={embedded ? "p-0" : "border-t border-slate-100 p-3 sm:p-5"}>
 
           {displayedTab === "appearance" && (
             <div className="space-y-5">
@@ -843,7 +846,7 @@ export default function AIChatSettingsModal({
         </div>
 
         {/* Modal Footer */}
-        <div className="px-5 py-3.5 border-t border-slate-100  bg-slate-50  flex items-center justify-between">
+        <div className={embedded ? "mt-4 flex items-center justify-between gap-3 border-t border-slate-100 py-4" : "px-5 py-3.5 border-t border-slate-100 bg-slate-50 flex items-center justify-between"}>
           <div className="text-xs text-slate-500 ">
             النموذج النشط: <strong className="text-blue-600 ">{tempSettings.selectedModel}</strong>
           </div>
