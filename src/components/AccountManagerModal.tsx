@@ -43,12 +43,25 @@ import {
   VolumeX,
   Eye,
   EyeOff,
+  Home,
+  Sparkles,
+  BookOpen,
+  AlertCircle,
+  Users,
+  Package,
+  Truck,
+  BarChart3,
+  Activity,
+  StickyNote,
 } from "lucide-react";
 import { useAuth } from "../contexts/AuthContext";
 import { CloudBackupItem, SystemSettings } from "../types";
 import { db, enableNetwork, waitForPendingWrites, uploadUserFile, deleteUserFileByUrl } from "../lib/firebase";
 import { requestNotificationPermissionDetailed, isFCMSupported } from "../lib/notifications";
 import { authenticateWithBiometrics, isNativeAndroid, pickNativeImageFile } from "../lib/native";
+import AIChatSettingsModal from "./ai/AIChatSettingsModal";
+import { AISettings, DEFAULT_AI_SETTINGS, ChatConversation } from "../types/aiChat";
+import { fetchUserAISettings, persistAISettings, fetchUserConversations, removeConversation } from "../lib/aiChatStorage";
 
 interface AccountManagerModalProps {
   isOpen: boolean;
@@ -96,18 +109,18 @@ type TabType =
   | "danger_zone";
 
 const APP_SECTION_SETTINGS = [
-  { id: "home", tab: "module_home", label: "الرئيسية" },
-  { id: "ai", tab: "module_ai", label: "المساعد الذكي" },
-  { id: "ledger", tab: "module_ledger", label: "سجل الديون" },
-  { id: "overdue", tab: "module_overdue", label: "المتأخرون" },
-  { id: "customers", tab: "module_customers", label: "بيانات العملاء" },
-  { id: "products", tab: "module_products", label: "البضائع" },
-  { id: "suppliers", tab: "module_suppliers", label: "الموردون" },
-  { id: "payments", tab: "module_payments", label: "الدفعات" },
-  { id: "stats", tab: "module_stats", label: "الإحصائيات" },
-  { id: "activityLog", tab: "module_activityLog", label: "سجل الحركات" },
-  { id: "downloads", tab: "module_downloads", label: "التنزيلات" },
-  { id: "notes", tab: "module_notes", label: "سجل الملاحظات" },
+  { id: "home", tab: "module_home", label: "الرئيسية", icon: Home },
+  { id: "ai", tab: "module_ai", label: "المساعد الذكي", icon: Sparkles },
+  { id: "ledger", tab: "module_ledger", label: "سجل الديون", icon: BookOpen },
+  { id: "overdue", tab: "module_overdue", label: "المتأخرون", icon: AlertCircle },
+  { id: "customers", tab: "module_customers", label: "بيانات العملاء", icon: Users },
+  { id: "products", tab: "module_products", label: "البضائع", icon: Package },
+  { id: "suppliers", tab: "module_suppliers", label: "الموردون", icon: Truck },
+  { id: "payments", tab: "module_payments", label: "الدفعات", icon: Coins },
+  { id: "stats", tab: "module_stats", label: "الإحصائيات", icon: BarChart3 },
+  { id: "activityLog", tab: "module_activityLog", label: "سجل الحركات", icon: Activity },
+  { id: "downloads", tab: "module_downloads", label: "التنزيلات", icon: Download },
+  { id: "notes", tab: "module_notes", label: "سجل الملاحظات", icon: StickyNote },
 ] as const;
 
 const ACCOUNT_SETTINGS_GROUPS: Array<{
@@ -187,6 +200,56 @@ export default function AccountManagerModal({
   const [activeTab, setActiveTab] = useState<TabType>("section_settings");
   const [accountBranchesOpen, setAccountBranchesOpen] = useState(false);
   const [activeAccountGroup, setActiveAccountGroup] = useState<string | null>(null);
+  useEffect(() => {
+    const handleOpenSettingsTab = (event: Event) => {
+      const tab = (event as CustomEvent<string>).detail;
+      if (tab === "module_ai") {
+        setActiveTab("module_ai");
+        setAccountBranchesOpen(false);
+      }
+    };
+    window.addEventListener("account-manager-open-tab", handleOpenSettingsTab as EventListener);
+    return () => window.removeEventListener("account-manager-open-tab", handleOpenSettingsTab as EventListener);
+  }, []);
+  const [aiSettings, setAiSettings] = useState<AISettings>(DEFAULT_AI_SETTINGS);
+  const [aiSettingsLoaded, setAiSettingsLoaded] = useState(false);
+  const [aiMessageFontSize, setAiMessageFontSize] = useState(16);
+  const [aiChatStyle, setAiChatStyle] = useState<"classic" | "soft" | "midnight" | "mint">("classic");
+  const [aiConversations, setAiConversations] = useState<ChatConversation[]>([]);
+  useEffect(() => {
+    if (!isOpen) return;
+    let cancelled = false;
+    setAiSettingsLoaded(false);
+    const userId = currentUser?.uid;
+    Promise.all([
+      fetchUserAISettings(userId).catch(() => DEFAULT_AI_SETTINGS),
+      fetchUserConversations(userId).catch(() => [] as ChatConversation[]),
+    ]).then(([savedSettings, savedConversations]) => {
+      if (cancelled) return;
+      setAiSettings(savedSettings);
+      setAiConversations(savedConversations);
+      try {
+        const raw = window.localStorage.getItem(`alhamd_ai_message_appearance_${userId || "guest"}`);
+        if (raw) {
+          const saved = JSON.parse(raw) as { messageFontSize?: number; chatStyle?: string };
+          if (typeof saved.messageFontSize === "number" && Number.isFinite(saved.messageFontSize)) {
+            setAiMessageFontSize(Math.max(5, Math.min(32, saved.messageFontSize)));
+          } else setAiMessageFontSize(16);
+          if (saved.chatStyle === "classic" || saved.chatStyle === "soft" || saved.chatStyle === "midnight" || saved.chatStyle === "mint") {
+            setAiChatStyle(saved.chatStyle);
+          } else setAiChatStyle("classic");
+        } else {
+          setAiMessageFontSize(16);
+          setAiChatStyle("classic");
+        }
+      } catch {
+        setAiMessageFontSize(16);
+        setAiChatStyle("classic");
+      }
+      setAiSettingsLoaded(true);
+    });
+    return () => { cancelled = true; };
+  }, [isOpen, currentUser?.uid]);
 
   // Device-only display mode; never written to Firebase or account settings.
   const [viewportMode, setViewportMode] = useState<"fixed" | "auto" | "flexible">(() => {
@@ -921,7 +984,7 @@ export default function AccountManagerModal({
                 onClick={() => setActiveTab(section.tab)}
                 className={`w-full flex items-center gap-2.5 px-3 py-2 rounded-lg text-xs font-medium text-right transition-colors ${activeTab === section.tab ? "bg-blue-600 text-white font-bold shadow-xs" : "text-slate-600 hover:bg-slate-200/50"}`}
               >
-                <SettingsIcon className="w-4 h-4 shrink-0" />
+                <section.icon className="w-4 h-4 shrink-0" />
                 <span>{section.label}</span>
               </button>
             ))}
@@ -995,15 +1058,83 @@ export default function AccountManagerModal({
               </div>
             )}
 
-            {(() => {
-              const section = APP_SECTION_SETTINGS.find(item => item.tab === activeTab);
-              return section ? (
-                <div className="space-y-2">
-                  <h3 className="text-sm font-bold text-slate-900">{section.label}</h3>
-                  <p className="text-xs text-slate-500">لا توجد إعدادات مضافة لهذا القسم حاليًا.</p>
-                </div>
-              ) : null;
-            })()}
+            {activeTab === "module_ai" && (
+              aiSettingsLoaded ? (
+                <AIChatSettingsModal
+                  isOpen
+                  embedded
+                  onClose={() => setActiveTab("section_settings")}
+                  settings={aiSettings}
+                  onSaveSettings={async (newSettings) => {
+                    setAiSettings(newSettings);
+                    try {
+                      await persistAISettings(newSettings, currentUser?.uid);
+                      window.localStorage.setItem(`alhamd_ai_message_appearance_${currentUser?.uid || "guest"}`, JSON.stringify({
+                        messageFontSize: aiMessageFontSize,
+                        chatStyle: aiChatStyle,
+                      }));
+                      window.dispatchEvent(new CustomEvent("alhamd-ai-settings-updated", {
+                        detail: { settings: newSettings, messageFontSize: aiMessageFontSize, chatStyle: aiChatStyle },
+                      }));
+                      showToast("تم حفظ إعدادات المساعد الذكي.");
+                    } catch (error) {
+                      showToast(error instanceof Error ? error.message : "تعذر حفظ إعدادات المساعد الذكي.", "error");
+                    }
+                  }}
+                  totalConversationsCount={aiConversations.length}
+                  totalMessagesCount={aiConversations.reduce((total, conversation) => total + conversation.messages.length, 0)}
+                  onExportAllConversations={async () => {
+                    try {
+                      const conversations = await fetchUserConversations(currentUser?.uid);
+                      const fileName = `سجل_محادثات_الذكاء_الاصطناعي_${new Date().toISOString().slice(0, 10)}.json`;
+                      const json = JSON.stringify(conversations, null, 2);
+                      if (isNativeAndroid()) {
+                        const { saveNativeJsonFile } = await import("../lib/native");
+                        await saveNativeJsonFile(fileName, json);
+                      } else {
+                        const blob = new Blob([json], { type: "application/json;charset=utf-8" });
+                        const url = URL.createObjectURL(blob);
+                        const link = document.createElement("a");
+                        link.href = url;
+                        link.download = fileName;
+                        document.body.appendChild(link);
+                        link.click();
+                        link.remove();
+                        window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+                      }
+                    } catch {
+                      showToast("تعذر تصدير سجل المحادثات.", "error");
+                    }
+                  }}
+                  onClearAllConversations={async () => {
+                    try {
+                      const conversations = await fetchUserConversations(currentUser?.uid);
+                      for (const conversation of conversations) {
+                        await removeConversation(conversation.id, currentUser?.uid);
+                      }
+                      setAiConversations([]);
+                      window.dispatchEvent(new Event("alhamd-ai-conversations-cleared"));
+                      showToast("تم مسح سجل محادثات المساعد الذكي.");
+                    } catch {
+                      showToast("تعذر مسح سجل المحادثات.", "error");
+                    }
+                  }}
+                  messageFontSize={aiMessageFontSize}
+                  onMessageFontSizeChange={setAiMessageFontSize}
+                  chatStyle={aiChatStyle}
+                  onChatStyleChange={setAiChatStyle}
+                />
+              ) : (
+                <div className="p-4 text-xs text-slate-500">جارٍ تحميل إعدادات المساعد الذكي...</div>
+              )
+            )}
+
+            {APP_SECTION_SETTINGS.filter(section => section.tab !== "module_ai").map((section) => activeTab === section.tab ? (
+              <div key={section.id} className="space-y-2">
+                <h3 className="text-sm font-bold text-slate-900">{section.label}</h3>
+                <p className="text-xs text-slate-500">لا توجد إعدادات مضافة لهذا القسم حاليًا.</p>
+              </div>
+            ) : null)}
 
             {/* 1. الملف الشخصي (Profile) */}
             {activeTab === "profile" && (
