@@ -8,6 +8,7 @@ import {
   HelpCircle,
   History,
   Check,
+  Coins,
   Plus,
   Trash2,
   Edit2,
@@ -222,134 +223,151 @@ export default function AIChatSettingsModal({
               <div className="border-t border-slate-100 p-3 sm:p-5 ">
 
           {displayedTab === "appearance" && (
-            <div className="space-y-6">
-              <section className="rounded-2xl border border-blue-200  bg-blue-50/60  p-3.5 space-y-3">
-                <div>
-                  <h3 className="text-sm font-bold text-slate-900 ">إعدادات المحادثة</h3>
-                  <p className="text-xs text-slate-500  mt-1">تحكم بحجم نص الرسائل وشكل بطاقات المحادثة من هنا.</p>
+            <div className="space-y-5">
+              <section className="rounded-2xl border border-blue-100 bg-gradient-to-br from-blue-50/80 to-white p-4 sm:p-5 shadow-xs">
+                <div className="mb-4">
+                  <h3 className="text-sm font-bold text-slate-900">إعدادات المحادثة</h3>
+                  <p className="mt-1 text-xs leading-5 text-slate-500">اضبط قراءة الرسائل وشكل المحادثة بما يناسبك.</p>
                 </div>
-                <label className="flex flex-wrap items-center gap-3 text-xs font-semibold text-slate-700 ">
-                  <span>حجم الخط</span>
-                  <input aria-label="حجم خط المحادثة" type="range" min="5" max="32" step="1" value={messageFontSize} onChange={(e) => onMessageFontSizeChange(Number(e.target.value))} className="flex-1 min-w-28 accent-blue-600" />
-                  <span className="min-w-10 text-center tabular-nums">{messageFontSize}px</span>
-                </label>
-                <label className="flex flex-wrap items-center gap-2 text-xs font-semibold text-slate-700 ">
-                  <span>نمط المحادثة</span>
-                  <select aria-label="نمط المحادثة" value={chatStyle} onChange={(e) => onChatStyleChange(e.target.value as "classic" | "soft" | "midnight" | "mint")} className="flex-1 min-w-32 rounded-lg border border-slate-200  bg-white  px-2.5 py-2 text-xs">
-                    <option value="classic">كلاسيكي</option><option value="soft">بطاقات ناعمة</option><option value="midnight">ليلي</option><option value="mint">أخضر هادئ</option>
-                  </select>
-                </label>
+                <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                  <label className="block rounded-xl border border-white/80 bg-white/80 p-3.5">
+                    <span className="mb-3 flex items-center justify-between gap-2 text-xs font-bold text-slate-700">
+                      <span>حجم الخط</span>
+                      <span className="rounded-lg bg-blue-50 px-2 py-1 tabular-nums text-blue-700">{messageFontSize}px</span>
+                    </span>
+                    <input aria-label="حجم خط المحادثة" type="range" min="5" max="32" step="1" value={messageFontSize} onChange={(e) => onMessageFontSizeChange(Number(e.target.value))} className="w-full accent-blue-600" />
+                    <span className="mt-1 flex justify-between text-[10px] text-slate-400"><span>صغير</span><span>كبير</span></span>
+                  </label>
+                  <label className="block rounded-xl border border-white/80 bg-white/80 p-3.5">
+                    <span className="mb-2 block text-xs font-bold text-slate-700">نمط المحادثة</span>
+                    <select aria-label="نمط المحادثة" value={chatStyle} onChange={(e) => onChatStyleChange(e.target.value as "classic" | "soft" | "midnight" | "mint")} className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-sm text-slate-800 outline-none transition focus:border-blue-400 focus:ring-2 focus:ring-blue-100">
+                      <option value="classic">كلاسيكي</option><option value="soft">بطاقات ناعمة</option><option value="midnight">ليلي</option><option value="mint">أخضر هادئ</option>
+                    </select>
+                  </label>
+                </div>
               </section>
-              {/* Font Family */}
-              <div>
-                <label className="block text-sm font-bold text-slate-800  mb-2">
-                  نوع الخط العربي (Arabic Font)
-                </label>
-                <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
-                  {(["Cairo", "Tajawal", "Noto Sans Arabic", "Alexandria"] as FontFamilyType[]).map((font) => (
-                    <button
-                      key={font}
-                      type="button"
-                      onClick={() => setTempSettings((prev) => ({ ...prev, fontFamily: font }))}
-                      style={{ fontFamily: font }}
-                      className={`p-3 rounded-xl border text-center transition-all ${
-                        tempSettings.fontFamily === font
-                          ? "border-blue-600 bg-blue-50/70  text-blue-900  font-bold shadow-xs"
-                          : "border-slate-200  bg-slate-50/50  text-slate-700  hover:border-slate-300"
-                      }`}
-                    >
-                      <div className="text-sm font-bold">{font}</div>
-                      <div className="text-xs opacity-75 mt-1">دفتر الديون الذكي</div>
-                    </button>
-                  ))}
-                </div>
-              </div>
 
-              {/* Theme Mode */}
-              <div>
-                <label className="block text-sm font-bold text-slate-800  mb-2">
-                  الوضع والمظهر
-                </label>
-                <div className="grid grid-cols-3 gap-2.5">
-                  {[
-                    { id: "light", label: "فاتح (نهار)" },
-                    { id: "dark", label: "داكن (ليل)" },
-                    { id: "system", label: "تلقائي (حسب الجهاز)" },
-                  ].map((mode) => (
-                    <button
-                      key={mode.id}
-                      type="button"
-                      onClick={() => setTempSettings((prev) => ({ ...prev, themeMode: mode.id as ThemeModeOption }))}
-                      className={`py-2.5 px-3 rounded-xl border text-xs sm:text-sm font-bold transition-all ${
-                        tempSettings.themeMode === mode.id
-                          ? "border-blue-600 bg-blue-50  text-blue-700  shadow-xs"
-                          : "border-slate-200  text-slate-700  hover:bg-slate-50 "
-                      }`}
-                    >
-                      {mode.label}
-                    </button>
-                  ))}
+              <section className="rounded-2xl border border-slate-200 bg-white p-4 sm:p-5 shadow-xs">
+                <div className="mb-3">
+                  <h3 className="text-sm font-bold text-slate-900">الخط العربي</h3>
+                  <p className="mt-1 text-xs text-slate-500">اختر الخط وشاهد شكله قبل تطبيقه.</p>
                 </div>
-              </div>
+                <div className="grid grid-cols-2 gap-2.5">
+                  {(["Cairo", "Tajawal", "Noto Sans Arabic", "Alexandria"] as FontFamilyType[]).map((font) => {
+                    const isSelected = tempSettings.fontFamily === font;
+                    return (
+                      <button
+                        key={font}
+                        type="button"
+                        aria-pressed={isSelected}
+                        onClick={() => setTempSettings((prev) => ({ ...prev, fontFamily: font }))}
+                        style={{ fontFamily: font }}
+                        className={`flex min-h-20 items-center justify-between gap-2 rounded-xl border px-3 py-3 text-right transition-all ${isSelected ? "border-blue-500 bg-blue-50/70 text-blue-900 ring-2 ring-blue-100" : "border-slate-200 bg-slate-50/60 text-slate-700 hover:border-slate-300 hover:bg-white"}`}
+                      >
+                        <span className="min-w-0">
+                          <span className="block break-words text-sm font-bold">{font}</span>
+                          <span className="mt-1 block text-xs text-slate-500">دفتر الديون الذكي</span>
+                        </span>
+                        <span className={`flex h-5 w-5 shrink-0 items-center justify-center rounded-full ${isSelected ? "bg-blue-600 text-white" : "border border-slate-300 bg-white"}`}>
+                          {isSelected && <Check className="h-3.5 w-3.5" />}
+                        </span>
+                      </button>
+                    );
+                  })}
+                </div>
+              </section>
 
-              {/* Color Theme */}
-              <div>
-                <label className="block text-sm font-bold text-slate-800  mb-2">
-                  اللون الرئيسي لواجهة المساعد
-                </label>
-                <div className="flex flex-wrap items-center gap-3">
-                  {[
-                    { id: "blue", name: "أزرق قياسي", bg: "bg-blue-600" },
-                    { id: "indigo", name: "نيلي داكن", bg: "bg-indigo-600" },
-                    { id: "emerald", name: "زمردي هادئ", bg: "bg-emerald-600" },
-                    { id: "purple", name: "بنفسجي ملكي", bg: "bg-purple-600" },
-                    { id: "amber", name: "كهرماني دافئ", bg: "bg-amber-600" },
-                    { id: "slate", name: "رصاصي فاخر", bg: "bg-slate-800" },
-                  ].map((clr) => (
-                    <button
-                      key={clr.id}
-                      type="button"
-                      onClick={() => setTempSettings((prev) => ({ ...prev, themeColor: clr.id as ThemeColorOption }))}
-                      className={`flex items-center gap-2 px-3 py-2 rounded-xl border transition-all ${
-                        tempSettings.themeColor === clr.id
-                          ? "border-slate-900  ring-2 ring-blue-500/30 font-bold"
-                          : "border-slate-200  hover:border-slate-300"
-                      }`}
-                    >
-                      <span className={`w-4 h-4 rounded-full ${clr.bg} shadow-xs`} />
-                      <span className="text-xs text-slate-800 ">{clr.name}</span>
-                    </button>
-                  ))}
+              <section className="rounded-2xl border border-slate-200 bg-white p-4 sm:p-5 shadow-xs">
+                <div className="mb-3">
+                  <h3 className="text-sm font-bold text-slate-900">الوضع والمظهر</h3>
+                  <p className="mt-1 text-xs text-slate-500">اختر الوضع المناسب لواجهة المساعد.</p>
                 </div>
-              </div>
+                <div className="grid grid-cols-3 gap-2">
+                  {[
+                    { id: "light", label: "نهاري" },
+                    { id: "dark", label: "ليلي" },
+                    { id: "system", label: "تلقائي" },
+                  ].map((mode) => {
+                    const isSelected = tempSettings.themeMode === mode.id;
+                    return (
+                      <button
+                        key={mode.id}
+                        type="button"
+                        aria-pressed={isSelected}
+                        onClick={() => setTempSettings((prev) => ({ ...prev, themeMode: mode.id as ThemeModeOption }))}
+                        className={`min-h-11 rounded-xl border px-2 py-2 text-xs sm:text-sm font-bold transition-all ${isSelected ? "border-blue-500 bg-blue-50 text-blue-700 shadow-xs" : "border-slate-200 bg-white text-slate-600 hover:border-slate-300 hover:bg-slate-50"}`}
+                      >
+                        {mode.label}
+                      </button>
+                    );
+                  })}
+                </div>
 
-              {/* Bubble Shape */}
-              <div>
-                <label className="block text-sm font-bold text-slate-800  mb-2">
-                  استدارة وشكل فقاعات المحادثة
-                </label>
-                <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
-                  {[
-                    { id: "rounded-3xl", label: "مستديرة جداً (3xl)" },
-                    { id: "rounded-2xl", label: "ناعمة معتدلة (2xl)" },
-                    { id: "rounded-xl", label: "كلاسيكية (xl)" },
-                    { id: "rounded-lg", label: "حادة مدمجة (lg)" },
-                  ].map((shape) => (
-                    <button
-                      key={shape.id}
-                      type="button"
-                      onClick={() => setTempSettings((prev) => ({ ...prev, bubbleShape: shape.id as BubbleShapeOption }))}
-                      className={`p-2.5 border text-xs font-bold transition-all ${shape.id} ${
-                        tempSettings.bubbleShape === shape.id
-                          ? "border-blue-600 bg-blue-50  text-blue-700 "
-                          : "border-slate-200  text-slate-700  hover:bg-slate-50"
-                      }`}
-                    >
-                      {shape.label}
-                    </button>
-                  ))}
+                <div className="mt-5 border-t border-slate-100 pt-4">
+                  <h4 className="mb-1 text-xs font-bold text-slate-800">اللون الرئيسي لواجهة المساعد</h4>
+                  <p className="mb-3 text-[11px] text-slate-500">لون التمييز المستخدم في أزرار وبطاقات المساعد.</p>
+                  <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
+                    {[
+                      { id: "blue", name: "أزرق قياسي", bg: "bg-blue-600" },
+                      { id: "indigo", name: "نيلي داكن", bg: "bg-indigo-600" },
+                      { id: "emerald", name: "زمردي هادئ", bg: "bg-emerald-600" },
+                      { id: "purple", name: "بنفسجي ملكي", bg: "bg-purple-600" },
+                      { id: "amber", name: "كهرماني دافئ", bg: "bg-amber-600" },
+                      { id: "slate", name: "رصاصي فاخر", bg: "bg-slate-800" },
+                    ].map((clr) => {
+                      const isSelected = tempSettings.themeColor === clr.id;
+                      return (
+                        <button
+                          key={clr.id}
+                          type="button"
+                          aria-pressed={isSelected}
+                          onClick={() => setTempSettings((prev) => ({ ...prev, themeColor: clr.id as ThemeColorOption }))}
+                          className={`flex min-h-10 items-center gap-2 rounded-xl border px-2.5 py-2 text-right transition-all ${isSelected ? "border-blue-400 bg-blue-50/70 ring-2 ring-blue-100" : "border-slate-200 bg-white hover:border-slate-300 hover:bg-slate-50"}`}
+                        >
+                          <span className={`h-5 w-5 shrink-0 rounded-full ${clr.bg} ring-2 ring-white shadow-sm`} />
+                          <span className="min-w-0 flex-1 text-xs font-medium text-slate-700">{clr.name}</span>
+                          {isSelected && <Check className="h-4 w-4 shrink-0 text-blue-600" />}
+                        </button>
+                      );
+                    })}
+                  </div>
                 </div>
-              </div>
+              </section>
+
+              <section className="rounded-2xl border border-slate-200 bg-white p-4 sm:p-5 shadow-xs">
+                <div className="mb-3">
+                  <h3 className="text-sm font-bold text-slate-900">شكل فقاعات المحادثة</h3>
+                  <p className="mt-1 text-xs text-slate-500">اختر درجة استدارة بطاقات الرسائل.</p>
+                </div>
+                <div className="grid grid-cols-2 gap-2.5">
+                  {[
+                    { id: "rounded-3xl", label: "مستديرة جداً", size: "3xl" },
+                    { id: "rounded-2xl", label: "ناعمة معتدلة", size: "2xl" },
+                    { id: "rounded-xl", label: "كلاسيكية", size: "xl" },
+                    { id: "rounded-lg", label: "حادة مدمجة", size: "lg" },
+                  ].map((shape) => {
+                    const isSelected = tempSettings.bubbleShape === shape.id;
+                    return (
+                      <button
+                        key={shape.id}
+                        type="button"
+                        aria-pressed={isSelected}
+                        onClick={() => setTempSettings((prev) => ({ ...prev, bubbleShape: shape.id as BubbleShapeOption }))}
+                        className={`flex items-center justify-between gap-3 rounded-xl border px-3 py-3 text-right transition-all ${isSelected ? "border-blue-500 bg-blue-50/70 text-blue-800" : "border-slate-200 bg-white text-slate-700 hover:border-slate-300 hover:bg-slate-50"}`}
+                      >
+                        <span className="flex min-w-0 items-center gap-3">
+                          <span className={`h-7 w-12 shrink-0 border-2 bg-blue-50 ${shape.id} ${isSelected ? "border-blue-500" : "border-slate-300"}`} />
+                          <span className="min-w-0">
+                            <span className="block text-xs font-bold">{shape.label}</span>
+                            <span className="mt-0.5 block text-[10px] opacity-70">({shape.size})</span>
+                          </span>
+                        </span>
+                        {isSelected && <Check className="h-4 w-4 shrink-0 text-blue-600" />}
+                      </button>
+                    );
+                  })}
+                </div>
+              </section>
             </div>
           )}
 
@@ -383,121 +401,99 @@ export default function AIChatSettingsModal({
               <div className="border-t border-slate-100 p-3 sm:p-5 ">
 
           {displayedTab === "models" && (
-            <div className="space-y-5">
-              <div className="bg-blue-50/70  p-3.5 rounded-2xl border border-blue-200  flex items-start gap-2.5">
-                <Sparkles className="w-5 h-5 text-blue-600  shrink-0 mt-0.5" />
-                <div className="text-xs text-blue-900  leading-relaxed">
-                  <strong>التحكم الفعلي بالنموذج:</strong> النموذج المختار هنا هو الذي سيقوم بمعالجة وتوليد الإجابات في كل سؤال. يمكنك فحص الاتصال والتأكد من سرعة كل نموذج مباشرة قبل اعتماده.
+            <div className="space-y-4">
+              <div className="flex items-start gap-3 rounded-2xl border border-blue-100 bg-blue-50/70 p-4">
+                <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-white text-blue-600 shadow-xs"><Sparkles className="h-5 w-5" /></span>
+                <div className="min-w-0">
+                  <h3 className="text-sm font-bold text-blue-950">اختر نموذج الذكاء الاصطناعي</h3>
+                  <p className="mt-1 text-xs leading-5 text-blue-900/80">النموذج المحدد يعالج استفسارات المساعد. قارن السرعة والقدرات ثم اختبر الاتصال قبل الحفظ.</p>
                 </div>
               </div>
 
-              {/* Model Cards */}
               <div className="space-y-3">
                 {SUPPORTED_GEMINI_MODELS.map((model) => {
                   const isSelected = tempSettings.selectedModel === model.id;
                   const isTesting = testingModelId === model.id;
                   return (
-                    <div
+                    <article
                       key={model.id}
-                      className={`p-4 rounded-2xl border transition-all ${
-                        isSelected
-                          ? "border-blue-600 bg-blue-50/30  shadow-md ring-1 ring-blue-500/20"
-                          : "border-slate-200  bg-white  hover:border-slate-300"
-                      }`}
+                      aria-label={model.name}
+                      className={`rounded-2xl border p-4 sm:p-5 transition-all ${isSelected ? "border-blue-500 bg-blue-50/40 shadow-sm ring-2 ring-blue-100" : "border-slate-200 bg-white shadow-xs hover:border-slate-300"}`}
                     >
-                      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 mb-2">
-                        <div className="flex items-center gap-2">
+                      <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
+                        <label htmlFor={`model-${model.id}`} className="flex min-w-0 cursor-pointer items-start gap-3">
                           <input
                             type="radio"
                             id={`model-${model.id}`}
                             name="gemini_model"
                             checked={isSelected}
                             onChange={() => setTempSettings((prev) => ({ ...prev, selectedModel: model.id }))}
-                            className="w-4 h-4 text-blue-600 focus:ring-blue-500"
+                            className="mt-1 h-4 w-4 shrink-0 accent-blue-600"
                           />
-                          <label htmlFor={`model-${model.id}`} className="font-bold text-sm sm:text-base text-slate-900  cursor-pointer flex items-center gap-2">
-                            <span>{model.name}</span>
-                            <span className="text-xs font-mono text-slate-400">({model.id})</span>
-                          </label>
-                        </div>
-
-                        <div className="flex items-center gap-1.5 self-start sm:self-auto">
-                          {model.isRecommended && (
-                            <span className="px-2 py-0.5 rounded-full bg-emerald-100  text-emerald-700  text-xs font-bold">
-                              موصى به
-                            </span>
-                          )}
-                          <span className="px-2 py-0.5 rounded-full bg-slate-100  text-slate-600  text-xs font-medium">
-                            {model.tag}
+                          <span className="min-w-0">
+                            <span className="block text-base font-bold text-slate-900">{model.name}</span>
+                            <span className="mt-1 block break-all font-mono text-[11px] text-slate-500">{model.id}</span>
                           </span>
+                        </label>
+                        <div className="flex flex-wrap items-center gap-1.5 sm:justify-end">
+                          {model.isRecommended && (
+                            <span className="rounded-full border border-emerald-200 bg-emerald-50 px-2.5 py-1 text-[11px] font-bold text-emerald-700">موصى به</span>
+                          )}
+                          <span className="rounded-full border border-slate-200 bg-slate-50 px-2.5 py-1 text-[11px] font-medium text-slate-600">{model.tag}</span>
                         </div>
                       </div>
 
-                      <p className="text-xs text-slate-600  mb-3 leading-relaxed">
-                        {model.description}
-                      </p>
+                      <p className="mt-3 text-xs leading-6 text-slate-600">{model.description}</p>
 
-                      <div className="flex flex-wrap items-center gap-2 text-xs mb-3 text-slate-600 ">
-                        <span className="px-2 py-1 rounded-lg bg-slate-100  font-medium">
-                          {model.speed}
-                        </span>
-                        <span className="px-2 py-1 rounded-lg bg-slate-100  font-medium">
-                          {model.intelligence}
-                        </span>
-                        <span className="px-2 py-1 rounded-lg bg-slate-100  font-medium text-slate-500">
-                          {model.costTier}
-                        </span>
+                      <div className="mt-3 flex flex-wrap gap-2">
+                        {[
+                          { label: "السرعة", value: model.speed, icon: Zap },
+                          { label: "الذكاء", value: model.intelligence, icon: Sparkles },
+                          { label: "التكلفة", value: model.costTier, icon: Coins },
+                        ].map(({ label, value, icon: MetricIcon }) => (
+                          <div key={label} className="flex min-w-[108px] flex-1 items-center gap-2 rounded-xl border border-slate-100 bg-slate-50 px-2.5 py-2">
+                            <MetricIcon className="h-3.5 w-3.5 shrink-0 text-blue-500" />
+                            <span className="min-w-0">
+                              <span className="block text-[10px] text-slate-400">{label}</span>
+                              <span className="block text-[11px] font-semibold text-slate-700">{value}</span>
+                            </span>
+                          </div>
+                        ))}
                       </div>
 
-                      <div className="pt-2 border-t border-slate-100  flex items-center justify-between">
-                        <div className="flex items-center gap-1.5 flex-wrap">
-                          {model.capabilities.map((cap, cIdx) => (
-                            <span key={cIdx} className="text-[11px] text-slate-500  bg-slate-50  px-1.5 py-0.5 rounded">
-                              • {cap}
-                            </span>
+                      <div className="mt-4 border-t border-slate-100 pt-3">
+                        <h4 className="mb-2 text-[11px] font-bold text-slate-500">القدرات</h4>
+                        <div className="grid grid-cols-1 gap-1.5 sm:grid-cols-2">
+                          {model.capabilities.map((capability, index) => (
+                            <div key={`${model.id}-capability-${index}`} className="flex items-start gap-2 text-xs text-slate-600">
+                              <CheckCircle2 className="mt-0.5 h-3.5 w-3.5 shrink-0 text-emerald-500" />
+                              <span>{capability}</span>
+                            </div>
                           ))}
                         </div>
-
-                        <button
-                          type="button"
-                          onClick={() => handleTestConnection(model.id)}
-                          disabled={isTesting}
-                          className="flex items-center gap-1 px-3 py-1.5 rounded-xl text-xs font-bold border border-slate-300  hover:bg-slate-100  text-slate-700  transition-colors disabled:opacity-50"
-                        >
-                          <Activity className={`w-3.5 h-3.5 ${isTesting ? "animate-spin text-blue-600" : "text-slate-400"}`} />
-                          <span>{isTesting ? "جاري الفحص..." : "فحص الاتصال"}</span>
-                        </button>
+                        <div className="mt-3 flex justify-end">
+                          <button
+                            type="button"
+                            onClick={() => handleTestConnection(model.id)}
+                            disabled={isTesting}
+                            className="inline-flex min-h-10 items-center justify-center gap-2 rounded-xl border border-blue-200 bg-white px-4 py-2 text-xs font-bold text-blue-700 transition hover:border-blue-300 hover:bg-blue-50 disabled:cursor-not-allowed disabled:opacity-60"
+                          >
+                            <Activity className={`h-4 w-4 ${isTesting ? "animate-spin text-blue-600" : "text-blue-500"}`} />
+                            <span>{isTesting ? "جاري فحص الاتصال..." : "فحص الاتصال"}</span>
+                          </button>
+                        </div>
                       </div>
-                    </div>
+                    </article>
                   );
                 })}
               </div>
 
-              {/* Test Connection Feedback */}
               {testResult && (
-                <div
-                  className={`p-3.5 rounded-2xl border text-xs sm:text-sm flex items-start gap-2.5 animate-in fade-in duration-200 ${
-                    testResult.success
-                      ? "bg-emerald-50  border-emerald-200  text-emerald-900 "
-                      : "bg-red-50  border-red-200  text-red-900 "
-                  }`}
-                >
-                  {testResult.success ? (
-                    <CheckCircle2 className="w-5 h-5 text-emerald-600  shrink-0 mt-0.5" />
-                  ) : (
-                    <AlertCircle className="w-5 h-5 text-red-600  shrink-0 mt-0.5" />
-                  )}
-                  <div className="flex-1">
-                    <div className="font-bold">
-                      {testResult.success
-                        ? `الاتصال بنموذج ${testResult.model} تم بنجاح!`
-                        : `تعذر الاتصال بنموذج ${testResult.model}`}
-                    </div>
-                    <div className="text-xs opacity-85 mt-0.5">
-                      {testResult.success
-                        ? `زمن الاستجابة: ${testResult.latencyMs}ms — النموذج جاهز للعمل والرد على فواتيرك.`
-                        : testResult.error}
-                    </div>
+                <div className={`flex items-start gap-2.5 rounded-2xl border p-4 text-xs sm:text-sm animate-in fade-in duration-200 ${testResult.success ? "border-emerald-200 bg-emerald-50 text-emerald-900" : "border-red-200 bg-red-50 text-red-900"}`}>
+                  {testResult.success ? <CheckCircle2 className="mt-0.5 h-5 w-5 shrink-0 text-emerald-600" /> : <AlertCircle className="mt-0.5 h-5 w-5 shrink-0 text-red-600" />}
+                  <div className="min-w-0 flex-1">
+                    <div className="font-bold">{testResult.success ? `الاتصال بنموذج ${testResult.model} تم بنجاح!` : `تعذر الاتصال بنموذج ${testResult.model}`}</div>
+                    <div className="mt-1 text-xs leading-5 opacity-85">{testResult.success ? `زمن الاستجابة: ${testResult.latencyMs}ms — النموذج جاهز للعمل.` : testResult.error}</div>
                   </div>
                 </div>
               )}
