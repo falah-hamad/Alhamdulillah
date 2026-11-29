@@ -28,7 +28,6 @@ import {
   FileDown,
   Printer,
   ChevronDown,
-  ChevronRight,
   Menu,
   Clock,
   ArrowUpRight,
@@ -98,7 +97,9 @@ export default function AIAssistantView({
   // Conversations State
   const [conversations, setConversations] = useState<ChatConversation[]>([]);
   const [activeConversationId, setActiveConversationId] = useState<string>("");
-  const [isSidebarOpen, setIsSidebarOpen] = useState(true);
+  const [isSidebarOpen, setIsSidebarOpen] = useState(() =>
+    typeof window !== "undefined" ? window.matchMedia("(min-width: 768px)").matches : true
+  );
   const [conversationSearch, setConversationSearch] = useState("");
   const [showArchived, setShowArchived] = useState(false);
 
@@ -839,9 +840,9 @@ export default function AIAssistantView({
           1. CONVERSATION HISTORY SIDEBAR / DRAWER
       ========================================================================= */}
       <aside
-        className={`fixed inset-y-0 right-0 z-40 flex flex-col bg-white dark:bg-slate-900 transition-all duration-300 ease-in-out shrink-0 overflow-hidden ${
+        className={`absolute inset-y-0 right-0 z-40 flex flex-col bg-white dark:bg-slate-900 transition-all duration-300 ease-in-out shrink-0 overflow-hidden ${
           isSidebarOpen
-            ? "w-[min(18rem,calc(100vw-1rem))] sm:w-80 min-w-0 sm:min-w-[20rem] max-w-[20rem] translate-x-0 opacity-100 visible border-l border-slate-200 dark:border-slate-800 shadow-xl sm:shadow-none"
+            ? "w-[min(18rem,85vw)] sm:w-80 min-w-0 max-w-full translate-x-0 opacity-100 visible border-l border-slate-200 dark:border-slate-800 shadow-xl sm:shadow-none"
             : "w-0 min-w-0 max-w-0 translate-x-full sm:translate-x-0 opacity-0 invisible pointer-events-none border-0 p-0 m-0"
         }`}
         style={{
@@ -854,7 +855,7 @@ export default function AIAssistantView({
           pointerEvents: isSidebarOpen ? "auto" : "none",
         }}
       >
-        <div className="w-[min(18rem,calc(100vw-1rem))] sm:w-80 h-full flex flex-col shrink-0 min-w-0 sm:min-w-[20rem]">
+        <div className="w-full h-full max-w-full flex flex-col shrink-0 min-w-0">
           {/* Sidebar Header */}
           <div className="p-3 border-b border-slate-200 dark:border-slate-800 flex flex-wrap items-center justify-between gap-2">
             <div className="flex items-center gap-2">
@@ -880,15 +881,6 @@ export default function AIAssistantView({
               >
                 <Plus className="w-3.5 h-3.5" />
                 <span>جديدة</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => setIsSidebarOpen(false)}
-                title="طي وإخفاء سجل المحادثات"
-                className="p-1.5 px-2 rounded-xl text-slate-500 hover:text-slate-800 dark:hover:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors cursor-pointer flex items-center gap-1 text-xs font-bold"
-              >
-                <ChevronRight className="w-4 h-4" />
-                <span className="text-[11px]">طي السجل</span>
               </button>
             </div>
           </div>
@@ -975,7 +967,7 @@ export default function AIAssistantView({
       {/* Backdrop for mobile sidebar */}
       {isSidebarOpen && (
         <div
-          className="fixed inset-0 z-30 bg-black/40"
+          className="absolute inset-0 z-30 bg-black/40"
           onClick={() => setIsSidebarOpen(false)}
         />
       )}
@@ -991,7 +983,7 @@ export default function AIAssistantView({
             <button
               type="button"
               onClick={() => setIsSidebarOpen((prev) => !prev)}
-              className={`p-1.5 sm:px-3 sm:py-1.5 rounded-xl border flex items-center gap-1.5 text-xs font-bold transition-all shadow-xs cursor-pointer ${
+              className={`relative z-50 p-1.5 sm:px-3 sm:py-1.5 rounded-xl border flex items-center gap-1.5 text-xs font-bold transition-all shadow-xs cursor-pointer ${
                 isSidebarOpen
                   ? "border-blue-200 bg-blue-50 text-blue-700 hover:bg-blue-100 dark:border-blue-900 dark:bg-blue-950/40 dark:text-blue-300"
                   : "border-blue-500 bg-blue-600 text-white hover:bg-blue-700 shadow-sm animate-pulse-subtle"
@@ -1446,18 +1438,6 @@ export default function AIAssistantView({
           </div>
         </div>
 
-        {/* Floating Quick-Open Handle when sidebar is collapsed */}
-        {!isSidebarOpen && (
-          <button
-            type="button"
-            onClick={() => setIsSidebarOpen(true)}
-            title="فتح سجل المحادثات (ضغطة للفتح)"
-            className="fixed top-28 right-0 z-30 bg-blue-600 hover:bg-blue-700 active:scale-95 text-white py-2 px-2.5 rounded-l-xl shadow-lg border-y border-l border-blue-400 flex items-center gap-1.5 text-xs font-bold transition-all cursor-pointer group animate-in fade-in slide-in-from-right-4 duration-200"
-          >
-            <ChevronRight className="w-4 h-4 rotate-180 group-hover:-translate-x-0.5 transition-transform" />
-            <span className="text-[11px] font-bold">سجل المحادثات</span>
-          </button>
-        )}
       </main>
 
     </div>
