@@ -538,7 +538,7 @@ export default function CustomerChangeLogTable({
                                     {getActionBadge(log.actionType)}
                                   </td>
                                   <td className="bg-amber-50/80 border-y border-amber-200 py-2 px-2 font-bold text-slate-900 text-center align-middle">
-                                    {isPaymentEdit ? beforeAmount : beforeAmount}
+                                    {beforeAmount}
                                   </td>
                                   <td className="bg-amber-50/80 border-y border-amber-200 py-2 px-2 font-sans font-bold text-slate-900 whitespace-normal text-center break-words align-middle">
                                     <div className="flex items-center justify-between gap-2">
@@ -577,7 +577,7 @@ export default function CustomerChangeLogTable({
                                 </tr>
                                 <tr className="transition-colors group">
                                   <td className="bg-emerald-50/80 border-y border-emerald-200 py-2 px-2 font-bold text-slate-900 text-center align-middle">
-                                    {isPaymentEdit ? afterAmount : afterAmount}
+                                    {afterAmount}
                                   </td>
                                   <td className="bg-emerald-50/80 border-y border-emerald-200 py-2 px-2 font-sans font-bold text-slate-900 whitespace-normal text-center break-words align-middle">
                                     <div className="flex items-center justify-between gap-2">
