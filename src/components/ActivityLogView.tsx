@@ -5,13 +5,12 @@ import { formatThousands } from "../utils/numberFormatting";
 import { useAuth } from "../contexts/AuthContext";
 
 type EventKind = "sale" | "payment";
-type SortKey = "none" | "timestamp" | "kind" | "person" | "address" | "product" | "quantity" | "amount" | "remainingAmount" | "source" | "sequence";
+type SortKey = "none" | "person" | "address" | "product" | "quantity" | "amount" | "remainingAmount" | "source" | "sequence";
 type SortRule = { key: SortKey; direction: "asc" | "desc"; show: boolean };
 type ActivityFilters = { kind: "all" | EventKind; from: string; to: string; person: string; address: string; product: string; amountMin: string; amountMax: string };
 type ActivityColumnId = "timestamp" | "kind" | "person" | "address" | "product" | "quantity" | "amount" | "remaining" | "source" | "sequence";
 const sortFields: { key: SortKey; label: string }[] = [
-  { key: "none", label: "بدون فرز" }, { key: "timestamp", label: "الطابع الزمني" }, { key: "kind", label: "نوع الحركة" },
-  { key: "person", label: "اسم العميل" }, { key: "address", label: "العنوان" }, { key: "product", label: "اسم البضاعة" },
+  { key: "none", label: "بدون فرز" }, { key: "person", label: "اسم العميل" }, { key: "address", label: "العنوان" }, { key: "product", label: "اسم البضاعة" },
   { key: "quantity", label: "الكمية" }, { key: "amount", label: "المبلغ" }, { key: "remainingAmount", label: "المتبقي" },
   { key: "source", label: "الكشف / القائمة" }, { key: "sequence", label: "تسلسل الصنف" },
 ];
@@ -91,8 +90,6 @@ function readActivitySettings(key: string): ActivitySettings {
 
 const activitySortValue = (event: LogEvent, key: SortKey): string | number | null => {
   switch (key) {
-    case "timestamp": { const value = Date.parse(event.timestamp); return Number.isFinite(value) ? value : null; }
-    case "kind": return kindLabels[event.kind];
     case "person": return event.person;
     case "address": return event.address;
     case "product": return event.product;
