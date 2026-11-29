@@ -451,7 +451,7 @@ export default function CustomerChangeLogTable({
           </div>
         ) : (
           <div id="printable-customer-changelog-table" className="relative w-full min-w-0 max-w-full max-h-[65dvh] overflow-x-auto overflow-y-auto overscroll-x-contain overscroll-y-contain touch-pan-x touch-pan-y" style={{ WebkitOverflowScrolling: "touch" }}>
-                  <table className={`w-max min-w-[715px] text-right border-collapse select-text table-fixed ${handleRevert ? "min-w-[825px]" : ""}`}>
+                  <table className={`w-max min-w-[715px] text-right border-separate border-spacing-x-1 border-spacing-y-1 bg-slate-50 px-1 select-text table-fixed ${handleRevert ? "min-w-[825px]" : ""}`}>
                     <colgroup>
                       <col style={{ width: "25px" }} />
                       <col style={{ width: "30px" }} />
@@ -462,20 +462,20 @@ export default function CustomerChangeLogTable({
                       {onRevertLog && <col style={{ width: "110px" }} />}
                     </colgroup>
                     <thead>
-                      <tr className="bg-slate-100/90 text-slate-700 text-xs font-bold border-b border-slate-200 whitespace-nowrap">
-                        <th className="py-2 px-1 text-center w-[25px] min-w-[25px] max-w-[25px] whitespace-nowrap">ت</th>
-                        <th className="py-2 px-1 text-center w-[30px] min-w-[30px] max-w-[30px] whitespace-nowrap">الموقع</th>
-                        <th className="py-2 px-1 text-center w-[110px] min-w-[110px] max-w-[110px] whitespace-normal">نوع التغيير</th>
-                        <th className="py-2 px-1 text-center w-[100px] min-w-[100px] max-w-[100px] whitespace-nowrap">المبلغ</th>
-                        <th className="py-2 px-1 text-center w-[250px] min-w-[250px] max-w-[250px]">التفاصيل والبيان</th>
-                        <th className="py-2 px-1 text-center w-[200px] min-w-[200px] max-w-[200px]">الطابع الزمني</th>
-                        {onRevertLog && <th className="py-3 px-4 text-center w-28 no-print whitespace-nowrap">إجراءات</th>}
+                      <tr className="text-xs font-extrabold whitespace-nowrap">
+                        <th className="border border-[#c4d0dc] bg-[#dbe5ef] px-1 py-2 text-center font-extrabold text-[#34495e] first:rounded-r-lg last:rounded-l-lg w-[25px] min-w-[25px] max-w-[25px] whitespace-nowrap">ت</th>
+                        <th className="border border-[#c4d0dc] bg-[#dbe5ef] px-1 py-2 text-center font-extrabold text-[#34495e] first:rounded-r-lg last:rounded-l-lg w-[30px] min-w-[30px] max-w-[30px] whitespace-nowrap">الموقع</th>
+                        <th className="border border-[#c4d0dc] bg-[#dbe5ef] px-1 py-2 text-center font-extrabold text-[#34495e] first:rounded-r-lg last:rounded-l-lg w-[110px] min-w-[110px] max-w-[110px] whitespace-normal">نوع التغيير</th>
+                        <th className="border border-[#c4d0dc] bg-[#dbe5ef] px-1 py-2 text-center font-extrabold text-[#34495e] first:rounded-r-lg last:rounded-l-lg w-[100px] min-w-[100px] max-w-[100px] whitespace-nowrap">المبلغ</th>
+                        <th className="border border-[#c4d0dc] bg-[#dbe5ef] px-1 py-2 text-center font-extrabold text-[#34495e] first:rounded-r-lg last:rounded-l-lg w-[250px] min-w-[250px] max-w-[250px]">التفاصيل والبيان</th>
+                        <th className="border border-[#c4d0dc] bg-[#dbe5ef] px-1 py-2 text-center font-extrabold text-[#34495e] first:rounded-r-lg last:rounded-l-lg w-[200px] min-w-[200px] max-w-[200px]">الطابع الزمني</th>
+                        {onRevertLog && <th className="border border-[#c4d0dc] bg-[#dbe5ef] px-2 py-2 text-center font-extrabold text-[#34495e] first:rounded-r-lg last:rounded-l-lg w-28 no-print whitespace-nowrap">إجراءات</th>}
                       </tr>
                     </thead>
-                    <tbody className="text-xs text-slate-700 whitespace-nowrap">
+                    <tbody className="text-xs text-slate-700 [&_td]:border-y [&_td]:border-slate-200 [&_td]:px-2 [&_td]:py-2 [&_td]:align-middle">
                       {filteredLogs.length === 0 ? (
                         <tr>
-                          <td colSpan={onRevertLog ? 7 : 6} className="py-12 px-4 text-center text-slate-400">
+                          <td colSpan={onRevertLog ? 7 : 6} className="border border-slate-200 bg-white py-12 px-4 text-center text-slate-400">
                             <div className="flex flex-col items-center justify-center gap-2">
                               <FileSpreadsheet className="w-8 h-8 text-slate-300 stroke-1" />
                               <p className="font-bold text-sm text-slate-600">لا توجد حركات مسجلة في سجل التغييرات</p>
@@ -508,7 +508,7 @@ export default function CustomerChangeLogTable({
                           if (isDebtEdit || isPaymentEdit) {
                             return (
                               <React.Fragment key={log.id}>
-                                <tr className="hover:bg-slate-50/80 transition-colors group">
+                                <tr className="bg-white transition-colors group">
                                   <td rowSpan={3} className="py-1.5 px-1 text-center font-mono font-bold text-slate-400 whitespace-nowrap align-middle">
                                     {filteredLogs.length - idx}
                                   </td>
@@ -549,7 +549,7 @@ export default function CustomerChangeLogTable({
                                     </td>
                                   )}
                                 </tr>
-                                <tr className="hover:bg-slate-50/80 transition-colors group">
+                                <tr className="bg-amber-50/70 transition-colors group">
                                   <td className="py-1 px-1 whitespace-nowrap text-center align-middle">
                                     <span className="inline-flex items-center justify-center rounded-md border border-amber-300 bg-amber-100 px-2 py-1 text-[11px] font-extrabold text-amber-800">قبل</span>
                                   </td>
@@ -568,7 +568,7 @@ export default function CustomerChangeLogTable({
                                     ) : beforeDetails}
                                   </td>
                                 </tr>
-                                <tr className={`hover:bg-slate-50/80 transition-colors group border-t border-t-slate-200 ${idx < filteredLogs.length - 1 ? "border-b-[3px] border-b-indigo-300" : "border-b border-slate-100"}`}>
+                                <tr className="bg-emerald-50/70 transition-colors group">
                                   <td className="py-1 px-1 whitespace-nowrap text-center align-middle">
                                     <span className="inline-flex items-center justify-center rounded-md border border-emerald-300 bg-emerald-100 px-2 py-1 text-[11px] font-extrabold text-emerald-800">بعد</span>
                                   </td>
@@ -592,7 +592,7 @@ export default function CustomerChangeLogTable({
                           }
           
                           return (
-                            <tr key={log.id} className={`hover:bg-slate-50/80 transition-colors group ${idx < filteredLogs.length - 1 ? "border-b-[3px] border-b-indigo-300" : "border-b border-slate-100"}`}>
+                            <tr key={log.id} className="bg-white transition-colors group">
                               <td className="py-1.5 px-1 text-center font-mono font-bold text-slate-400 whitespace-nowrap">
                                 {filteredLogs.length - idx}
                               </td>
