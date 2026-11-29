@@ -66,7 +66,6 @@ import {
 } from "../lib/cloudFunctions";
 import { useAuth } from "../contexts/AuthContext";
 import FormattedMessageContent from "./ai/FormattedMessageContent";
-import AIChatSettingsModal from "./ai/AIChatSettingsModal";
 import CustomerMentionDropdown from "./ai/CustomerMentionDropdown";
 import { exportElementToPDF } from "../utils/printUtils";
 import { formatThousands } from "../utils/numberFormatting";
@@ -79,6 +78,7 @@ interface AIAssistantViewProps {
   settings: SystemSettings;
   onSelectCustomerForLedger?: (customerId: string) => void;
   setCurrentTab?: (tab: string) => void;
+  onOpenSettings?: () => void;
 }
 
 export default function AIAssistantView({
@@ -88,13 +88,13 @@ export default function AIAssistantView({
   settings,
   onSelectCustomerForLedger,
   setCurrentTab,
+  onOpenSettings,
 }: AIAssistantViewProps) {
   const { currentUser } = useAuth();
   const userId = currentUser?.uid;
 
   // AI & Appearance Settings
   const [aiSettings, setAiSettings] = useState<AISettings>(DEFAULT_AI_SETTINGS);
-  const [isSettingsModalOpen, setIsSettingsModalOpen] = useState(false);
 
   // Conversations State
   const [conversations, setConversations] = useState<ChatConversation[]>([]);
@@ -134,6 +134,31 @@ export default function AIAssistantView({
     } catch (error) {
       console.warn("Could not restore AI chat appearance preferences:", error);
     }
+  }, [userId]);
+
+  useEffect(() => {
+    const handleSettingsUpdated = (event: Event) => {
+      const detail = (event as CustomEvent<{ settings?: AISettings; messageFontSize?: number; chatStyle?: "classic" | "soft" | "midnight" | "mint" }>).detail;
+      if (detail?.settings) setAiSettings(detail.settings);
+      if (typeof detail?.messageFontSize === "number") setMessageFontSize(Math.max(5, Math.min(32, detail.messageFontSize)));
+      if (detail?.chatStyle) setChatStyle(detail.chatStyle);
+    };
+    const handleConversationsCleared = async () => {
+      try {
+        const saved = await fetchUserConversations(userId);
+        setConversations(saved);
+        setActiveConversationId(saved[0]?.id || "");
+      } catch {
+        setConversations([]);
+        setActiveConversationId("");
+      }
+    };
+    window.addEventListener("alhamd-ai-settings-updated", handleSettingsUpdated as EventListener);
+    window.addEventListener("alhamd-ai-conversations-cleared", handleConversationsCleared);
+    return () => {
+      window.removeEventListener("alhamd-ai-settings-updated", handleSettingsUpdated as EventListener);
+      window.removeEventListener("alhamd-ai-conversations-cleared", handleConversationsCleared);
+    };
   }, [userId]);
 
   // Mention Autocomplete
@@ -254,20 +279,6 @@ export default function AIAssistantView({
   useEffect(() => {
     scrollToBottom();
   }, [messages, isLoading]);
-
-  // Save Settings handler
-  const handleSaveSettings = async (newSettings: AISettings) => {
-    setAiSettings(newSettings);
-    try {
-      localStorage.setItem(`alhamd_ai_message_appearance_${userId || "guest"}`, JSON.stringify({
-        messageFontSize,
-        chatStyle,
-      }));
-    } catch (error) {
-      console.warn("Could not save AI chat appearance preferences:", error);
-    }
-    await persistAISettings(newSettings, userId);
-  };
 
   // Create New Chat Button
   const handleCreateNewChat = () => {
@@ -948,11 +959,11 @@ export default function AIAssistantView({
           <div className="p-2.5 border-t border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-900/90 flex items-center justify-between">
             <button
               type="button"
-              onClick={() => setIsSettingsModalOpen(true)}
+              onClick={() => onOpenSettings?.()}
               className="flex items-center gap-1.5 text-xs font-bold text-slate-700 dark:text-slate-300 hover:text-blue-600 transition-colors"
             >
               <Sliders className="w-3.5 h-3.5 text-blue-600" />
-              <span>إعدادات الدردشة</span>
+              <span>إعدادات المساعد الذكي</span>
             </button>
 
             <div className="text-[11px] text-slate-400 font-mono">
@@ -1021,7 +1032,7 @@ export default function AIAssistantView({
 
             <button
               type="button"
-              onClick={() => setIsSettingsModalOpen(true)}
+              onClick={() => onOpenSettings?.()}
               title="إعدادات المظهر والنماذج"
               className="p-2 rounded-xl text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 hover:text-blue-600 transition-colors flex items-center gap-1 text-xs font-semibold"
             >
@@ -1450,23 +1461,7 @@ export default function AIAssistantView({
         )}
       </main>
 
-      {/* =========================================================================
-          4. SETTINGS MODAL
-      ========================================================================= */}
-      <AIChatSettingsModal
-        isOpen={isSettingsModalOpen}
-        onClose={() => setIsSettingsModalOpen(false)}
-        settings={aiSettings}
-        onSaveSettings={handleSaveSettings}
-        totalConversationsCount={conversations.length}
-        totalMessagesCount={conversations.reduce((acc, c) => acc + c.messages.length, 0)}
-        onExportAllConversations={handleExportAllJSON}
-        onClearAllConversations={handleClearAllConversations}
-        messageFontSize={messageFontSize}
-        onMessageFontSizeChange={setMessageFontSize}
-        chatStyle={chatStyle}
-        onChatStyleChange={setChatStyle}
-      />
+>
     </div>
   );
 
