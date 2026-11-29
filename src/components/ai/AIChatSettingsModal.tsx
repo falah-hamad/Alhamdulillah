@@ -171,8 +171,7 @@ export default function AIChatSettingsModal({
     <div className={embedded ? "w-full" : "fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-slate-900/60 backdrop-blur-xs"}>
       <div className={embedded ? "w-full min-w-0 flex flex-col" : "bg-white border border-slate-200 rounded-2xl sm:rounded-3xl shadow-2xl w-full max-w-3xl max-h-[92vh] flex flex-col overflow-hidden animate-in fade-in zoom-in-95 duration-200"}>
         {!embedded && (
-        {/* Header */}
-        <div className="px-5 py-4 border-b border-slate-100  flex items-center justify-between bg-slate-50/70 ">
+        <div className=""px-5 py-4 border-b border-slate-100  flex items-center justify-between bg-slate-50/70 ">
           <div className="flex items-center gap-2.5">
             <div className="w-9 h-9 rounded-xl bg-blue-600 text-white flex items-center justify-center shadow-xs">
               <Sliders className="w-5 h-5" />
