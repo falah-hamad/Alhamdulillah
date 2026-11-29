@@ -356,7 +356,6 @@ export default function ActivityLogView({ customers, products, invoices, payment
     setSortRules(old => old.map((rule, i) => i === index ? { ...rule, ...patch } : rule));
   const sortValueLabel = (event: LogEvent, key: SortKey) => {
     const value = activitySortValue(event, key);
-    if (key === "timestamp") return formatTimestamp(event.timestamp);
     if (key === "amount" || key === "remainingAmount") return money(value as number | null);
     if (key === "quantity" || key === "sequence") return value === null ? "—" : Number(value).toLocaleString("en-US");
     return value === null || value === "" ? "—" : String(value);
