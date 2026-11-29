@@ -120,7 +120,7 @@ export default function App() {
       try {
         const key = `alhamdulillah_section_density_${currentUser?.uid || "local"}`;
         const settings = JSON.parse(window.localStorage.getItem(key) || "{}");
-        setSectionDensity(settings?.[currentTab] === "compact" ? "compact" : "comfortable");
+        setSectionDensity((settings?.[currentTab] || settings?.__default) === "compact" ? "compact" : "comfortable");
       } catch {
         setSectionDensity("comfortable");
       }
