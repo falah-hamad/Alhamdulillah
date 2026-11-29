@@ -68,6 +68,7 @@ interface AccountManagerModalProps {
 
 type TabType =
   | "profile"
+  | "section_settings"
   | "edit_profile"
   | "store_settings"
   | "security"
@@ -80,6 +81,34 @@ type TabType =
   | "help"
   | "about"
   | "danger_zone";
+
+const APP_SECTION_SETTINGS = [
+  { id: "home", label: "الرئيسية", description: "لوحة التحكم والملخص اليومي" },
+  { id: "ai", label: "المساعد الذكي", description: "المحادثة والمساعد المالي" },
+  { id: "ledger", label: "سجل الديون", description: "كشف الحساب والقائمة الحسابية" },
+  { id: "overdue", label: "المتأخرون", description: "متابعة الحسابات المتأخرة" },
+  { id: "customers", label: "بيانات العملاء", description: "قائمة العملاء وإحصاءاتها" },
+  { id: "products", label: "البضائع", description: "المخزون وحركة البضائع" },
+  { id: "suppliers", label: "الموردون", description: "حسابات الموردين ومشترياتهم" },
+  { id: "payments", label: "الدفعات", description: "الدفعات ووصولات القبض" },
+  { id: "stats", label: "الإحصائيات", description: "التقارير والتحليلات" },
+  { id: "activityLog", label: "سجل الحركات", description: "حركات البيع والتسديد" },
+  { id: "downloads", label: "التنزيلات", description: "الملفات والتقارير المحفوظة" },
+  { id: "notes", label: "سجل الملاحظات", description: "الملاحظات المحفوظة" },
+] as const;
+
+type SectionDensity = "comfortable" | "compact";
+type SectionDensitySettings = Record<string, SectionDensity>;
+
+const readSectionDensitySettings = (key: string): SectionDensitySettings => {
+  try {
+    const parsed = JSON.parse(window.localStorage.getItem(key) || "{}");
+    if (!parsed || typeof parsed !== "object") return {};
+    return Object.fromEntries(Object.entries(parsed).filter(([, value]) => value === "comfortable" || value === "compact")) as SectionDensitySettings;
+  } catch {
+    return {};
+  }
+};
 
 const PRESET_AVATARS = [
   "https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=150&auto=format&fit=crop&q=80",
@@ -122,6 +151,20 @@ export default function AccountManagerModal({
   } = useAuth();
 
   const [activeTab, setActiveTab] = useState<TabType>("profile");
+  const sectionDensityStorageKey = `alhamdulillah_section_density_${currentUser?.uid || "local"}`;
+  const [sectionDensityById, setSectionDensityById] = useState<SectionDensitySettings>(() => readSectionDensitySettings(sectionDensityStorageKey));
+  const [selectedSectionSettingsId, setSelectedSectionSettingsId] = useState<string>("home");
+  React.useEffect(() => {
+    setSectionDensityById(readSectionDensitySettings(sectionDensityStorageKey));
+  }, [sectionDensityStorageKey]);
+  const saveSectionDensity = (sectionId: string, density: SectionDensity) => {
+    const next = { ...sectionDensityById, [sectionId]: density };
+    setSectionDensityById(next);
+    try {
+      window.localStorage.setItem(sectionDensityStorageKey, JSON.stringify(next));
+      window.dispatchEvent(new Event("alhamdulillah-section-settings-updated"));
+    } catch {}
+  };
 
   // Device-only display mode; never written to Firebase or account settings.
   const [viewportMode, setViewportMode] = useState<"fixed" | "auto" | "flexible">(() => {
@@ -788,7 +831,7 @@ export default function AccountManagerModal({
               </div>
             </div>
 
-            <div className="text-[10px] font-bold text-slate-400 px-3 py-1">👤 الحساب</div>
+            <div className="text-[10px] font-bold text-slate-400 px-3 py-1">👤 إدارة الحساب</div>
 
             <button
               onClick={() => setActiveTab("profile")}
@@ -799,7 +842,7 @@ export default function AccountManagerModal({
               }`}
             >
               <UserIcon className="w-4 h-4 shrink-0" />
-              <span>1. الملف الشخصي</span>
+              <span>1. إدارة الحساب</span>
             </button>
 
             <button
@@ -850,7 +893,19 @@ export default function AccountManagerModal({
               <span>4. الحسابات المرتبطة</span>
             </button>
 
-            <div className="text-[10px] font-bold text-slate-400 px-3 py-1 mt-2">⚙️ إعدادات الحساب والتطبيق</div>
+            <div className="text-[10px] font-bold text-slate-400 px-3 py-1 mt-2">⚙️ إعدادات التطبيق والأقسام</div>
+
+            <button
+              onClick={() => setActiveTab("section_settings")}
+              className={`flex items-center gap-2.5 px-3 py-2 rounded-lg text-xs font-medium transition-all text-right shrink-0 ${
+                activeTab === "section_settings"
+                  ? "bg-blue-600 text-white font-bold shadow-xs"
+                  : "text-slate-600 hover:bg-slate-200/50"
+              }`}
+            >
+              <SettingsIcon className="w-4 h-4 shrink-0" />
+              <span>إعدادات الأقسام</span>
+            </button>
 
             <button
               onClick={() => setActiveTab("notifications")}
@@ -968,12 +1023,64 @@ export default function AccountManagerModal({
           {/* Content Pane: scrolls independently from the vertical sidebar */}
           <main className="flex-1 min-w-0 min-h-0 p-3 sm:p-5 lg:p-7 overflow-y-auto overscroll-contain bg-white">
             
+            {activeTab === "section_settings" && (
+              <div className="space-y-5">
+                <div>
+                  <h3 className="text-sm font-bold text-slate-900">إعدادات أقسام التطبيق</h3>
+                  <p className="mt-0.5 text-xs text-slate-500">لكل قسم تفضيل عرض مستقل؛ اختر القسم ثم حدّد كثافة عرضه.</p>
+                </div>
+                <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 xl:grid-cols-3">
+                  {APP_SECTION_SETTINGS.map((section) => (
+                    <button
+                      key={section.id}
+                      type="button"
+                      onClick={() => setSelectedSectionSettingsId(section.id)}
+                      aria-pressed={selectedSectionSettingsId === section.id}
+                      className={`rounded-xl border p-3 text-right transition-colors ${selectedSectionSettingsId === section.id ? "border-blue-400 bg-blue-50 shadow-sm" : "border-slate-200 bg-white hover:bg-slate-50"}`}
+                    >
+                      <span className="block text-xs font-bold text-slate-800">{section.label}</span>
+                      <span className="mt-1 block text-[10px] text-slate-500">{section.description}</span>
+                    </button>
+                  ))}
+                </div>
+                {(() => {
+                  const section = APP_SECTION_SETTINGS.find((item) => item.id === selectedSectionSettingsId) || APP_SECTION_SETTINGS[0];
+                  const selectedDensity = sectionDensityById[section.id] || "comfortable";
+                  return (
+                    <section className="rounded-xl border border-slate-200 bg-white p-4">
+                      <div className="mb-3">
+                        <h4 className="text-sm font-bold text-slate-800">إعدادات {section.label}</h4>
+                        <p className="mt-1 text-xs text-slate-500">تُحفظ كثافة العرض لهذا القسم على هذا الجهاز وتُطبّق على جداول القسم.</p>
+                      </div>
+                      <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                        {([
+                          ["comfortable", "عرض مريح", "مسافات وارتفاعات افتراضية"],
+                          ["compact", "عرض مضغوط", "يقلل التباعد داخل الجداول"],
+                        ] as const).map(([value, label, description]) => (
+                          <button
+                            key={value}
+                            type="button"
+                            aria-pressed={selectedDensity === value}
+                            onClick={() => saveSectionDensity(section.id, value)}
+                            className={`rounded-lg border p-3 text-right transition-colors ${selectedDensity === value ? "border-blue-400 bg-blue-50" : "border-slate-200 bg-white hover:bg-slate-50"}`}
+                          >
+                            <span className="block text-xs font-bold text-slate-800">{label}</span>
+                            <span className="mt-1 block text-[10px] text-slate-500">{description}</span>
+                          </button>
+                        ))}
+                      </div>
+                    </section>
+                  );
+                })()}
+              </div>
+            )}
+
             {/* 1. الملف الشخصي (Profile) */}
             {activeTab === "profile" && (
               <div className="space-y-6">
                 <div>
-                  <h3 className="text-sm font-bold text-slate-900">الملف الشخصي (Profile)</h3>
-                  <p className="text-xs text-slate-500 mt-0.5">معلوماتك الأساسية وهويتك المحاسبية في النظام</p>
+                  <h3 className="text-sm font-bold text-slate-900">إدارة الحساب</h3>
+                  <p className="text-xs text-slate-500 mt-0.5">بياناتك الشخصية وصورة الحساب ومعلومات الدخول وإجراءات الأمان</p>
                 </div>
 
                 {/* Profile Card */}
@@ -1046,6 +1153,10 @@ export default function AccountManagerModal({
                   </div>
                 </div>
 
+                <div className="flex items-center gap-2 pt-1">
+                  <h4 className="shrink-0 text-xs font-bold text-slate-700">معلومات الحساب</h4>
+                  <div className="h-px flex-1 bg-slate-200" />
+                </div>
                 {/* Details Grid */}
                 <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3.5">
                   {/* 1. Login Method */}
