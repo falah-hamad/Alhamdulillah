@@ -527,24 +527,31 @@ export default function CustomerChangeLogTable({
                           if (isDebtEdit || isPaymentEdit) {
                             return (
                               <React.Fragment key={log.id}>
-                                <tr className="bg-white transition-colors group">
-                                  <td rowSpan={3} className="py-1.5 px-1 text-center font-mono font-bold text-slate-400 whitespace-nowrap align-middle">
+                                <tr className="transition-colors group">
+                                  <td rowSpan={2} className="bg-white py-2 px-2 text-center font-mono font-bold text-slate-400 whitespace-nowrap align-middle">
                                     {filteredLogs.length - idx}
                                   </td>
-                                  <td rowSpan={3} className="py-1.5 px-1 text-center font-mono font-extrabold text-indigo-700 whitespace-nowrap align-middle">
+                                  <td rowSpan={2} className="bg-white py-2 px-2 text-center font-mono font-extrabold text-indigo-700 whitespace-nowrap align-middle">
                                     {log.location ?? log.previousState?.location ?? log.previousState?.sequence ?? log.previousState?.lineIndex ?? "ــــ"}
                                   </td>
-                                  <td className="py-1 px-1 whitespace-nowrap text-center align-middle">
+                                  <td rowSpan={2} className="bg-white py-2 px-2 text-center align-middle">
                                     {getActionBadge(log.actionType)}
                                   </td>
-                                  <td className="py-1 px-1 font-bold text-slate-900 whitespace-nowrap text-center"></td>
-                                  <td className="py-2 px-1 font-sans font-bold text-slate-900 whitespace-normal text-center break-words"></td>
-                                  <td rowSpan={3} className="py-1 px-1 text-slate-600 text-xs whitespace-nowrap text-center align-middle">
-                                    <span className="font-semibold text-slate-800 relative top-4">{formatArabicTimestamp(log)}</span>
+                                  <td className="bg-amber-50/80 border-y border-amber-200 py-2 px-2 font-bold text-slate-900 text-center align-middle">
+                                    {isPaymentEdit ? beforeAmount : beforeAmount}
+                                  </td>
+                                  <td className="bg-amber-50/80 border-y border-amber-200 py-2 px-2 font-sans font-bold text-slate-900 whitespace-normal text-center break-words align-middle">
+                                    <div className="flex items-center justify-between gap-2">
+                                      <span className="inline-flex shrink-0 items-center justify-center rounded-md border border-amber-300 bg-amber-100 px-2 py-1 text-[11px] font-extrabold text-amber-800">قبل</span>
+                                      <span>{beforeDetails}</span>
+                                    </div>
+                                  </td>
+                                  <td rowSpan={2} className="bg-white py-2 px-2 text-slate-600 text-xs whitespace-nowrap text-center align-middle">
+                                    <span className="font-semibold text-slate-800">{formatArabicTimestamp(log)}</span>
                                   </td>
                                   {handleRevert && (
-                                    <td rowSpan={3} className="py-1.5 px-1 text-center no-print align-middle">
-                                      <div className="relative top-4 flex items-center justify-center gap-1">
+                                    <td rowSpan={2} className="bg-white py-2 px-2 text-center no-print align-middle">
+                                      <div className="flex items-center justify-center gap-1">
                                         <button
                                           type="button"
                                           onClick={() => handleRevert(log)}
@@ -568,42 +575,15 @@ export default function CustomerChangeLogTable({
                                     </td>
                                   )}
                                 </tr>
-                                <tr className="bg-amber-50/70 transition-colors group">
-                                  <td className="py-1 px-1 whitespace-nowrap text-center align-middle">
-                                    <span className="inline-flex items-center justify-center rounded-md border border-amber-300 bg-amber-100 px-2 py-1 text-[11px] font-extrabold text-amber-800">قبل</span>
+                                <tr className="transition-colors group">
+                                  <td className="bg-emerald-50/80 border-y border-emerald-200 py-2 px-2 font-bold text-slate-900 text-center align-middle">
+                                    {isPaymentEdit ? afterAmount : afterAmount}
                                   </td>
-                                  <td className="py-1 px-1 font-bold text-slate-900 whitespace-nowrap text-center align-middle">
-                                    {isPaymentEdit ? (
-                                      <span className="inline-flex flex-col items-center justify-center gap-0.5">
-                                        <span>{beforeAmount}</span>
-                                      </span>
-                                    ) : beforeAmount}
-                                  </td>
-                                  <td className="py-1 px-1 font-sans font-bold text-slate-900 whitespace-nowrap text-center align-middle">
-                                    {isPaymentEdit ? (
-                                      <span className="inline-flex flex-col items-center justify-center gap-0.5">
-                                        <span>المبلغ المسدد</span>
-                                      </span>
-                                    ) : beforeDetails}
-                                  </td>
-                                </tr>
-                                <tr className="bg-emerald-50/70 transition-colors group">
-                                  <td className="py-1 px-1 whitespace-nowrap text-center align-middle">
-                                    <span className="inline-flex items-center justify-center rounded-md border border-emerald-300 bg-emerald-100 px-2 py-1 text-[11px] font-extrabold text-emerald-800">بعد</span>
-                                  </td>
-                                  <td className="py-1 px-1 font-bold text-slate-900 whitespace-nowrap text-center align-middle">
-                                    {isPaymentEdit ? (
-                                      <span className="inline-flex flex-col items-center justify-center gap-0.5">
-                                        <span>{afterAmount}</span>
-                                      </span>
-                                    ) : afterAmount}
-                                  </td>
-                                  <td className="py-1 px-1 font-sans font-bold text-slate-900 whitespace-nowrap text-center align-middle">
-                                    {isPaymentEdit ? (
-                                      <span className="inline-flex flex-col items-center justify-center gap-0.5">
-                                        <span>المبلغ المسدد</span>
-                                      </span>
-                                    ) : afterDetails}
+                                  <td className="bg-emerald-50/80 border-y border-emerald-200 py-2 px-2 font-sans font-bold text-slate-900 whitespace-normal text-center break-words align-middle">
+                                    <div className="flex items-center justify-between gap-2">
+                                      <span className="inline-flex shrink-0 items-center justify-center rounded-md border border-emerald-300 bg-emerald-100 px-2 py-1 text-[11px] font-extrabold text-emerald-800">بعد</span>
+                                      <span>{afterDetails}</span>
+                                    </div>
                                   </td>
                                 </tr>
                               </React.Fragment>
