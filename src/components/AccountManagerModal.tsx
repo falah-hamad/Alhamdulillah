@@ -924,7 +924,7 @@ export default function AccountManagerModal({
                 <SettingsIcon className="w-4 h-4 shrink-0" />
                 <span>{section.label}</span>
               </button>
-            )}
+            ))}
 
 
             <div className="text-[10px] font-bold text-slate-400 px-3 py-1 hidden md:block mt-2">ℹ️ المساعدة</div>
