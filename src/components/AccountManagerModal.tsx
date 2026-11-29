@@ -69,6 +69,19 @@ interface AccountManagerModalProps {
 type TabType =
   | "profile"
   | "section_settings"
+  | "account_home"
+  | "module_home"
+  | "module_ai"
+  | "module_ledger"
+  | "module_overdue"
+  | "module_customers"
+  | "module_products"
+  | "module_suppliers"
+  | "module_payments"
+  | "module_stats"
+  | "module_activityLog"
+  | "module_downloads"
+  | "module_notes"
   | "edit_profile"
   | "store_settings"
   | "security"
@@ -83,44 +96,52 @@ type TabType =
   | "danger_zone";
 
 const APP_SECTION_SETTINGS = [
-  { id: "home", label: "الرئيسية", description: "لوحة التحكم والملخص اليومي" },
-  { id: "ai", label: "المساعد الذكي", description: "المحادثة والمساعد المالي" },
-  { id: "ledger", label: "سجل الديون", description: "كشف الحساب والقائمة الحسابية" },
-  { id: "overdue", label: "المتأخرون", description: "متابعة الحسابات المتأخرة" },
-  { id: "customers", label: "بيانات العملاء", description: "قائمة العملاء وإحصاءاتها" },
-  { id: "products", label: "البضائع", description: "المخزون وحركة البضائع" },
-  { id: "suppliers", label: "الموردون", description: "حسابات الموردين ومشترياتهم" },
-  { id: "payments", label: "الدفعات", description: "الدفعات ووصولات القبض" },
-  { id: "stats", label: "الإحصائيات", description: "التقارير والتحليلات" },
-  { id: "activityLog", label: "سجل الحركات", description: "حركات البيع والتسديد" },
-  { id: "downloads", label: "التنزيلات", description: "الملفات والتقارير المحفوظة" },
-  { id: "notes", label: "سجل الملاحظات", description: "الملاحظات المحفوظة" },
+  { id: "home", tab: "module_home", label: "الرئيسية" },
+  { id: "ai", tab: "module_ai", label: "المساعد الذكي" },
+  { id: "ledger", tab: "module_ledger", label: "سجل الديون" },
+  { id: "overdue", tab: "module_overdue", label: "المتأخرون" },
+  { id: "customers", tab: "module_customers", label: "بيانات العملاء" },
+  { id: "products", tab: "module_products", label: "البضائع" },
+  { id: "suppliers", tab: "module_suppliers", label: "الموردون" },
+  { id: "payments", tab: "module_payments", label: "الدفعات" },
+  { id: "stats", tab: "module_stats", label: "الإحصائيات" },
+  { id: "activityLog", tab: "module_activityLog", label: "سجل الحركات" },
+  { id: "downloads", tab: "module_downloads", label: "التنزيلات" },
+  { id: "notes", tab: "module_notes", label: "سجل الملاحظات" },
 ] as const;
 
-type SectionDensity = "comfortable" | "compact";
-type SectionDensitySettings = Record<string, SectionDensity>;
-
-const readSectionDensitySettings = (key: string): SectionDensitySettings => {
-  try {
-    const parsed = JSON.parse(window.localStorage.getItem(key) || "{}");
-    if (!parsed || typeof parsed !== "object") return {};
-    return Object.fromEntries(Object.entries(parsed).filter(([, value]) => value === "comfortable" || value === "compact")) as SectionDensitySettings;
-  } catch {
-    return {};
-  }
-};
-
-const ACCOUNT_SETTINGS_ITEMS: Array<{ id: TabType; label: string; icon: React.ComponentType<{ className?: string }> }> = [
-  { id: "profile", label: "معلومات الحساب", icon: UserIcon },
-  { id: "edit_profile", label: "الملف الشخصي والصورة", icon: Edit3 },
-  { id: "store_settings", label: "هوية المتجر والعملة", icon: Building },
-  { id: "security", label: "الأمان وكلمة المرور", icon: Shield },
-  { id: "linked_accounts", label: "الحسابات المرتبطة", icon: Link2 },
-  { id: "notifications", label: "الإشعارات والتنبيهات", icon: Bell },
-  { id: "backup_sync", label: "النسخ الاحتياطي والمزامنة", icon: Cloud },
-  { id: "sessions", label: "الأجهزة والجلسات", icon: Laptop },
-  { id: "privacy", label: "الخصوصية وحماية البيانات", icon: Lock },
-  { id: "misc", label: "وضع الهاتف والآيباد", icon: Smartphone },
+const ACCOUNT_SETTINGS_GROUPS: Array<{
+  id: string;
+  label: string;
+  items: Array<{ id: TabType; label: string; icon: React.ComponentType<{ className?: string }> }>;
+}> = [
+  {
+    id: "profile_store",
+    label: "الملف الشخصي وهوية المتجر",
+    items: [
+      { id: "profile", label: "الملف الشخصي", icon: UserIcon },
+      { id: "edit_profile", label: "تعديل الملف الشخصي", icon: Edit3 },
+      { id: "store_settings", label: "هوية المتجر والعملة", icon: Building },
+    ],
+  },
+  {
+    id: "security_privacy",
+    label: "الأمان والخصوصية",
+    items: [
+      { id: "security", label: "الأمان وكلمة المرور", icon: Shield },
+      { id: "linked_accounts", label: "الحسابات المرتبطة", icon: Link2 },
+      { id: "sessions", label: "الأجهزة والجلسات", icon: Laptop },
+      { id: "privacy", label: "الخصوصية وحماية البيانات", icon: Lock },
+    ],
+  },
+  {
+    id: "preferences_sync",
+    label: "تفضيلات التطبيق والمزامنة",
+    items: [
+      { id: "backup_sync", label: "النسخ الاحتياطي والمزامنة", icon: Cloud },
+      { id: "notifications", label: "الإشعارات والتنبيهات", icon: Bell },
+    ],
+  },
 ];
 
 const PRESET_AVATARS = [
@@ -164,22 +185,8 @@ export default function AccountManagerModal({
   } = useAuth();
 
   const [activeTab, setActiveTab] = useState<TabType>("section_settings");
-  const sectionDensityStorageKey = `alhamdulillah_section_density_${currentUser?.uid || "local"}`;
-  const [sectionDensityById, setSectionDensityById] = useState<SectionDensitySettings>(() => readSectionDensitySettings(sectionDensityStorageKey));
   const [accountBranchesOpen, setAccountBranchesOpen] = useState(false);
-  React.useEffect(() => {
-    setSectionDensityById(readSectionDensitySettings(sectionDensityStorageKey));
-  }, [sectionDensityStorageKey]);
-  const saveSectionDensity = (sectionId: string, density: SectionDensity | null) => {
-    const next = { ...sectionDensityById };
-    if (density) next[sectionId] = density;
-    else delete next[sectionId];
-    setSectionDensityById(next);
-    try {
-      window.localStorage.setItem(sectionDensityStorageKey, JSON.stringify(next));
-      window.dispatchEvent(new Event("alhamdulillah-section-settings-updated"));
-    } catch {}
-  };
+  const [activeAccountGroup, setActiveAccountGroup] = useState<string | null>(null);
 
   // Device-only display mode; never written to Firebase or account settings.
   const [viewportMode, setViewportMode] = useState<"fixed" | "auto" | "flexible">(() => {
@@ -847,15 +854,78 @@ export default function AccountManagerModal({
             </div>
 
             <div className="text-[10px] font-bold text-slate-400 px-3 py-1">⚙️ إعدادات التطبيق</div>
+            <div className="text-[10px] font-bold text-slate-400 px-3 py-1">⚙️ إعدادات التطبيق والأقسام</div>
             <button
+              type="button"
               onClick={() => setActiveTab("section_settings")}
-              className={`w-full flex items-center gap-2.5 px-3 py-2 rounded-lg text-xs font-medium transition-all text-right ${
-                activeTab === "section_settings" ? "bg-blue-600 text-white font-bold shadow-xs" : "text-slate-600 hover:bg-slate-200/50"
-              }`}
+              className={`w-full flex items-center gap-2.5 px-3 py-2 rounded-lg text-xs font-medium transition-all text-right ${activeTab === "section_settings" ? "bg-blue-600 text-white font-bold shadow-xs" : "text-slate-600 hover:bg-slate-200/50"}`}
             >
               <SettingsIcon className="w-4 h-4 shrink-0" />
               <span>إعدادات عامة</span>
             </button>
+
+            <button
+              type="button"
+              aria-expanded={accountBranchesOpen}
+              onClick={() => {
+                setAccountBranchesOpen((open) => !open);
+                setActiveTab("account_home");
+              }}
+              className={`w-full flex items-center justify-between gap-2.5 px-3 py-2 rounded-lg text-xs font-bold text-right transition-colors ${activeTab === "account_home" || ACCOUNT_SETTINGS_GROUPS.some(group => group.items.some(item => item.id === activeTab)) ? "bg-slate-100 text-slate-800" : "text-slate-600 hover:bg-slate-100"}`}
+            >
+              <span className="flex items-center gap-2.5"><UserIcon className="w-4 h-4 shrink-0" />الحساب</span>
+              <ChevronDown className={`w-4 h-4 transition-transform ${accountBranchesOpen ? "rotate-180" : ""}`} />
+            </button>
+            {accountBranchesOpen && (
+              <div className="mr-2 space-y-1 border-r border-slate-200 pr-2">
+                {ACCOUNT_SETTINGS_GROUPS.map((group) => (
+                  <details
+                    key={group.id}
+                    className="group rounded-lg"
+                    open={activeAccountGroup === group.id}
+                  >
+                    <summary
+                      onClick={(event) => {
+                        event.preventDefault();
+                        setActiveAccountGroup((open) => open === group.id ? null : group.id);
+                      }}
+                      className="flex cursor-pointer list-none items-center justify-between gap-2 rounded-lg px-3 py-2 text-right text-[11px] font-bold text-slate-600 hover:bg-slate-100 [&::-webkit-details-marker]:hidden"
+                    >
+                      <span>{group.label}</span>
+                      <ChevronDown className={`h-3.5 w-3.5 shrink-0 transition-transform ${activeAccountGroup === group.id ? "rotate-180" : ""}`} />
+                    </summary>
+                    {activeAccountGroup === group.id && (
+                      <div className="space-y-1 pb-1 pr-2">
+                        {group.items.map(({ id, label, icon: Icon }) => (
+                          <button
+                            key={id}
+                            type="button"
+                            onClick={() => setActiveTab(id)}
+                            className={`w-full flex items-center gap-2 px-3 py-2 rounded-lg text-xs font-medium text-right transition-colors ${activeTab === id ? "bg-blue-600 text-white font-bold shadow-xs" : "text-slate-600 hover:bg-slate-100"}`}
+                          >
+                            <Icon className="w-4 h-4 shrink-0" />
+                            <span>{label}</span>
+                          </button>
+                        ))}
+                      </div>
+                    )}
+                  </details>
+                ))}
+              </div>
+            )}
+
+            {APP_SECTION_SETTINGS.map((section) => (
+              <button
+                key={section.id}
+                type="button"
+                onClick={() => setActiveTab(section.tab)}
+                className={`w-full flex items-center gap-2.5 px-3 py-2 rounded-lg text-xs font-medium text-right transition-colors ${activeTab === section.tab ? "bg-blue-600 text-white font-bold shadow-xs" : "text-slate-600 hover:bg-slate-200/50"}`}
+              >
+                <SettingsIcon className="w-4 h-4 shrink-0" />
+                <span>{section.label}</span>
+              </button>
+            )}
+
 
             <div className="text-[10px] font-bold text-slate-400 px-3 py-1 hidden md:block mt-2">ℹ️ المساعدة</div>
 
@@ -912,110 +982,28 @@ export default function AccountManagerModal({
           <main className="flex-1 min-w-0 min-h-0 p-3 sm:p-5 lg:p-7 overflow-y-auto overscroll-contain bg-white">
             
             {activeTab === "section_settings" && (
-              <div className="space-y-4">
-                <div>
-                  <h3 className="text-sm font-bold text-slate-900">إعدادات عامة</h3>
-                  <p className="mt-0.5 text-xs text-slate-500">افتح فرع القسم لعرض إعداداته. يمكن فتح الفروع وطيّها بشكل مستقل.</p>
-                </div>
-
-                <section className="rounded-xl border border-slate-200 bg-white">
-                  <button
-                    type="button"
-                    aria-expanded={accountBranchesOpen}
-                    onClick={() => setAccountBranchesOpen((open) => !open)}
-                    className="flex w-full items-center justify-between gap-3 rounded-xl p-3 text-right hover:bg-slate-50"
-                  >
-                    <span>
-                      <span className="block text-xs font-bold text-slate-800">الحساب</span>
-                      <span className="mt-1 block text-[10px] text-slate-500">إعدادات الملف الشخصي والأمان والنسخ الاحتياطي وبقية خيارات الحساب</span>
-                    </span>
-                    <ChevronDown className={`h-4 w-4 shrink-0 text-slate-500 transition-transform ${accountBranchesOpen ? "rotate-180" : ""}`} />
-                  </button>
-                  {accountBranchesOpen && (
-                    <div className="space-y-1 border-t border-slate-100 p-2">
-                      {ACCOUNT_SETTINGS_ITEMS.map(({ id, label, icon: Icon }) => (
-                        <button
-                          key={id}
-                          type="button"
-                          onClick={() => setActiveTab(id)}
-                          className={`flex w-full items-center gap-2 rounded-lg px-3 py-2 text-right text-xs transition-colors ${activeTab === id ? "bg-blue-50 font-bold text-blue-700" : "text-slate-600 hover:bg-slate-50"}`}
-                        >
-                          <Icon className="h-4 w-4 shrink-0" />
-                          <span>{label}</span>
-                        </button>
-                      ))}
-                    </div>
-                  )}
-                </section>
-
-
-
-                <div className="space-y-2">
-                  {APP_SECTION_SETTINGS.map((section) => {
-                    const override = sectionDensityById[section.id];
-                    const effectiveDensity = override || sectionDensityById.__default || "comfortable";
-                    const options = [
-                      ["inherit", "اتباع الإعداد العام", "يستخدم كثافة العرض الافتراضية"],
-                      ["comfortable", "عرض مريح", "مسافات وارتفاعات أوسع"],
-                      ["compact", "عرض مضغوط", "يقلل التباعد داخل جداول هذا القسم"],
-                    ] as const;
-                    return (
-                      <details key={section.id} className="group rounded-xl border border-slate-200 bg-white">
-                        <summary className="flex cursor-pointer list-none items-center justify-between gap-3 rounded-xl px-3 py-3 text-right hover:bg-slate-50 [&::-webkit-details-marker]:hidden">
-                          <span>
-                            <span className="block text-xs font-bold text-slate-800">{section.label}</span>
-                            <span className="mt-1 block text-[10px] text-slate-500">{section.description}</span>
-                          </span>
-                          <ChevronDown className="h-4 w-4 shrink-0 text-slate-500 transition-transform group-open:rotate-180" />
-                        </summary>
-                        <div className="border-t border-slate-100 p-3">
-                          <p className="mb-2 text-[10px] text-slate-500">إعداد كثافة العرض لهذا القسم:</p>
-                          <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
-                            {options.map(([value, label, description]) => {
-                              const selected = value === "inherit" ? !override : override === value;
-                              return (
-                                <button
-                                  key={value}
-                                  type="button"
-                                  aria-pressed={selected}
-                                  onClick={() => saveSectionDensity(section.id, value === "inherit" ? null : value)}
-                                  className={`rounded-lg border p-3 text-right transition-colors ${selected ? "border-blue-400 bg-blue-50" : "border-slate-200 bg-white hover:bg-slate-50"}`}
-                                >
-                                  <span className="block text-xs font-bold text-slate-800">{label}</span>
-                                  <span className="mt-1 block text-[10px] text-slate-500">{description}</span>
-                                </button>
-                              );
-                            })}
-                          </div>
-                          <p className="mt-2 text-[10px] text-slate-500">الكثافة الحالية: {effectiveDensity === "compact" ? "مضغوط" : "مريح"}.</p>
-                        </div>
-                      </details>
-                    );
-                  })}
-                </div>
-                <section className="rounded-xl border border-slate-200 bg-slate-50/60 p-3">
-                  <h4 className="text-xs font-bold text-slate-800">كثافة العرض الافتراضية</h4>
-                  <p className="mt-1 text-[10px] text-slate-500">تُطبّق على الأقسام التي تتبع الإعداد العام.</p>
-                  <div className="mt-2 grid grid-cols-1 gap-2 sm:grid-cols-2">
-                    {([
-                      ["comfortable", "عرض مريح", "مسافات افتراضية"],
-                      ["compact", "عرض مضغوط", "تباعد أقل داخل الجداول"],
-                    ] as const).map(([value, label, description]) => (
-                      <button
-                        key={value}
-                        type="button"
-                        aria-pressed={(sectionDensityById.__default || "comfortable") === value}
-                        onClick={() => saveSectionDensity("__default", value)}
-                        className={`rounded-lg border p-3 text-right transition-colors ${(sectionDensityById.__default || "comfortable") === value ? "border-blue-400 bg-blue-50" : "border-slate-200 bg-white hover:bg-slate-50"}`}
-                      >
-                        <span className="block text-xs font-bold text-slate-800">{label}</span>
-                        <span className="mt-1 block text-[10px] text-slate-500">{description}</span>
-                      </button>
-                    ))}
-                  </div>
-                </section>
+              <div className="space-y-2">
+                <h3 className="text-sm font-bold text-slate-900">إعدادات عامة</h3>
+                <p className="text-xs text-slate-500">لا توجد إعدادات عامة مضافة حاليًا.</p>
               </div>
             )}
+
+            {activeTab === "account_home" && (
+              <div className="space-y-2">
+                <h3 className="text-sm font-bold text-slate-900">إعدادات الحساب</h3>
+                <p className="text-xs text-slate-500">اختر إحدى مجموعات الحساب من القائمة لعرض إعداداتها.</p>
+              </div>
+            )}
+
+            {(() => {
+              const section = APP_SECTION_SETTINGS.find(item => item.tab === activeTab);
+              return section ? (
+                <div className="space-y-2">
+                  <h3 className="text-sm font-bold text-slate-900">{section.label}</h3>
+                  <p className="text-xs text-slate-500">لا توجد إعدادات مضافة لهذا القسم حاليًا.</p>
+                </div>
+              ) : null;
+            })()}
 
             {/* 1. الملف الشخصي (Profile) */}
             {activeTab === "profile" && (
