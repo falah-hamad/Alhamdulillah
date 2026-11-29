@@ -353,7 +353,7 @@ export default function CustomerChangeLogTable({
       <div className="relative w-full min-w-0 max-w-full">
         {accountingListMode ? (
           <div id="printable-customer-changelog-table" className="relative w-full min-w-0 max-w-full max-h-[65dvh] overflow-x-auto overflow-y-auto overscroll-x-contain overscroll-y-contain touch-pan-x touch-pan-y" style={{ WebkitOverflowScrolling: "touch" }}>
-          <table className={`w-max min-w-[1000px] text-right border-collapse select-text table-fixed ${handleRevert ? "min-w-[1120px]" : ""}`}>
+          <table className={`w-max min-w-[1000px] text-right border-separate border-spacing-x-1 border-spacing-y-2 bg-slate-50 px-1 select-text table-fixed ${handleRevert ? "min-w-[1120px]" : ""}`}>
             <colgroup>
               <col style={{ width: "48px" }} />
               <col style={{ width: "90px" }} />
@@ -366,22 +366,22 @@ export default function CustomerChangeLogTable({
               {handleRevert && <col style={{ width: "120px" }} />}
             </colgroup>
             <thead>
-              <tr className="bg-slate-100/90 text-slate-700 text-xs font-bold border-b border-slate-200 whitespace-nowrap">
-                <th className="py-2 px-2 text-center">ت</th>
-                <th className="py-2 px-2 text-center">الموقع</th>
-                <th className="py-2 px-2 text-center">نوع التغير</th>
-                <th className="py-2 px-2 text-center">التفاصيل</th>
-                <th className="py-2 px-2 text-center">الكمية</th>
-                <th className="py-2 px-2 text-center">السعر</th>
-                <th className="py-2 px-2 text-center">المبلغ الكلي</th>
-                <th className="py-2 px-2 text-center">الطابع الزمني</th>
-                {handleRevert && <th className="py-2 px-2 text-center no-print whitespace-nowrap">إجراءات</th>}
+              <tr className="text-xs font-extrabold whitespace-nowrap">
+                <th className="border border-[#c4d0dc] bg-[#dbe5ef] px-2 py-2.5 text-center text-[#34495e] first:rounded-r-lg last:rounded-l-lg">ت</th>
+                <th className="border border-[#c4d0dc] bg-[#dbe5ef] px-2 py-2.5 text-center text-[#34495e] first:rounded-r-lg last:rounded-l-lg">الموقع</th>
+                <th className="border border-[#c4d0dc] bg-[#dbe5ef] px-2 py-2.5 text-center text-[#34495e] first:rounded-r-lg last:rounded-l-lg">نوع التغير</th>
+                <th className="border border-[#c4d0dc] bg-[#dbe5ef] px-2 py-2.5 text-center text-[#34495e] first:rounded-r-lg last:rounded-l-lg">التفاصيل</th>
+                <th className="border border-[#c4d0dc] bg-[#dbe5ef] px-2 py-2.5 text-center text-[#34495e] first:rounded-r-lg last:rounded-l-lg">الكمية</th>
+                <th className="border border-[#c4d0dc] bg-[#dbe5ef] px-2 py-2.5 text-center text-[#34495e] first:rounded-r-lg last:rounded-l-lg">السعر</th>
+                <th className="border border-[#c4d0dc] bg-[#dbe5ef] px-2 py-2.5 text-center text-[#34495e] first:rounded-r-lg last:rounded-l-lg">المبلغ الكلي</th>
+                <th className="border border-[#c4d0dc] bg-[#dbe5ef] px-2 py-2.5 text-center text-[#34495e] first:rounded-r-lg last:rounded-l-lg">الطابع الزمني</th>
+                {handleRevert && <th className="border border-[#c4d0dc] bg-[#dbe5ef] px-2 py-2.5 text-center text-[#34495e] first:rounded-r-lg last:rounded-l-lg no-print whitespace-nowrap">إجراءات</th>}
               </tr>
             </thead>
-            <tbody className="text-xs text-slate-700 whitespace-nowrap">
+            <tbody className="text-xs text-slate-700 [&_td]:border-y [&_td]:border-slate-200 [&_td]:bg-white [&_td]:px-2 [&_td]:py-2 [&_td]:align-middle [&_td:first-child]:border-r [&_td:first-child]:rounded-r-lg [&_td:last-child]:border-l [&_td:last-child]:rounded-l-lg [&_tr:hover_td]:bg-slate-50">
               {filteredLogs.length === 0 ? (
                 <tr>
-                  <td colSpan={handleRevert ? 9 : 8} className="py-12 px-4 text-center text-slate-400">
+                  <td colSpan={handleRevert ? 9 : 8} className="rounded-xl border border-slate-200 bg-white py-12 px-4 text-center text-slate-400">
                     <div className="flex flex-col items-center justify-center gap-2">
                       <FileSpreadsheet className="w-8 h-8 text-slate-300 stroke-1" />
                       <p className="font-bold text-sm text-slate-600">لا توجد حركات مسجلة في سجل التغييرات</p>
@@ -399,22 +399,22 @@ export default function CustomerChangeLogTable({
                   const displayValue = (value: unknown) =>
                     value === undefined || value === null || String(value).trim() === "" ? "ــــ" : String(value);
                   return (
-                    <tr key={log.id} className={`hover:bg-slate-50/80 transition-colors ${idx < filteredLogs.length - 1 ? "border-b-[3px] border-b-indigo-300" : "border-b border-b-slate-100"}`}>
+                    <tr key={log.id} className="transition-colors">
                       <td className="py-2 px-2 text-center font-mono font-bold text-slate-400">{filteredLogs.length - idx}</td>
                       <td className="py-2 px-2 text-center font-mono font-extrabold text-indigo-700">{log.location ?? row.location ?? row.sequence ?? row.lineIndex ?? "ــــ"}</td>
-                      <td className="py-2 px-2 text-center">{getActionBadge(log.actionType)}</td>
+                      <td className="border border-[#c4d0dc] bg-[#dbe5ef] px-2 py-2.5 text-center text-[#34495e] first:rounded-r-lg last:rounded-l-lg">{getActionBadge(log.actionType)}</td>
                       {log.actionType === "تعديل دين" ? (
-                        <td colSpan={4} className="py-1.5 px-2 text-right font-bold text-slate-900">
-                          <div className="flex flex-col gap-1">
-                            <div dir="rtl" className="grid grid-cols-[40px_220px_90px_130px_150px] items-center text-center gap-0">
+                        <td colSpan={4} className="text-right font-bold text-slate-900">
+                          <div className="flex flex-col gap-2">
+                            <div dir="rtl" className="grid grid-cols-[40px_220px_90px_130px_150px] items-center gap-2 rounded-xl border border-amber-200 bg-amber-50/70 px-2 py-2 text-center text-xs">
                               <span className="inline-flex items-center justify-center rounded-md border border-amber-300 bg-amber-100 px-1.5 py-0.5 text-[11px] font-extrabold text-amber-800">قبل</span>
                               <span className="min-w-0 whitespace-normal break-words">{displayValue(row.details ?? row.itemName)}</span>
                               <span>{displayValue(row.quantity)} {displayValue(row.unit)}</span>
                               <span>{formatLogAmountValue(row.unitPrice ?? row.price)}</span>
                               <span>{formatLogAmountValue(row.total ?? row.amount ?? row.unitPrice)}</span>
                             </div>
-                            <div className="h-px w-full bg-gradient-to-r from-sky-200 via-indigo-200 to-violet-200" />
-                            <div dir="rtl" className="grid grid-cols-[40px_220px_90px_130px_150px] items-center text-center gap-0">
+                            <div className="h-px w-full bg-slate-200" />
+                            <div dir="rtl" className="grid grid-cols-[40px_220px_90px_130px_150px] items-center gap-2 rounded-xl border border-amber-200 bg-amber-50/70 px-2 py-2 text-center text-xs">
                               <span className="inline-flex items-center justify-center rounded-md border border-emerald-300 bg-emerald-100 px-1.5 py-0.5 text-[11px] font-extrabold text-emerald-800">بعد</span>
                               <span className="min-w-0 whitespace-normal break-words">{displayValue(row.afterDetails ?? log.itemName ?? details)}</span>
                               <span>{displayValue(row.afterQuantity ?? quantity)} {displayValue(row.afterUnit ?? row.unit)}</span>
@@ -426,8 +426,8 @@ export default function CustomerChangeLogTable({
                       ) : (
                         <>
                           <td className="py-2 px-2 font-bold text-slate-900 whitespace-normal min-w-[180px]">{displayValue(details)}</td>
-                          <td className="py-2 px-2 text-center"><span className="inline-flex items-center gap-1"><span>{displayValue(quantity)}</span><span>{displayValue(row.unit ?? row.afterUnit)}</span></span></td>
-                          <td className="py-2 px-2 text-center">{unitPrice === undefined || unitPrice === null || String(unitPrice).trim() === "" ? "ــــ" : formatLogAmountValue(unitPrice)}</td>
+                          <td className="border border-[#c4d0dc] bg-[#dbe5ef] px-2 py-2.5 text-center text-[#34495e] first:rounded-r-lg last:rounded-l-lg"><span className="inline-flex items-center gap-1"><span>{displayValue(quantity)}</span><span>{displayValue(row.unit ?? row.afterUnit)}</span></span></td>
+                          <td className="border border-[#c4d0dc] bg-[#dbe5ef] px-2 py-2.5 text-center text-[#34495e] first:rounded-r-lg last:rounded-l-lg">{unitPrice === undefined || unitPrice === null || String(unitPrice).trim() === "" ? "ــــ" : formatLogAmountValue(unitPrice)}</td>
                           <td className="py-2 px-2 text-center font-bold text-slate-900">{formatLogAmountValue(total)}</td>
                         </>
                       )}
