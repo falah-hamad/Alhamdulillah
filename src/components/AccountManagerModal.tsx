@@ -1,6 +1,3 @@
-Warning: truncated output (original token count: 41654)
-Total output lines: 2957
-
 import React, { useEffect, useRef, useState } from "react";
 import {
   User as UserIcon,
@@ -1280,7 +1277,726 @@ export default function AccountManagerModal({
 
                   <div className="flex-1 text-center sm:text-right space-y-1">
                     <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
-                      <…11654 tokens truncated…unded-lg border border-purple-100 space-y-1.5">
+                      <h4 className="text-base font-bold text-slate-900">
+                        {currentUser?.displayName || extendedProfile.displayName || "المحاسب المعتمد"}
+                      </h4>
+                      <button
+                        onClick={() => setActiveTab("edit_profile")}
+                        className="inline-flex items-center gap-1.5 text-xs font-bold text-blue-600 hover:text-blue-800 bg-blue-50 px-2.5 py-1 rounded-lg self-center sm:self-auto cursor-pointer"
+                      >
+                        <Edit3 className="w-3.5 h-3.5" />
+                        <span>تعديل الملف</span>
+                      </button>
+                    </div>
+
+                    <p className="text-xs text-slate-500 flex items-center justify-center sm:justify-start gap-1.5 font-mono" dir="ltr">
+                      {currentUser?.phoneNumber ? (
+                        <>
+                          <Phone className="w-3.5 h-3.5 text-emerald-500" />
+                          <span>{currentUser.phoneNumber}</span>
+                        </>
+                      ) : (
+                        <>
+                          <Mail className="w-3.5 h-3.5 text-slate-400" />
+                          <span>{currentUser?.email || "غير مسجل"}</span>
+                        </>
+                      )}
+                    </p>
+
+                    <div className="flex flex-wrap items-center justify-center sm:justify-start gap-2 pt-2">
+                      <span className="text-[11px] font-bold bg-blue-100/70 text-blue-800 px-2.5 py-0.5 rounded-full flex items-center gap-1">
+                        <Briefcase className="w-3 h-3" />
+                        {extendedProfile.jobTitle || "المحاسب المعتمد"}
+                      </span>
+                      <span className="text-[11px] font-bold bg-slate-100 text-slate-700 px-2.5 py-0.5 rounded-full flex items-center gap-1">
+                        <Building2 className="w-3 h-3" />
+                        {storeSettings.companyName || "مؤسسة الأعمال"}
+                      </span>
+                      {currentUser?.emailVerified || isPhoneLinked ? (
+                        <span className="text-[11px] font-bold bg-emerald-100 text-emerald-800 px-2.5 py-0.5 rounded-full flex items-center gap-1">
+                          <CheckCircle2 className="w-3 h-3 text-emerald-600" />
+                          {isPhoneLinked ? "رقم موثق (OTP)" : "بريد موثق"}
+                        </span>
+                      ) : (
+                        <span className="text-[11px] font-bold bg-amber-100 text-amber-800 px-2.5 py-0.5 rounded-full flex items-center gap-1">
+                          <AlertTriangle className="w-3 h-3 text-amber-600" />
+                          بريد غير موثق
+                        </span>
+                      )}
+                    </div>
+                  </div>
+                </div>
+
+                <div className="flex items-center gap-2 pt-1">
+                  <h4 className="shrink-0 text-xs font-bold text-slate-700">معلومات الحساب</h4>
+                  <div className="h-px flex-1 bg-slate-200" />
+                </div>
+                {/* Details Grid */}
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3.5">
+                  {/* 1. Login Method */}
+                  <div className="p-3.5 rounded-xl border border-slate-200 bg-white space-y-1">
+                    <span className="text-[10px] font-bold text-slate-400">طريقة تسجيل الدخول</span>
+                    <div className="flex items-center gap-2 text-xs font-bold text-slate-800">
+                      <Shield className="w-3.5 h-3.5 text-blue-600" />
+                      <span>{getLoginMethodName()}</span>
+                    </div>
+                  </div>
+
+                  {/* 2. Account Status */}
+                  <div className="p-3.5 rounded-xl border border-slate-200 bg-white space-y-1">
+                    <span className="text-[10px] font-bold text-slate-400">حالة الحساب</span>
+                    <div className="flex items-center gap-1.5 text-xs font-bold">
+                      {currentUser?.emailVerified || isPhoneLinked ? (
+                        <span className="text-emerald-700 flex items-center gap-1">
+                          <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600" />
+                          <span>{isPhoneLinked ? "موثق برقم الهاتف" : "مفعل وموثق"}</span>
+                        </span>
+                      ) : (
+                        <span className="text-amber-700 flex items-center gap-1">
+                          <AlertTriangle className="w-3.5 h-3.5 text-amber-600" />
+                          <span>مفعل (يحتاج توثيق)</span>
+                        </span>
+                      )}
+                    </div>
+                  </div>
+
+                  {/* 3. UID */}
+                  <div className="p-3.5 rounded-xl border border-slate-200 bg-white space-y-1">
+                    <span className="text-[10px] font-bold text-slate-400">معرف المستخدم الفريد (UID)</span>
+                    <div className="flex items-center justify-between gap-2">
+                      <code className="text-[11px] font-mono font-bold text-slate-800 truncate" dir="ltr">
+                        {currentUser?.uid || "N/A"}
+                      </code>
+                      <button
+                        onClick={() => {
+                          if (currentUser?.uid) {
+                            navigator.clipboard.writeText(currentUser.uid);
+                            showToast("تم نسخ معرف المستخدم (UID) بنجاح!");
+                          }
+                        }}
+                        className="p-1 text-slate-400 hover:text-blue-600 hover:bg-slate-100 rounded cursor-pointer"
+                        title="نسخ"
+                      >
+                        <Copy className="w-3.5 h-3.5" />
+                      </button>
+                    </div>
+                  </div>
+
+                  {/* 4. Creation Date */}
+                  <div className="p-3.5 rounded-xl border border-slate-200 bg-white space-y-1">
+                    <span className="text-[10px] font-bold text-slate-400">تاريخ إنشاء الحساب</span>
+                    <div className="flex items-center gap-2 text-xs font-bold text-slate-800">
+                      <Calendar className="w-3.5 h-3.5 text-blue-600" />
+                      <span>{createdAtFormatted}</span>
+                    </div>
+                  </div>
+
+                  {/* 5. Last Sign In */}
+                  <div className="p-3.5 rounded-xl border border-slate-200 bg-white space-y-1">
+                    <span className="text-[10px] font-bold text-slate-400">آخر تسجيل دخول</span>
+                    <div className="flex items-center gap-2 text-xs font-bold text-slate-800">
+                      <ClockIcon className="w-3.5 h-3.5 text-emerald-600" />
+                      <span>{lastSignInFormatted}</span>
+                    </div>
+                  </div>
+
+                  {/* 6. Phone Number */}
+                  <div className="p-3.5 rounded-xl border border-slate-200 bg-white space-y-1">
+                    <span className="text-[10px] font-bold text-slate-400">رقم الهاتف</span>
+                    <div className="flex items-center gap-2 text-xs font-bold text-slate-800">
+                      <Phone className="w-3.5 h-3.5 text-slate-500" />
+                      <span>{extendedProfile.phoneNumber || "لم يتم تسجيل رقم"}</span>
+                    </div>
+                  </div>
+                </div>
+
+                {/* Account Quick Actions Bar */}
+                <div className="p-4 rounded-xl border border-slate-200 bg-slate-50/70 flex flex-wrap items-center justify-between gap-3">
+                  <div className="text-xs font-bold text-slate-700 flex items-center gap-2">
+                    <SettingsIcon className="w-4 h-4 text-slate-500" />
+                    <span>إجراءات الحساب السريعة:</span>
+                  </div>
+
+                  <div className="flex flex-wrap items-center gap-2">
+                    {isEmailPassword && (
+                      <button
+                        type="button"
+                        onClick={() => setActiveTab("security")}
+                        className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-bold text-blue-700 bg-blue-100/70 hover:bg-blue-200 rounded-lg transition-colors cursor-pointer"
+                      >
+                        <KeyRound className="w-3.5 h-3.5" />
+                        <span>تغيير كلمة المرور</span>
+                      </button>
+                    )}
+
+                    <button
+                      type="button"
+                      onClick={() => setShowLogoutConfirm(true)}
+                      className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-bold text-slate-700 bg-white hover:bg-slate-100 border border-slate-200 rounded-lg transition-colors cursor-pointer"
+                    >
+                      <LogOut className="w-3.5 h-3.5 text-slate-600" />
+                      <span>تسجيل الخروج</span>
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() => setShowDeleteConfirm(true)}
+                      className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-bold text-rose-700 bg-rose-50 hover:bg-rose-100 border border-rose-200 rounded-lg transition-colors cursor-pointer"
+                    >
+                      <Trash2 className="w-3.5 h-3.5 text-rose-600" />
+                      <span>حذف الحساب</span>
+                    </button>
+                  </div>
+                </div>
+
+                {/* Email verification notice if unverified */}
+                {!currentUser?.emailVerified && (
+                  <div className="p-4 rounded-xl bg-amber-50 border border-amber-200 flex flex-col sm:flex-row items-center justify-between gap-3">
+                    <div className="flex items-center gap-3">
+                      <AlertTriangle className="w-5 h-5 text-amber-600 shrink-0" />
+                      <div>
+                        <p className="text-xs font-bold text-amber-900">بريدك الإلكتروني غير موثق حالياً</p>
+                        <p className="text-[11px] text-amber-700">توثيق البريد يحمي حسابك ويمكنك من استعادة كلمة المرور بأمان.</p>
+                      </div>
+                    </div>
+                    <button
+                      onClick={handleSendEmailVerification}
+                      className="px-3 py-1.5 bg-amber-600 hover:bg-amber-700 text-white rounded-lg text-xs font-bold transition-colors cursor-pointer shrink-0"
+                    >
+                      إرسال رابط التوثيق
+                    </button>
+                  </div>
+                )}
+              </div>
+            )}
+
+            {/* 2. تعديل الملف الشخصي (Edit Profile) */}
+            {activeTab === "edit_profile" && (
+              <form onSubmit={handleSaveProfile} className="space-y-5">
+                <div>
+                  <h3 className="text-sm font-bold text-slate-900">تعديل الملف الشخصي (Edit Profile)</h3>
+                  <p className="text-xs text-slate-500 mt-0.5">تحديث الاسم، الصورة، وبيانات التواصل والعمل</p>
+                </div>
+
+                {/* Avatar Chooser & Upload */}
+                <div className="p-4 rounded-xl border border-slate-200 bg-slate-50/50 space-y-3">
+                  <span className="text-xs font-bold text-slate-700 block">صورة الحساب (Avatar)</span>
+                  
+                  <div className="flex flex-col sm:flex-row items-center gap-4">
+                    <div className="w-16 h-16 rounded-full bg-blue-600 text-white flex items-center justify-center font-bold text-xl overflow-hidden border-2 border-slate-300 shrink-0 shadow-xs">
+                      {photoURL ? (
+                        <img src={photoURL} alt="Avatar Preview" className="w-full h-full object-cover" referrerPolicy="no-referrer" />
+                      ) : (
+                        (displayName || currentUser?.email || "U").charAt(0).toUpperCase()
+                      )}
+                    </div>
+
+                    <div className="flex-1 space-y-2 w-full">
+                      <div className="flex items-center gap-2">
+                        <label className="flex-1 flex items-center justify-center gap-2 px-3 py-1.5 bg-white border border-slate-300 hover:border-blue-500 rounded-lg text-xs font-medium text-slate-700 cursor-pointer transition-colors shadow-2xs">
+                          <Upload className="w-3.5 h-3.5 text-blue-600" />
+                          <span>رفع صورة من جهازك</span>
+                          <input type="file" accept="image/*" onChange={handleImageFileUpload} className="hidden" />
+                        </label>
+                        {isNativeAndroid() && (
+                          <>
+                            <button
+                              type="button"
+                              onClick={() => handleNativeAvatarPick("gallery")}
+                              className="px-3 py-1.5 bg-white border border-slate-300 hover:border-blue-500 rounded-lg text-xs font-medium text-slate-700 transition-colors shadow-2xs"
+                            >
+                              المعرض
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => handleNativeAvatarPick("camera")}
+                              className="px-3 py-1.5 bg-white border border-slate-300 hover:border-blue-500 rounded-lg text-xs font-medium text-slate-700 transition-colors shadow-2xs flex items-center gap-1.5"
+                            >
+                              <Camera className="w-3.5 h-3.5 text-blue-600" />
+                              كاميرا
+                            </button>
+                          </>
+                        )}
+                        {photoURL && (
+                          <button
+                            type="button"
+                            onClick={() => setPhotoURL("")}
+                            className="px-2.5 py-1.5 text-xs text-rose-600 hover:bg-rose-50 border border-rose-200 rounded-lg"
+                          >
+                            إزالة
+                          </button>
+                        )}
+                      </div>
+
+                      <input
+                        type="url"
+                        placeholder="أو ضع رابط صورة مباشر (URL)..."
+                        value={photoURL}
+                        onChange={(e) => setPhotoURL(e.target.value)}
+                        className="w-full px-3 py-1.5 text-xs border border-slate-300 rounded-lg focus:ring-2 focus:ring-blue-500 bg-white"
+                        dir="ltr"
+                      />
+                    </div>
+                  </div>
+
+                  {/* Quick Avatar Presets */}
+                  <div>
+                    <span className="text-[10px] font-bold text-slate-400 block mb-1.5">أو اختر من النماذج الجاهزة:</span>
+                    <div className="flex flex-wrap gap-2">
+                      {PRESET_AVATARS.map((url, idx) => (
+                        <button
+                          key={idx}
+                          type="button"
+                          onClick={() => setPhotoURL(url)}
+                          className={`w-9 h-9 rounded-full overflow-hidden border-2 transition-all cursor-pointer ${
+                            photoURL === url ? "border-blue-600 ring-2 ring-blue-400" : "border-transparent opacity-80 hover:opacity-100"
+                          }`}
+                        >
+                          <img src={url} alt="preset" className="w-full h-full object-cover" />
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                  <div>
+                    <label className="text-xs font-bold text-slate-700 block mb-1">اسم المستخدم</label>
+                    <input
+                      type="text"
+                      required
+                      value={displayName}
+                      onChange={(e) => setDisplayName(e.target.value)}
+                      className="w-full px-3 py-2 text-xs border border-slate-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:outline-hidden"
+                      placeholder="مثال: عبدالرحمن الحربي"
+                    />
+                  </div>
+
+                </div>
+
+                <div className="flex justify-end gap-3 pt-2">
+                  <button
+                    type="submit"
+                    disabled={saving}
+                    className="flex items-center gap-2 px-5 py-2 bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold rounded-lg shadow-sm transition-colors cursor-pointer disabled:opacity-50"
+                  >
+                    <Save className="w-4 h-4" />
+                    <span>{saving ? "جاري الحفظ..." : "حفظ التغييرات"}</span>
+                  </button>
+                </div>
+              </form>
+            )}
+
+            {/* هوية المتجر والتفاصيل المالية — مصدر واحد لبيانات المؤسسة */}
+            {activeTab === "store_settings" && (
+              <form onSubmit={handleSaveCompanySettings} className="space-y-5">
+                <div>
+                  <h3 className="text-sm font-bold text-slate-900">هوية المتجر والتفاصيل المالية</h3>
+                  <p className="text-xs text-slate-500 mt-0.5">تُستخدم هذه البيانات في الفواتير وسندات القبض والتقارير.</p>
+                </div>
+
+                <div className="p-4 rounded-xl border border-slate-200 bg-slate-50/60 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+                  <div className="flex items-center gap-3 min-w-0">
+                    <div className="w-16 h-16 rounded-xl bg-white border border-slate-200 overflow-hidden flex items-center justify-center shrink-0">
+                      {storeSettings.logoUrl ? (
+                        <img src={storeSettings.logoUrl} alt="شعار المؤسسة" className="w-full h-full object-contain" />
+                      ) : (
+                        <ImageIcon className="w-6 h-6 text-slate-300" />
+                      )}
+                    </div>
+                    <div className="min-w-0">
+                      <p className="text-xs font-bold text-slate-800">شعار المتجر والمؤسسة</p>
+                      <p className="text-[11px] text-slate-500">يظهر في ترويسة الفواتير وسندات القبض المطبوعة.</p>
+                    </div>
+                  </div>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <input ref={logoInputRef} type="file" accept="image/*" onChange={handleCompanyLogoUpload} className="hidden" />
+                    <button type="button" disabled={logoUploading} onClick={() => isNativeAndroid() ? void handleNativeCompanyLogoPick("gallery") : logoInputRef.current?.click()} className="px-3 py-2 bg-white border border-slate-300 rounded-lg text-xs font-bold flex items-center gap-1.5 disabled:opacity-50">
+                      {logoUploading ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Upload className="w-3.5 h-3.5" />}
+                      {storeSettings.logoUrl ? "تغيير الشعار" : "رفع شعار جديد"}
+                    </button>
+                    {isNativeAndroid() && <button type="button" disabled={logoUploading} onClick={() => void handleNativeCompanyLogoPick("camera")} className="px-3 py-2 bg-white border border-slate-300 rounded-lg text-xs font-bold">الكاميرا</button>}
+                    {storeSettings.logoUrl && <button type="button" disabled={logoUploading} onClick={() => void handleRemoveCompanyLogo()} className="px-3 py-2 border border-rose-200 text-rose-600 rounded-lg text-xs font-bold disabled:opacity-50"><Trash2 className="w-3.5 h-3.5" /></button>}
+                  </div>
+                </div>
+
+                <div className="p-4 rounded-xl border border-slate-200 bg-white flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+                  <div className="flex items-center gap-3 min-w-0">
+                    <div className="w-20 h-20 rounded-xl bg-slate-50 border border-slate-200 overflow-hidden flex items-center justify-center shrink-0">
+                      {storeSettings.stampUrl ? (
+                        <img src={storeSettings.stampUrl} alt="الختم الرسمي" className="w-full h-full object-contain" />
+                      ) : (
+                        <div className="text-center text-slate-400"><Building className="w-6 h-6 mx-auto mb-1" /><span className="text-[9px]">معاينة الختم</span></div>
+                      )}
+                    </div>
+                    <div className="min-w-0">
+                      <p className="text-xs font-bold text-slate-800">صورة الختم الرسمي</p>
+                      <p className="text-[11px] text-slate-500 leading-relaxed">ارفع ختم المؤسسة ليظهر في التقرير الحسابي عند الطباعة. يُفضّل PNG بخلفية شفافة للحصول على أفضل نتيجة.</p>
+                      <p className="text-[10px] text-slate-400 mt-1">الحد الأقصى 5 ميغابايت. الخلفية الشفافة تعتمد على الصورة المرفوعة نفسها.</p>
+                    </div>
+                  </div>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <input ref={stampInputRef} type="file" accept="image/png,image/jpeg,image/webp" onChange={handleCompanyStampUpload} className="hidden" />
+                    <button type="button" disabled={stampUploading} onClick={() => isNativeAndroid() ? void handleNativeCompanyStampPick("gallery") : stampInputRef.current?.click()} className="px-3 py-2 bg-white border border-slate-300 rounded-lg text-xs font-bold flex items-center gap-1.5 disabled:opacity-50">
+                      {stampUploading ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Upload className="w-3.5 h-3.5" />}
+                      {storeSettings.stampUrl ? "تغيير الختم" : "رفع صورة الختم"}
+                    </button>
+                    {isNativeAndroid() && <button type="button" disabled={stampUploading} onClick={() => void handleNativeCompanyStampPick("camera")} className="px-3 py-2 bg-white border border-slate-300 rounded-lg text-xs font-bold">الكاميرا</button>}
+                    {storeSettings.stampUrl && <button type="button" disabled={stampUploading} onClick={() => void handleRemoveCompanyStamp()} className="px-3 py-2 border border-rose-200 text-rose-600 rounded-lg text-xs font-bold disabled:opacity-50"><Trash2 className="w-3.5 h-3.5" /> إزالة الختم</button>}
+                  </div>
+                </div>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                  <div>
+                    <label className="text-xs font-bold text-slate-700 block mb-1">اسم المؤسسة / المحل التجاري *</label>
+                    <input required value={companyName} onChange={(e) => setCompanyName(e.target.value)} className="w-full px-3 py-2 text-xs border border-slate-300 rounded-lg" />
+                  </div>
+                  <div>
+                    <label className="text-xs font-bold text-slate-700 block mb-1">رقم هاتف المؤسسة</label>
+                    <input type="tel" value={companyPhone} onChange={(e) => setCompanyPhone(e.target.value)} className="w-full px-3 py-2 text-xs border border-slate-300 rounded-lg" dir="ltr" />
+                  </div>
+                </div>
+
+                <div>
+                  <label className="text-xs font-bold text-slate-700 block mb-1">العنوان والمقر الرئيسي</label>
+                  <input value={companyAddress} onChange={(e) => setCompanyAddress(e.target.value)} className="w-full px-3 py-2 text-xs border border-slate-300 rounded-lg" />
+                </div>
+
+                <div>
+                  <label className="text-xs font-bold text-slate-700 block mb-1">وصف النشاط التجاري (يظهر أعلى الوصل والقائمة الحسابية)</label>
+                  <textarea value={companyDescription} onChange={(e) => setCompanyDescription(e.target.value)} rows={3} maxLength={240} className="w-full px-3 py-2 text-xs border border-slate-300 rounded-lg resize-y" placeholder="مثال: لتجارة وتجهيز كافة المواد والشبكات والتأسيسات الكهربائية ومستلزمات الإنارة..." />
+                  <p className="mt-1 text-[10px] text-slate-400">اختياري — سيظهر في ترويسة الوصل والقائمة الحسابية عند الطباعة.</p>
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                  <div>
+                    <label className="text-xs font-bold text-slate-700 block mb-1">رمز العملة المستخدمة بالنظام *</label>
+                    <select required value={currency} onChange={(e) => setCurrency(e.target.value)} className="w-full px-3 py-2 text-xs border border-slate-300 rounded-lg bg-white">
+                      <option value="د.ع">د.ع (دينار عراقي)</option>
+                      <option value="ر.س">ر.س (ريال سعودي)</option>
+                      <option value="$">$ (دولار)</option>
+                      <option value="د.ك">د.ك (دينار كويتي)</option>
+                      <option value="د.إ">د.إ (درهم إماراتي)</option>
+                      <option value="د.أ">د.أ (دينار أردني)</option>
+                      <option value="ج.م">ج.م (جنيه مصري)</option>
+                    </select>
+                  </div>
+                  <div>
+                    <label className="text-xs font-bold text-slate-700 block mb-1">المسمّى الوظيفي للتوقيعات بالفواتير</label>
+                    <input value={signaturePlaceholder} onChange={(e) => setSignaturePlaceholder(e.target.value)} className="w-full px-3 py-2 text-xs border border-slate-300 rounded-lg" placeholder="المدير المالي / المحاسب المسؤول" />
+                  </div>
+                </div>
+
+                <div className="flex justify-end pt-2">
+                  <button type="submit" disabled={saving} className="px-5 py-2 bg-blue-600 hover:bg-blue-700 text-white rounded-lg text-xs font-bold disabled:opacity-50">
+                    {saving ? "جاري الحفظ..." : "حفظ هوية المتجر والعملة"}
+                  </button>
+                </div>
+              </form>
+            )}
+
+            {/* 3. الأمان (Security) */}
+            {activeTab === "security" && (
+              <div className="space-y-6">
+                <div>
+                  <h3 className="text-sm font-bold text-slate-900">الأمان وكلمة المرور (Security)</h3>
+                  <p className="text-xs text-slate-500 mt-0.5">
+                    {isEmailPassword
+                      ? "تغيير كلمة المرور، تعزيز الحماية وتفعيل التحقق بخطوتين"
+                      : "إدارة أمان الحساب وتوثيقه ومصادقة الدخول المعتمدة"}
+                  </p>
+                </div>
+
+                {/* Change Password for Email/Password accounts */}
+                {isEmailPassword ? (
+                  <form onSubmit={handleChangePassword} className="p-5 rounded-2xl border border-slate-200 bg-white space-y-4">
+                    <div className="flex items-center gap-2 text-xs font-bold text-slate-800 pb-2 border-b border-slate-100">
+                      <KeyRound className="w-4 h-4 text-blue-600" />
+                      <span>تغيير كلمة المرور</span>
+                    </div>
+
+                    {/* Detailed Error Banner for Firebase Auth Password Change */}
+                    {passwordChangeError && (
+                      <div className="p-3.5 rounded-xl bg-rose-50 border border-rose-200 text-rose-800 text-xs space-y-2">
+                        <div className="flex items-start gap-2">
+                          <AlertTriangle className="w-4 h-4 text-rose-600 shrink-0 mt-0.5" />
+                          <div className="flex-1 min-w-0">
+                            <div className="font-bold text-rose-950 text-xs mb-1">
+                              {passwordChangeError.isRecentLogin
+                                ? "يتطلب Firebase Authentication إعادة تسجيل الدخول (Recent Login) لتأكيد الأمان:"
+                                : "فشل تغيير كلمة المرور عبر Firebase Authentication:"}
+                            </div>
+                            <div className="flex items-center gap-1.5 flex-wrap mb-1">
+                              <span className="font-semibold text-rose-800">كود الخطأ (Error Code):</span>
+                              <code className="px-1.5 py-0.5 bg-rose-200/90 text-rose-950 font-mono font-bold text-[11px] rounded border border-rose-300 dir-ltr select-all">
+                                {passwordChangeError.code}
+                              </code>
+                            </div>
+                            {passwordChangeError.message && (
+                              <div className="mb-1">
+                                <span className="font-semibold text-rose-800 block mb-0.5">رسالة Firebase (Error Message):</span>
+                                <div className="p-2 bg-white/90 border border-rose-200 rounded-lg font-mono text-[11px] text-rose-950 dir-ltr break-words select-all">
+                                  {passwordChangeError.message}
+                                </div>
+                              </div>
+                            )}
+                            {passwordChangeError.explanation && (
+                              <div className="text-[11px] text-rose-800 leading-relaxed font-normal pt-1 border-t border-rose-200/60">
+                                {passwordChangeError.explanation}
+                              </div>
+                            )}
+                          </div>
+                        </div>
+                        {passwordChangeError.isRecentLogin && (
+                          <div className="pt-2 border-t border-rose-200/80 flex items-center gap-2">
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setShowLogoutConfirm(true);
+                              }}
+                              className="px-3 py-1.5 bg-rose-600 hover:bg-rose-700 text-white rounded-lg font-bold text-xs transition-colors cursor-pointer flex items-center gap-1.5 shadow-2xs"
+                            >
+                              <LogOut className="w-3.5 h-3.5" />
+                              <span>تسجيل الخروج الآن للدخول مجدداً</span>
+                            </button>
+                          </div>
+                        )}
+                      </div>
+                    )}
+
+                    {/* Reset Email Success Notification */}
+                    {resetEmailSuccessMsg && (
+                      <div className="p-3 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-900 text-xs flex items-center gap-2">
+                        <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
+                        <span>{resetEmailSuccessMsg}</span>
+                      </div>
+                    )}
+
+                    <div className="space-y-4">
+                      {/* Current Password Field */}
+                      <div>
+                        <label className="text-xs font-bold text-slate-700 block mb-1">
+                          كلمة المرور الحالية <span className="text-rose-500">*</span>
+                        </label>
+                        <div className="relative">
+                          <input
+                            type={showCurrentPassword ? "text" : "password"}
+                            required
+                            value={currentPassword}
+                            onChange={(e) => setCurrentPassword(e.target.value)}
+                            className="w-full px-3 py-2 text-xs border border-slate-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:outline-hidden text-left"
+                            dir="ltr"
+                            placeholder="••••••••"
+                          />
+                          <button
+                            type="button"
+                            onClick={() => setShowCurrentPassword(!showCurrentPassword)}
+                            className="absolute left-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 cursor-pointer"
+                          >
+                            {showCurrentPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                          </button>
+                        </div>
+                      </div>
+
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                        <div>
+                          <label className="text-xs font-bold text-slate-700 block mb-1">
+                            كلمة المرور الجديدة <span className="text-rose-500">*</span>
+                          </label>
+                          <div className="relative">
+                            <input
+                              type={showNewPassword ? "text" : "password"}
+                              required
+                              value={newPassword}
+                              onChange={(e) => setNewPassword(e.target.value)}
+                              className="w-full px-3 py-2 text-xs border border-slate-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:outline-hidden text-left"
+                              dir="ltr"
+                              placeholder="••••••••"
+                            />
+                            <button
+                              type="button"
+                              onClick={() => setShowNewPassword(!showNewPassword)}
+                              className="absolute left-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 cursor-pointer"
+                            >
+                              {showNewPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                            </button>
+                          </div>
+                          {newPassword && (
+                            <div className="mt-1 flex items-center gap-2">
+                              <div className="h-1 flex-1 bg-slate-200 rounded-full overflow-hidden">
+                                <div
+                                  className={`h-full ${
+                                    newPassword.length < 6
+                                      ? "w-1/3 bg-rose-500"
+                                      : newPassword.length < 10
+                                      ? "w-2/3 bg-amber-500"
+                                      : "w-full bg-emerald-500"
+                                  }`}
+                                />
+                              </div>
+                              <span className="text-[10px] text-slate-400 font-bold">
+                                {newPassword.length < 6 ? "قصيرة جداً" : newPassword.length < 10 ? "متوسطة" : "قوية وممتازة"}
+                              </span>
+                            </div>
+                          )}
+                        </div>
+
+                        <div>
+                          <label className="text-xs font-bold text-slate-700 block mb-1">
+                            تأكيد كلمة المرور الجديدة <span className="text-rose-500">*</span>
+                          </label>
+                          <div className="relative">
+                            <input
+                              type={showConfirmPassword ? "text" : "password"}
+                              required
+                              value={confirmPassword}
+                              onChange={(e) => setConfirmPassword(e.target.value)}
+                              className="w-full px-3 py-2 text-xs border border-slate-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:outline-hidden text-left"
+                              dir="ltr"
+                              placeholder="••••••••"
+                            />
+                            <button
+                              type="button"
+                              onClick={() => setShowConfirmPassword(!showConfirmPassword)}
+                              className="absolute left-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 cursor-pointer"
+                            >
+                              {showConfirmPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                            </button>
+                          </div>
+                        </div>
+                      </div>
+                    </div>
+
+                    <div className="flex flex-col sm:flex-row items-center justify-between gap-3 pt-2">
+                      <button
+                        type="button"
+                        onClick={async () => {
+                          if (currentUser?.email) {
+                            try {
+                              await resetPassword(currentUser.email);
+                              setPasswordChangeError(null);
+                              setResetEmailSuccessMsg(`تم إرسال رابط إعادة تعيين كلمة المرور إلى بريدك الإلكتروني (${currentUser.email}) بنجاح.`);
+                              showToast("تم إرسال رابط تعيين كلمة المرور إلى بريدك الإلكتروني بنجاح.");
+                            } catch (e: any) {
+                              const code = e?.code || 'auth/unknown-error';
+                              const rawMsg = e?.rawMessage || e?.message || 'تعذر إرسال رابط تعيين كلمة المرور';
+                              const explanation = e?.arabicExplanation || e?.message;
+                              setPasswordChangeError({
+                                code,
+                                message: rawMsg,
+                                explanation,
+                                isRecentLogin: false,
+                              });
+                              showToast(`فشل إرسال الرابط: [${code}] ${explanation}`, "error");
+                            }
+                          } else {
+                            showToast("لا يوجد بريد إلكتروني مسجل في هذا الحساب لإرسال الرابط.", "error");
+                          }
+                        }}
+                        className="text-xs text-blue-600 hover:underline cursor-pointer"
+                      >
+                        أو أرسل رابط إعادة التعيين لبريدي الإلكتروني
+                      </button>
+
+                      <button
+                        type="submit"
+                        disabled={saving || !currentPassword || !newPassword}
+                        className="w-full sm:w-auto px-5 py-2 bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold rounded-lg transition-colors cursor-pointer disabled:opacity-50"
+                      >
+                        {saving ? "جاري التحديث..." : "تحديث كلمة المرور"}
+                      </button>
+                    </div>
+                  </form>
+                ) : (
+                  /* Social Login Accounts Notice */
+                  <div className="p-5 rounded-2xl border border-slate-200 bg-slate-50/70 space-y-3">
+                    <div className="flex items-center gap-3">
+                      <div className="p-2.5 bg-blue-100 text-blue-700 rounded-xl">
+                        <Shield className="w-5 h-5" />
+                      </div>
+                      <div>
+                        <h4 className="text-xs font-bold text-slate-800">
+                          إدارة كلمة المرور مؤمنة عبر {getLoginMethodName()}
+                        </h4>
+                        <p className="text-[11px] text-slate-500">
+                          أنت مسجل الدخول باستخدام مزود هوية خارجي موثوق
+                        </p>
+                      </div>
+                    </div>
+                    <div className="text-xs text-slate-600 leading-relaxed bg-white p-3.5 rounded-xl border border-slate-200">
+                      حسابك مرتبط وموثق مباشرة عبر مزود <strong>{getLoginMethodName()}</strong>. يتم تأمين وإدارة كلمة المرور وإجراءات تسجيل الدخول بالكامل من قِبل المزود المعتمد ({getLoginMethodName()}) لحماية أمان بياناتك، ولا يتطلب تطبيق المحل إنشاء أو تخزين كلمة مرور منفصلة.
+                    </div>
+                  </div>
+                )}
+
+                {/* 2FA Section */}
+                <div className="p-5 rounded-2xl border border-slate-200 bg-slate-50/50 space-y-4">
+                  <div className="flex items-center justify-between">
+                    <div className="flex items-center gap-3">
+                      <div className="w-10 h-10 rounded-xl bg-purple-100 text-purple-700 flex items-center justify-center">
+                        <Shield className="w-5 h-5" />
+                      </div>
+                      <div>
+                        <h4 className="text-xs font-bold text-slate-900">التحقق بخطوتين (Two-Factor Authentication – 2FA)</h4>
+                        <p className="text-[11px] text-slate-500">حماية إضافية لحسابك المحاسبي وتأكيد عمليات الدخول الحساسة</p>
+                      </div>
+                    </div>
+
+                    <button
+                      type="button"
+                      onClick={async () => {
+                        const nextVal = !twoFactorActive;
+                        if (nextVal && isNativeAndroid()) {
+                          const biometricResult = await authenticateWithBiometrics("استخدم بصمتك أو Face Unlock لتفعيل الحماية الإضافية");
+                          if (biometricResult.unsupported) {
+                            showToast("هذا الجهاز لا يدعم التحقق الحيوي المطلوب لتفعيل الحماية الإضافية.", "error");
+                            return;
+                          }
+                          if (!biometricResult.success) {
+                            showToast("تعذر تأكيد هويتك ببصمة الإصبع أو Face Unlock.", "error");
+                            return;
+                          }
+                        }
+                        setTwoFactorActive(nextVal);
+                        await updateUserProfile({ twoFactorEnabled: nextVal });
+                        showToast(
+                          nextVal
+                            ? (isNativeAndroid()
+                              ? "تم تفعيل قفل الحساب بالبصمة/الوجه بنجاح!"
+                              : "تم تفعيل التحقق بخطوتين بنجاح!")
+                            : "تم تعطيل التحقق بخطوتين.",
+                        );
+                        if (nextVal) setShowBackupCode(true);
+                      }}
+                      className={`relative inline-flex h-6 w-11 items-center rounded-full transition-colors cursor-pointer ${
+                        twoFactorActive ? "bg-purple-600" : "bg-slate-300"
+                      }`}
+                    >
+                      <span
+                        className={`inline-block h-4 w-4 transform rounded-full bg-white transition-transform ${
+                          twoFactorActive ? "translate-x-1" : "translate-x-6"
+                        }`}
+                      />
+                    </button>
+                  </div>
+
+                  {twoFactorActive && (
+                    <div className="p-4 rounded-xl bg-white border border-purple-200 space-y-3">
+                      <div className="flex items-center justify-between">
+                        <span className="text-xs font-bold text-purple-900 flex items-center gap-1.5">
+                          <CheckCircle2 className="w-4 h-4 text-purple-600" />
+                          حسابك محمي بنظام التحقق بخطوتين
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => setShowBackupCode(!showBackupCode)}
+                          className="text-xs text-purple-700 hover:underline font-bold"
+                        >
+                          {showBackupCode ? "إخفاء رمز الأمان الاحتياطي" : "عرض رمز الأمان الاحتياطي"}
+                        </button>
+                      </div>
+
+                      {showBackupCode && (
+                        <div className="p-3 bg-purple-50 rounded-lg border border-purple-100 space-y-1.5">
                           <span className="text-[10px] font-bold text-slate-500 block">رمز الطوارئ الاحتياطي (Emergency Backup Code):</span>
                           <div className="flex items-center justify-between bg-white px-3 py-1.5 rounded border border-purple-200">
                             <code className="text-xs font-mono font-bold text-purple-900 tracking-wider">
