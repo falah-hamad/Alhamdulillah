@@ -300,7 +300,7 @@ export default function CustomerChangeLogTable({
                 <th className="border border-slate-400/70 px-1.5 py-2 whitespace-nowrap font-bold text-center">السعر</th>
                 <th className="border border-slate-400/70 px-1.5 py-2 whitespace-nowrap font-bold text-center">المبلغ الكلي</th>
                 <th className="border border-slate-400/70 px-1.5 py-2 whitespace-nowrap font-bold text-center">الطابع الزمني</th>
-                {handleRevert && <th className="border border-[#c4d0dc] bg-[#dbe5ef] px-2 py-2.5 text-center text-[#34495e] first:rounded-r-lg last:rounded-l-lg no-print whitespace-nowrap">إجراءات</th>}
+                {handleRevert && <th className="border border-slate-400/70 px-1.5 py-2 whitespace-nowrap font-bold text-center no-print">إجراءات</th>}
               </tr>
             </thead>
             <tbody className="text-[10px] sm:text-xs text-slate-800 [&_td]:border [&_td]:border-slate-300 [&_td]:px-1.5 [&_td]:py-1.5 [&_td]:align-middle [&_tr:hover_td]:bg-blue-50/40">
