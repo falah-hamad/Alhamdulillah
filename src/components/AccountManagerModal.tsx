@@ -857,31 +857,6 @@ export default function AccountManagerModal({
               <span>إعدادات عامة</span>
             </button>
 
-            <button
-              type="button"
-              aria-expanded={accountBranchesOpen}
-              onClick={() => setAccountBranchesOpen((open) => !open)}
-              className={`w-full flex items-center justify-between gap-2.5 px-3 py-2 rounded-lg text-xs font-bold text-right transition-colors ${accountBranchesOpen ? "bg-slate-100 text-slate-800" : "text-slate-600 hover:bg-slate-100"}`}
-            >
-              <span className="flex items-center gap-2.5"><UserIcon className="w-4 h-4 shrink-0" />الحساب</span>
-              <ChevronDown className={`w-4 h-4 transition-transform ${accountBranchesOpen ? "rotate-180" : ""}`} />
-            </button>
-            {accountBranchesOpen && (
-              <div className="mr-2 space-y-1 border-r border-slate-200 pr-2">
-                {ACCOUNT_SETTINGS_ITEMS.map(({ id, label, icon: Icon }) => (
-                  <button
-                    key={id}
-                    type="button"
-                    onClick={() => setActiveTab(id)}
-                    className={`w-full flex items-center gap-2.5 px-3 py-2 rounded-lg text-xs font-medium text-right transition-colors ${activeTab === id ? "bg-blue-600 text-white font-bold shadow-xs" : "text-slate-600 hover:bg-slate-100"}`}
-                  >
-                    <Icon className="w-4 h-4 shrink-0" />
-                    <span>{label}</span>
-                  </button>
-                ))}
-              </div>
-            )}
-
             <div className="text-[10px] font-bold text-slate-400 px-3 py-1 hidden md:block mt-2">ℹ️ المساعدة</div>
 
             <button
@@ -943,27 +918,37 @@ export default function AccountManagerModal({
                   <p className="mt-0.5 text-xs text-slate-500">افتح فرع القسم لعرض إعداداته. يمكن فتح الفروع وطيّها بشكل مستقل.</p>
                 </div>
 
-                <section className="rounded-xl border border-slate-200 bg-slate-50/60 p-3">
-                  <h4 className="text-xs font-bold text-slate-800">كثافة العرض الافتراضية</h4>
-                  <p className="mt-1 text-[10px] text-slate-500">تُطبّق على الأقسام التي تتبع الإعداد العام.</p>
-                  <div className="mt-2 grid grid-cols-1 gap-2 sm:grid-cols-2">
-                    {([
-                      ["comfortable", "عرض مريح", "مسافات افتراضية"],
-                      ["compact", "عرض مضغوط", "تباعد أقل داخل الجداول"],
-                    ] as const).map(([value, label, description]) => (
-                      <button
-                        key={value}
-                        type="button"
-                        aria-pressed={(sectionDensityById.__default || "comfortable") === value}
-                        onClick={() => saveSectionDensity("__default", value)}
-                        className={`rounded-lg border p-3 text-right transition-colors ${(sectionDensityById.__default || "comfortable") === value ? "border-blue-400 bg-blue-50" : "border-slate-200 bg-white hover:bg-slate-50"}`}
-                      >
-                        <span className="block text-xs font-bold text-slate-800">{label}</span>
-                        <span className="mt-1 block text-[10px] text-slate-500">{description}</span>
-                      </button>
-                    ))}
-                  </div>
+                <section className="rounded-xl border border-slate-200 bg-white">
+                  <button
+                    type="button"
+                    aria-expanded={accountBranchesOpen}
+                    onClick={() => setAccountBranchesOpen((open) => !open)}
+                    className="flex w-full items-center justify-between gap-3 rounded-xl p-3 text-right hover:bg-slate-50"
+                  >
+                    <span>
+                      <span className="block text-xs font-bold text-slate-800">الحساب</span>
+                      <span className="mt-1 block text-[10px] text-slate-500">إعدادات الملف الشخصي والأمان والنسخ الاحتياطي وبقية خيارات الحساب</span>
+                    </span>
+                    <ChevronDown className={`h-4 w-4 shrink-0 text-slate-500 transition-transform ${accountBranchesOpen ? "rotate-180" : ""}`} />
+                  </button>
+                  {accountBranchesOpen && (
+                    <div className="space-y-1 border-t border-slate-100 p-2">
+                      {ACCOUNT_SETTINGS_ITEMS.map(({ id, label, icon: Icon }) => (
+                        <button
+                          key={id}
+                          type="button"
+                          onClick={() => setActiveTab(id)}
+                          className={`flex w-full items-center gap-2 rounded-lg px-3 py-2 text-right text-xs transition-colors ${activeTab === id ? "bg-blue-50 font-bold text-blue-700" : "text-slate-600 hover:bg-slate-50"}`}
+                        >
+                          <Icon className="h-4 w-4 shrink-0" />
+                          <span>{label}</span>
+                        </button>
+                      ))}
+                    </div>
+                  )}
                 </section>
+
+
 
                 <div className="space-y-2">
                   {APP_SECTION_SETTINGS.map((section) => {
@@ -1008,6 +993,27 @@ export default function AccountManagerModal({
                     );
                   })}
                 </div>
+                <section className="rounded-xl border border-slate-200 bg-slate-50/60 p-3">
+                  <h4 className="text-xs font-bold text-slate-800">كثافة العرض الافتراضية</h4>
+                  <p className="mt-1 text-[10px] text-slate-500">تُطبّق على الأقسام التي تتبع الإعداد العام.</p>
+                  <div className="mt-2 grid grid-cols-1 gap-2 sm:grid-cols-2">
+                    {([
+                      ["comfortable", "عرض مريح", "مسافات افتراضية"],
+                      ["compact", "عرض مضغوط", "تباعد أقل داخل الجداول"],
+                    ] as const).map(([value, label, description]) => (
+                      <button
+                        key={value}
+                        type="button"
+                        aria-pressed={(sectionDensityById.__default || "comfortable") === value}
+                        onClick={() => saveSectionDensity("__default", value)}
+                        className={`rounded-lg border p-3 text-right transition-colors ${(sectionDensityById.__default || "comfortable") === value ? "border-blue-400 bg-blue-50" : "border-slate-200 bg-white hover:bg-slate-50"}`}
+                      >
+                        <span className="block text-xs font-bold text-slate-800">{label}</span>
+                        <span className="mt-1 block text-[10px] text-slate-500">{description}</span>
+                      </button>
+                    ))}
+                  </div>
+                </section>
               </div>
             )}
 
