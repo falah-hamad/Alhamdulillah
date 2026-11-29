@@ -394,6 +394,7 @@ export default function AccountManagerModal({
 
   if (!isOpen) return null;
 
+  const activeAISettingsItem = AI_SETTINGS_NAV_ITEMS.find((item) => item.id === activeTab);
   const showToast = (text: string, type: "success" | "error" = "success") => {
     setFeedbackMsg({ type, text });
     setTimeout(() => {
@@ -1119,13 +1120,12 @@ export default function AccountManagerModal({
               </div>
             )}
 
-            {AI_SETTINGS_NAV_ITEMS.map((item) => activeTab === item.id ? (
+            {activeAISettingsItem && (
               aiSettingsLoaded ? (
                 <AIChatSettingsModal
-                  key={item.id}
                   isOpen
                   embedded
-                  selectedSection={item.section}
+                  selectedSection={activeAISettingsItem.section}
                   onClose={() => setActiveTab("module_ai")}
                   settings={aiSettings}
                   onSaveSettings={async (newSettings) => {
@@ -1190,7 +1190,7 @@ export default function AccountManagerModal({
               ) : (
                 <div className="p-4 text-xs text-slate-500">جارٍ تحميل إعدادات المساعد الذكي...</div>
               )
-            ) : null)}
+            )}
 
             {APP_SECTION_SETTINGS.filter(section => section.tab !== "module_ai").map((section) => activeTab === section.tab ? (
               <div key={section.id} className="space-y-2">
