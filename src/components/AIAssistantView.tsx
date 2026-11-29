@@ -93,6 +93,18 @@ export default function AIAssistantView({
 
   // AI & Appearance Settings
   const [aiSettings, setAiSettings] = useState<AISettings>(DEFAULT_AI_SETTINGS);
+  const [systemPrefersDark, setSystemPrefersDark] = useState(() =>
+    typeof window !== "undefined" && window.matchMedia("(prefers-color-scheme: dark)").matches
+  );
+  const isAssistantDark = aiSettings.themeMode === "dark" || (aiSettings.themeMode === "system" && systemPrefersDark);
+
+  useEffect(() => {
+    const media = window.matchMedia("(prefers-color-scheme: dark)");
+    const update = (event: MediaQueryListEvent) => setSystemPrefersDark(event.matches);
+    setSystemPrefersDark(media.matches);
+    media.addEventListener("change", update);
+    return () => media.removeEventListener("change", update);
+  }, []);
 
   // Conversations State
   const [conversations, setConversations] = useState<ChatConversation[]>([]);
@@ -834,16 +846,17 @@ export default function AIAssistantView({
   return (
     <div
       style={fontStyle}
-      className="flex h-[calc(100dvh-4rem)] min-h-0 w-full min-w-0 max-w-full bg-slate-100 dark:bg-slate-950 text-slate-900 dark:text-slate-100 overflow-hidden relative"
+      data-ai-theme={isAssistantDark ? "dark" : "light"}
+      className="flex h-[calc(100dvh-4rem)] min-h-0 w-full min-w-0 max-w-full bg-slate-100 assistant-dark:bg-slate-950 text-slate-900 assistant-dark:text-slate-100 overflow-hidden relative"
     >
       {/* =========================================================================
           1. CONVERSATION HISTORY SIDEBAR / DRAWER
       ========================================================================= */}
       <aside
-        className={`absolute inset-y-0 right-0 z-40 flex flex-col bg-white dark:bg-slate-900 transition-all duration-300 ease-in-out shrink-0 overflow-hidden ${
+        className={`absolute inset-y-0 right-0 z-40 flex flex-col bg-white assistant-dark:bg-slate-900 transition-all duration-300 ease-in-out shrink-0 overflow-hidden md:static md:inset-auto md:z-auto ${
           isSidebarOpen
-            ? "w-[min(18rem,85vw)] sm:w-80 min-w-0 max-w-full translate-x-0 opacity-100 visible border-l border-slate-200 dark:border-slate-800 shadow-xl sm:shadow-none"
-            : "w-0 min-w-0 max-w-0 translate-x-full sm:translate-x-0 opacity-0 invisible pointer-events-none border-0 p-0 m-0"
+            ? "w-[min(18rem,85vw)] sm:w-80 md:w-72 lg:w-80 min-w-0 max-w-full translate-x-0 opacity-100 visible border-l border-slate-200 assistant-dark:border-slate-800 shadow-xl md:shadow-none"
+            : "w-0 min-w-0 max-w-0 translate-x-full md:translate-x-0 opacity-0 invisible pointer-events-none border-0 p-0 m-0"
         }`}
         style={{
           width: isSidebarOpen ? undefined : 0,
@@ -857,13 +870,14 @@ export default function AIAssistantView({
       >
         <div className="w-full h-full max-w-full flex flex-col shrink-0 min-w-0">
           {/* Sidebar Header */}
-          <div className="p-3 border-b border-slate-200 dark:border-slate-800 flex flex-wrap items-center justify-between gap-2">
+          <div className="p-3 border-b border-slate-200 assistant-dark:border-slate-800 flex flex-col gap-2">
+            <div className="flex items-center justify-between gap-2 min-w-0">
             <div className="flex items-center gap-2">
               <div className="w-8 h-8 rounded-xl bg-blue-600 text-white flex items-center justify-center shadow-xs">
                 <Bot className="w-4 h-4" />
               </div>
               <div>
-                <div className="text-xs font-bold text-slate-900 dark:text-white leading-tight">
+                <div className="text-xs font-bold text-slate-900 assistant-dark:text-white leading-tight">
                   سجل المحادثات
                 </div>
                 <div className="text-[10px] text-slate-500">
@@ -872,12 +886,22 @@ export default function AIAssistantView({
               </div>
             </div>
 
+            <button
+              type="button"
+              onClick={() => setIsSidebarOpen(false)}
+              aria-label="طي سجل المحادثات"
+              title="طي سجل المحادثات"
+              className="md:hidden shrink-0 rounded-lg p-1.5 text-slate-500 hover:bg-slate-100 assistant-dark:hover:bg-slate-800"
+            >
+              <X className="h-4 w-4" />
+            </button>
+            </div>
             <div className="flex items-center gap-1">
               <button
                 type="button"
                 onClick={handleCreateNewChat}
                 title="بدء محادثة جديدة"
-                className="p-1.5 px-2 rounded-xl bg-blue-50 dark:bg-blue-950/40 text-blue-600 dark:text-blue-400 hover:bg-blue-100 transition-colors flex items-center gap-1 text-xs font-bold"
+                className="p-1.5 px-2 rounded-xl bg-blue-50 assistant-dark:bg-blue-950/40 text-blue-600 assistant-dark:text-blue-400 hover:bg-blue-100 transition-colors flex items-center gap-1 text-xs font-bold"
               >
                 <Plus className="w-3.5 h-3.5" />
                 <span>جديدة</span>
@@ -886,7 +910,7 @@ export default function AIAssistantView({
           </div>
 
           {/* Search bar inside sidebar */}
-          <div className="p-2.5 border-b border-slate-100 dark:border-slate-800/80">
+          <div className="p-2.5 border-b border-slate-100 assistant-dark:border-slate-800/80">
             <div className="relative">
               <Search className="w-3.5 h-3.5 text-slate-400 absolute right-2.5 top-1/2 -translate-y-1/2" />
               <input
@@ -894,18 +918,18 @@ export default function AIAssistantView({
                 value={conversationSearch}
                 onChange={(e) => setConversationSearch(e.target.value)}
                 placeholder="بحث في المحادثات..."
-                className="w-full pr-8 pl-3 py-1.5 text-xs rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-800 dark:text-slate-200 focus:outline-hidden focus:ring-1 focus:ring-blue-500"
+                className="w-full pr-8 pl-3 py-1.5 text-xs rounded-xl bg-slate-50 assistant-dark:bg-slate-800 border border-slate-200 assistant-dark:border-slate-700 text-slate-800 assistant-dark:text-slate-200 focus:outline-hidden focus:ring-1 focus:ring-blue-500"
               />
             </div>
           </div>
 
           {/* Archive toggle */}
-          <div className="px-3 py-1.5 flex items-center justify-between text-xs text-slate-500 bg-slate-50/60 dark:bg-slate-800/40 border-b border-slate-100 dark:border-slate-800">
+          <div className="px-3 py-1.5 flex items-center justify-between text-xs text-slate-500 bg-slate-50/60 assistant-dark:bg-slate-800/40 border-b border-slate-100 assistant-dark:border-slate-800">
             <span>{showArchived ? "المحادثات المؤرشفة" : "المحادثات النشطة"}</span>
             <button
               type="button"
               onClick={() => setShowArchived((prev) => !prev)}
-              className="text-blue-600 dark:text-blue-400 hover:underline flex items-center gap-1 text-[11px]"
+              className="text-blue-600 assistant-dark:text-blue-400 hover:underline flex items-center gap-1 text-[11px]"
             >
               {showArchived ? <ArchiveRestore className="w-3 h-3" /> : <Archive className="w-3 h-3" />}
               <span>{showArchived ? "عرض النشطة" : "عرض المؤرشفة"}</span>
@@ -947,11 +971,11 @@ export default function AIAssistantView({
           </div>
 
           {/* Sidebar Footer Stats & Settings shortcut */}
-          <div className="p-2.5 border-t border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-900/90 flex items-center justify-between">
+          <div className="p-2.5 border-t border-slate-200 assistant-dark:border-slate-800 bg-slate-50 assistant-dark:bg-slate-900/90 flex items-center justify-between">
             <button
               type="button"
               onClick={() => onOpenSettings?.()}
-              className="flex items-center gap-1.5 text-xs font-bold text-slate-700 dark:text-slate-300 hover:text-blue-600 transition-colors"
+              className="flex items-center gap-1.5 text-xs font-bold text-slate-700 assistant-dark:text-slate-300 hover:text-blue-600 transition-colors"
             >
               <Sliders className="w-3.5 h-3.5 text-blue-600" />
               <span>إعدادات المساعد الذكي</span>
@@ -967,7 +991,7 @@ export default function AIAssistantView({
       {/* Backdrop for mobile sidebar */}
       {isSidebarOpen && (
         <div
-          className="absolute inset-0 z-30 bg-black/40"
+          className="absolute inset-0 z-30 bg-black/40 md:hidden"
           onClick={() => setIsSidebarOpen(false)}
         />
       )}
@@ -975,17 +999,17 @@ export default function AIAssistantView({
       {/* =========================================================================
           2. MAIN CHAT CONTAINER
       ========================================================================= */}
-      <main className="flex-1 flex flex-col h-full min-w-0 w-full bg-slate-50/50 dark:bg-slate-950">
+      <main className="flex-1 flex flex-col h-full min-w-0 w-full md:w-auto bg-slate-50/50 assistant-dark:bg-slate-950">
         {/* Top Chat Header */}
-        <header className="px-2 sm:px-5 py-3 border-b border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 flex flex-wrap items-center justify-between gap-2 shadow-xs shrink-0">
+        <header className="px-2 sm:px-5 py-3 border-b border-slate-200 assistant-dark:border-slate-800 bg-white assistant-dark:bg-slate-900 flex flex-wrap items-center justify-between gap-2 shadow-xs shrink-0">
           <div className="flex items-center gap-2 min-w-0 flex-1">
             {/* Toggle Conversation History Sidebar Button - Click to collapse, click to open on ALL devices */}
             <button
               type="button"
               onClick={() => setIsSidebarOpen((prev) => !prev)}
-              className={`relative z-50 p-1.5 sm:px-3 sm:py-1.5 rounded-xl border flex items-center gap-1.5 text-xs font-bold transition-all shadow-xs cursor-pointer ${
+              className={`p-1.5 sm:px-3 sm:py-1.5 rounded-xl border flex items-center gap-1.5 text-xs font-bold transition-all shadow-xs cursor-pointer ${
                 isSidebarOpen
-                  ? "border-blue-200 bg-blue-50 text-blue-700 hover:bg-blue-100 dark:border-blue-900 dark:bg-blue-950/40 dark:text-blue-300"
+                  ? "border-blue-200 bg-blue-50 text-blue-700 hover:bg-blue-100 assistant-dark:border-blue-900 assistant-dark:bg-blue-950/40 assistant-dark:text-blue-300"
                   : "border-blue-500 bg-blue-600 text-white hover:bg-blue-700 shadow-sm animate-pulse-subtle"
               }`}
               title={isSidebarOpen ? "طي وإخفاء سجل المحادثات (ضغطة للطي)" : "فتح وإظهار سجل المحادثات (ضغطة للفتح)"}
@@ -995,11 +1019,11 @@ export default function AIAssistantView({
             </button>
 
             <div className="min-w-0">
-              <h2 className="text-sm sm:text-base font-extrabold text-slate-900 dark:text-white truncate flex items-center gap-2">
+              <h2 className="text-sm sm:text-base font-extrabold text-slate-900 assistant-dark:text-white truncate flex items-center gap-2">
                 <span>{activeConversation?.title || "محادثة محاسبية"}</span>
               </h2>
               <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-slate-500 mt-0.5 min-w-0">
-                <span className="inline-flex items-center gap-1 text-blue-600 dark:text-blue-400 font-bold">
+                <span className="inline-flex items-center gap-1 text-blue-600 assistant-dark:text-blue-400 font-bold">
                   <Sparkles className="w-3 h-3" />
                   <span>{currentModelInfo.name}</span>
                 </span>
@@ -1015,7 +1039,7 @@ export default function AIAssistantView({
               type="button"
               onClick={handleExportPDF}
               title="تصدير كشف المحادثة كملف PDF"
-              className="p-2 rounded-xl text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 hover:text-blue-600 transition-colors flex items-center gap-1 text-xs font-semibold"
+              className="p-2 rounded-xl text-slate-600 assistant-dark:text-slate-300 hover:bg-slate-100 assistant-dark:hover:bg-slate-800 hover:text-blue-600 transition-colors flex items-center gap-1 text-xs font-semibold"
             >
               <FileDown className="w-4 h-4 text-rose-500" />
               <span className="hidden md:inline">تصدير PDF</span>
@@ -1025,7 +1049,7 @@ export default function AIAssistantView({
               type="button"
               onClick={() => onOpenSettings?.()}
               title="إعدادات المظهر والنماذج"
-              className="p-2 rounded-xl text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 hover:text-blue-600 transition-colors flex items-center gap-1 text-xs font-semibold"
+              className="p-2 rounded-xl text-slate-600 assistant-dark:text-slate-300 hover:bg-slate-100 assistant-dark:hover:bg-slate-800 hover:text-blue-600 transition-colors flex items-center gap-1 text-xs font-semibold"
             >
               <Sliders className="w-4 h-4 text-blue-600" />
               <span className="hidden md:inline">الإعدادات</span>
@@ -1050,27 +1074,27 @@ export default function AIAssistantView({
         >
           {/* Financial Fast-Facts Banner */}
           <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 mb-2 min-w-0">
-            <div className="p-2.5 rounded-xl bg-white dark:bg-slate-800 border border-slate-200/80 dark:border-slate-700/60 shadow-xs">
+            <div className="p-2.5 rounded-xl bg-white assistant-dark:bg-slate-800 border border-slate-200/80 assistant-dark:border-slate-700/60 shadow-xs">
               <div className="text-[10px] text-slate-500 font-bold">إجمالي الديون المسجلة</div>
-              <div className="text-xs sm:text-sm font-black text-slate-900 dark:text-white mt-0.5">
+              <div className="text-xs sm:text-sm font-black text-slate-900 assistant-dark:text-white mt-0.5">
                 {formatThousands(totalInvoiced)} {currency}
               </div>
             </div>
-            <div className="p-2.5 rounded-xl bg-white dark:bg-slate-800 border border-slate-200/80 dark:border-slate-700/60 shadow-xs">
+            <div className="p-2.5 rounded-xl bg-white assistant-dark:bg-slate-800 border border-slate-200/80 assistant-dark:border-slate-700/60 shadow-xs">
               <div className="text-[10px] text-slate-500 font-bold">المقبوضات والواصل</div>
-              <div className="text-xs sm:text-sm font-black text-emerald-600 dark:text-emerald-400 mt-0.5">
+              <div className="text-xs sm:text-sm font-black text-emerald-600 assistant-dark:text-emerald-400 mt-0.5">
                 {formatThousands(totalCollected)} {currency}
               </div>
             </div>
-            <div className="p-2.5 rounded-xl bg-white dark:bg-slate-800 border border-slate-200/80 dark:border-slate-700/60 shadow-xs">
+            <div className="p-2.5 rounded-xl bg-white assistant-dark:bg-slate-800 border border-slate-200/80 assistant-dark:border-slate-700/60 shadow-xs">
               <div className="text-[10px] text-slate-500 font-bold">صافي الديون المتبقية</div>
-              <div className="text-xs sm:text-sm font-black text-red-600 dark:text-red-400 mt-0.5">
+              <div className="text-xs sm:text-sm font-black text-red-600 assistant-dark:text-red-400 mt-0.5">
                 {formatThousands(totalRemaining)} {currency}
               </div>
             </div>
-            <div className="p-2.5 rounded-xl bg-white dark:bg-slate-800 border border-slate-200/80 dark:border-slate-700/60 shadow-xs">
+            <div className="p-2.5 rounded-xl bg-white assistant-dark:bg-slate-800 border border-slate-200/80 assistant-dark:border-slate-700/60 shadow-xs">
               <div className="text-[10px] text-slate-500 font-bold">العملاء والمدينين</div>
-              <div className="text-xs sm:text-sm font-black text-blue-600 dark:text-blue-400 mt-0.5">
+              <div className="text-xs sm:text-sm font-black text-blue-600 assistant-dark:text-blue-400 mt-0.5">
                 {activeCustomers.length} عميل
               </div>
             </div>
@@ -1090,7 +1114,7 @@ export default function AIAssistantView({
                 <div
                   className={`w-8 h-8 sm:w-9 sm:h-9 rounded-2xl flex items-center justify-center shrink-0 shadow-xs ${
                     isUser
-                      ? "bg-slate-800 dark:bg-slate-700 text-white"
+                      ? "bg-slate-800 assistant-dark:bg-slate-700 text-white"
                       : "bg-blue-600 text-white"
                   }`}
                 >
@@ -1102,13 +1126,13 @@ export default function AIAssistantView({
                   <div
                     data-message-card={msg.id}
                     className={`p-3.5 sm:p-4 shadow-xs ${aiSettings.bubbleShape} ${
-                      chatStyle === "soft" ? "ring-1 ring-violet-200 dark:ring-violet-900 shadow-md" : chatStyle === "midnight" ? (isUser ? "bg-slate-700 text-white border border-slate-600" : "bg-slate-900 text-slate-100 border border-slate-700") : chatStyle === "mint" ? (isUser ? "bg-emerald-600 text-white border border-emerald-500" : "bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-200 dark:border-emerald-800 text-slate-900 dark:text-emerald-50") : ""
+                      chatStyle === "soft" ? "ring-1 ring-violet-200 assistant-dark:ring-violet-900 shadow-md" : chatStyle === "midnight" ? (isUser ? "bg-slate-700 text-white border border-slate-600" : "bg-slate-900 text-slate-100 border border-slate-700") : chatStyle === "mint" ? (isUser ? "bg-emerald-600 text-white border border-emerald-500" : "bg-emerald-50 assistant-dark:bg-emerald-950/40 border border-emerald-200 assistant-dark:border-emerald-800 text-slate-900 assistant-dark:text-emerald-50") : ""
                     } ${
                       isUser
                         ? "bg-blue-600 text-white rounded-br-xs"
                         : msg.isError
-                        ? "bg-red-50 dark:bg-red-950/40 border border-red-200 dark:border-red-800 text-red-900 dark:text-red-100 rounded-bl-xs"
-                        : "bg-white dark:bg-slate-800 border border-slate-200/80 dark:border-slate-700/80 text-slate-900 dark:text-slate-100 rounded-bl-xs"
+                        ? "bg-red-50 assistant-dark:bg-red-950/40 border border-red-200 assistant-dark:border-red-800 text-red-900 assistant-dark:text-red-100 rounded-bl-xs"
+                        : "bg-white assistant-dark:bg-slate-800 border border-slate-200/80 assistant-dark:border-slate-700/80 text-slate-900 assistant-dark:text-slate-100 rounded-bl-xs"
                     }`}
                   >
                     {/* User Edit Mode */}
@@ -1172,7 +1196,7 @@ export default function AIAssistantView({
                         onClick={() => handleRateMessage(msg.id, "dislike")}
                         title="لم يعجبني"
                         aria-label="لم يعجبني"
-                        className={`inline-flex h-7 w-7 items-center justify-center rounded-md bg-transparent text-slate-400 transition-colors hover:bg-slate-100 dark:hover:bg-slate-700 active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-400 ${msg.rating === "dislike" ? "text-red-600 bg-red-50 dark:bg-red-900/20" : ""}`}
+                        className={`inline-flex h-7 w-7 items-center justify-center rounded-md bg-transparent text-slate-400 transition-colors hover:bg-slate-100 assistant-dark:hover:bg-slate-700 active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-400 ${msg.rating === "dislike" ? "text-red-600 bg-red-50 assistant-dark:bg-red-900/20" : ""}`}
                       >
                         <ThumbsDown className="h-4 w-4" />
                       </button>
@@ -1181,7 +1205,7 @@ export default function AIAssistantView({
                         onClick={() => handleRateMessage(msg.id, "like")}
                         title="أعجبني"
                         aria-label="أعجبني"
-                        className={`inline-flex h-7 w-7 items-center justify-center rounded-md bg-transparent text-slate-400 transition-colors hover:bg-slate-100 dark:hover:bg-slate-700 active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-400 ${msg.rating === "like" ? "text-emerald-600 bg-emerald-50 dark:bg-emerald-900/20" : ""}`}
+                        className={`inline-flex h-7 w-7 items-center justify-center rounded-md bg-transparent text-slate-400 transition-colors hover:bg-slate-100 assistant-dark:hover:bg-slate-700 active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-400 ${msg.rating === "like" ? "text-emerald-600 bg-emerald-50 assistant-dark:bg-emerald-900/20" : ""}`}
                       >
                         <ThumbsUp className="h-4 w-4" />
                       </button>
@@ -1192,7 +1216,7 @@ export default function AIAssistantView({
                           title="إعادة التوليد"
                           aria-label="إعادة التوليد"
                           disabled={isLoading}
-                          className="inline-flex h-7 w-7 items-center justify-center rounded-md bg-transparent text-slate-400 transition-colors hover:bg-slate-100 dark:hover:bg-slate-700 active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-400 disabled:opacity-40"
+                          className="inline-flex h-7 w-7 items-center justify-center rounded-md bg-transparent text-slate-400 transition-colors hover:bg-slate-100 assistant-dark:hover:bg-slate-700 active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-400 disabled:opacity-40"
                         >
                           <RotateCw className="h-4 w-4" />
                         </button>
@@ -1203,7 +1227,7 @@ export default function AIAssistantView({
                         onClick={() => handleSetReplyContext(msg, "quote")}
                         title="اقتباس النص المحدد أو الرسالة"
                         aria-label="اقتباس الرسالة"
-                        className="inline-flex h-7 w-7 items-center justify-center rounded-md bg-transparent text-slate-400 transition-colors hover:bg-slate-100 dark:hover:bg-slate-700 active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-400"
+                        className="inline-flex h-7 w-7 items-center justify-center rounded-md bg-transparent text-slate-400 transition-colors hover:bg-slate-100 assistant-dark:hover:bg-slate-700 active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-400"
                       >
                         <Quote className="h-4 w-4" />
                       </button>
@@ -1212,7 +1236,7 @@ export default function AIAssistantView({
                         onClick={() => handleShareMessage(msg.text)}
                         title="مشاركة الرسالة"
                         aria-label="مشاركة الرسالة"
-                        className="inline-flex h-7 w-7 items-center justify-center rounded-md bg-transparent text-slate-400 transition-colors hover:bg-slate-100 dark:hover:bg-slate-700 active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-400"
+                        className="inline-flex h-7 w-7 items-center justify-center rounded-md bg-transparent text-slate-400 transition-colors hover:bg-slate-100 assistant-dark:hover:bg-slate-700 active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-400"
                       >
                         <Share2 className="h-4 w-4" />
                       </button>
@@ -1221,7 +1245,7 @@ export default function AIAssistantView({
                         onClick={() => handlePrintSingleMessage(msg)}
                         title="طباعة الرسالة"
                         aria-label="طباعة الرسالة"
-                        className="inline-flex h-7 w-7 items-center justify-center rounded-md bg-transparent text-slate-400 transition-colors hover:bg-slate-100 dark:hover:bg-slate-700 active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-400"
+                        className="inline-flex h-7 w-7 items-center justify-center rounded-md bg-transparent text-slate-400 transition-colors hover:bg-slate-100 assistant-dark:hover:bg-slate-700 active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-400"
                       >
                         <Printer className="h-4 w-4" />
                       </button>
@@ -1230,7 +1254,7 @@ export default function AIAssistantView({
                         onClick={() => void handleExportSingleMessagePDF(msg)}
                         title="تنزيل الرسالة PDF"
                         aria-label="تنزيل الرسالة PDF"
-                        className="inline-flex h-7 w-7 items-center justify-center rounded-md bg-transparent text-slate-400 transition-colors hover:bg-slate-100 dark:hover:bg-slate-700 active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-400"
+                        className="inline-flex h-7 w-7 items-center justify-center rounded-md bg-transparent text-slate-400 transition-colors hover:bg-slate-100 assistant-dark:hover:bg-slate-700 active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-400"
                       >
                         <FileDown className="h-4 w-4" />
                       </button>
@@ -1239,7 +1263,7 @@ export default function AIAssistantView({
                         onClick={() => handleCopy(msg.id, msg.text)}
                         title={copiedMsgId === msg.id ? "تم النسخ" : "نسخ النص"}
                         aria-label="نسخ النص"
-                        className="inline-flex h-7 w-7 items-center justify-center rounded-md bg-transparent text-slate-400 transition-colors hover:bg-slate-100 dark:hover:bg-slate-700 active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-400"
+                        className="inline-flex h-7 w-7 items-center justify-center rounded-md bg-transparent text-slate-400 transition-colors hover:bg-slate-100 assistant-dark:hover:bg-slate-700 active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-400"
                       >
                         {copiedMsgId === msg.id ? <Check className="h-4 w-4 text-emerald-600" /> : <Copy className="h-4 w-4" />}
                       </button>
@@ -1256,7 +1280,7 @@ export default function AIAssistantView({
                         onClick={() => handleCopy(msg.id, msg.text)}
                         title={copiedMsgId === msg.id ? "تم النسخ" : "نسخ السؤال"}
                         aria-label="نسخ السؤال"
-                        className="inline-flex h-7 w-7 items-center justify-center rounded-md bg-transparent text-slate-400 transition-colors hover:bg-slate-100 dark:hover:bg-slate-700 active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-400"
+                        className="inline-flex h-7 w-7 items-center justify-center rounded-md bg-transparent text-slate-400 transition-colors hover:bg-slate-100 assistant-dark:hover:bg-slate-700 active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-400"
                       >
                         {copiedMsgId === msg.id ? <Check className="h-4 w-4 text-emerald-600" /> : <Copy className="h-4 w-4" />}
                       </button>
@@ -1266,7 +1290,7 @@ export default function AIAssistantView({
                           title="إعادة توليد الإجابة"
                           aria-label="إعادة توليد الإجابة"
                           disabled={isLoading}
-                          className="inline-flex h-7 w-7 items-center justify-center rounded-md bg-transparent text-slate-400 transition-colors hover:bg-slate-100 dark:hover:bg-slate-700 active:scale-95 disabled:opacity-40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-400"
+                          className="inline-flex h-7 w-7 items-center justify-center rounded-md bg-transparent text-slate-400 transition-colors hover:bg-slate-100 assistant-dark:hover:bg-slate-700 active:scale-95 disabled:opacity-40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-400"
                         >
                           <RotateCw className="h-4 w-4" />
                         </button>
@@ -1275,14 +1299,14 @@ export default function AIAssistantView({
                         onClick={() => handleStartEditMessage(msg)}
                         title="تعديل السؤال"
                         aria-label="تعديل السؤال"
-                        className="inline-flex h-7 w-7 items-center justify-center rounded-md bg-transparent text-slate-400 transition-colors hover:bg-slate-100 dark:hover:bg-slate-700 active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-400"
+                        className="inline-flex h-7 w-7 items-center justify-center rounded-md bg-transparent text-slate-400 transition-colors hover:bg-slate-100 assistant-dark:hover:bg-slate-700 active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-400"
                       >
                         <Edit3 className="h-4 w-4" />
                       </button>
                     </div>
                   )}
                   {/* Timestamp sits beside the actions, separated by a small divider. */}
-                  <div className="inline-flex items-center gap-1 border-r border-slate-200 dark:border-slate-700 pr-2 text-[11px] text-slate-400 shrink-0" dir="rtl">
+                  <div className="inline-flex items-center gap-1 border-r border-slate-200 assistant-dark:border-slate-700 pr-2 text-[11px] text-slate-400 shrink-0" dir="rtl">
                     <Clock className="h-3 w-3" aria-hidden="true" />
                     <span>{msg.timestamp}</span>
                   </div>
@@ -1308,8 +1332,8 @@ export default function AIAssistantView({
                 <Bot className="w-4 h-4 animate-bounce" />
               </div>
 
-              <div className="bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 p-3.5 rounded-2xl rounded-bl-xs shadow-xs space-y-2">
-                <div className="flex items-center gap-2 text-xs text-slate-600 dark:text-slate-300">
+              <div className="bg-white assistant-dark:bg-slate-800 border border-slate-200 assistant-dark:border-slate-700 p-3.5 rounded-2xl rounded-bl-xs shadow-xs space-y-2">
+                <div className="flex items-center gap-2 text-xs text-slate-600 assistant-dark:text-slate-300">
                   <span className="w-2 h-2 rounded-full bg-blue-600 animate-ping" />
                   <span>المساعد يفحص السجلات ويحلل البيانات...</span>
                 </div>
@@ -1327,13 +1351,13 @@ export default function AIAssistantView({
         </div>
 
         {notice && (
-          <div role="status" aria-live="polite" className="px-3 py-1 text-[11px] text-emerald-700 dark:text-emerald-300 bg-emerald-50/80 dark:bg-emerald-950/30 border-t border-emerald-100 dark:border-emerald-900">
+          <div role="status" aria-live="polite" className="px-3 py-1 text-[11px] text-emerald-700 assistant-dark:text-emerald-300 bg-emerald-50/80 assistant-dark:bg-emerald-950/30 border-t border-emerald-100 assistant-dark:border-emerald-900">
             {notice}
           </div>
         )}
 
         {/* Quick Questions Suggestions Carousel */}
-        <div className="px-3 sm:px-5 py-2 border-t border-slate-200/70 dark:border-slate-800/80 bg-white/70 dark:bg-slate-900/60 backdrop-blur-xs flex items-center gap-2 overflow-x-auto no-scrollbar shrink-0">
+        <div className="px-3 sm:px-5 py-2 border-t border-slate-200/70 assistant-dark:border-slate-800/80 bg-white/70 assistant-dark:bg-slate-900/60 backdrop-blur-xs flex items-center gap-2 overflow-x-auto no-scrollbar shrink-0">
           <span className="text-[11px] font-bold text-slate-400 shrink-0 flex items-center gap-1">
             <HelpCircle className="w-3 h-3 text-blue-500" />
             <span>أسئلة سريعة:</span>
@@ -1344,7 +1368,7 @@ export default function AIAssistantView({
               type="button"
               onClick={() => handleSendMessage(q)}
               disabled={isLoading}
-              className="px-2.5 py-1 rounded-full text-xs font-semibold bg-slate-100 hover:bg-blue-50 dark:bg-slate-800 dark:hover:bg-blue-950/40 text-slate-700 dark:text-slate-300 hover:text-blue-600 dark:hover:text-blue-400 border border-slate-200/60 dark:border-slate-700 transition-colors whitespace-nowrap shrink-0 disabled:opacity-50 cursor-pointer"
+              className="px-2.5 py-1 rounded-full text-xs font-semibold bg-slate-100 hover:bg-blue-50 assistant-dark:bg-slate-800 assistant-dark:hover:bg-blue-950/40 text-slate-700 assistant-dark:text-slate-300 hover:text-blue-600 assistant-dark:hover:text-blue-400 border border-slate-200/60 assistant-dark:border-slate-700 transition-colors whitespace-nowrap shrink-0 disabled:opacity-50 cursor-pointer"
             >
               {q}
             </button>
@@ -1354,7 +1378,7 @@ export default function AIAssistantView({
         {/* =========================================================================
             3. CHAT INPUT BAR & MENTION POPUP
         ========================================================================= */}
-        <div className="p-3 sm:p-4 pb-[calc(0.75rem+env(safe-area-inset-bottom))] bg-white dark:bg-slate-900 border-t border-slate-200 dark:border-slate-800 relative shrink-0">
+        <div className="p-3 sm:p-4 pb-[calc(0.75rem+env(safe-area-inset-bottom))] bg-white assistant-dark:bg-slate-900 border-t border-slate-200 assistant-dark:border-slate-800 relative shrink-0">
           {/* Debtor Mention Autocomplete Dropdown */}
           {showMentionDropdown && (
             <CustomerMentionDropdown
@@ -1368,7 +1392,7 @@ export default function AIAssistantView({
             />
           )}
 
-          <div className="relative flex items-end gap-2 bg-slate-50 dark:bg-slate-800/80 border border-slate-200 dark:border-slate-700 rounded-2xl p-1.5 focus-within:ring-2 focus-within:ring-blue-500 focus-within:border-transparent transition-all">
+          <div className="relative flex items-end gap-2 bg-slate-50 assistant-dark:bg-slate-800/80 border border-slate-200 assistant-dark:border-slate-700 rounded-2xl p-1.5 focus-within:ring-2 focus-within:ring-blue-500 focus-within:border-transparent transition-all">
             {/* Mention button */}
             <button
               type="button"
@@ -1377,22 +1401,22 @@ export default function AIAssistantView({
                 setMentionQuery("");
               }}
               title="الإشارة لعميل (@)"
-              className="p-2 rounded-xl text-slate-400 hover:text-blue-600 hover:bg-slate-200/60 dark:hover:bg-slate-700 transition-colors shrink-0"
+              className="p-2 rounded-xl text-slate-400 hover:text-blue-600 hover:bg-slate-200/60 assistant-dark:hover:bg-slate-700 transition-colors shrink-0"
             >
               <AtSign className="w-4 h-4" />
             </button>
 
             {replyContext && (
-            <div className="mb-2 flex items-start gap-2 rounded-xl border border-blue-200 dark:border-blue-900 bg-blue-50/80 dark:bg-blue-950/30 p-2.5">
+            <div className="mb-2 flex items-start gap-2 rounded-xl border border-blue-200 assistant-dark:border-blue-900 bg-blue-50/80 assistant-dark:bg-blue-950/30 p-2.5">
               <div className="min-w-0 flex-1">
-                <div className="flex items-center gap-1 text-[11px] font-bold text-blue-700 dark:text-blue-300">
+                <div className="flex items-center gap-1 text-[11px] font-bold text-blue-700 assistant-dark:text-blue-300">
                   {replyContext.mode === "quote" ? <Quote className="w-3.5 h-3.5" /> : <Reply className="w-3.5 h-3.5" />}
                   <span>{replyContext.mode === "quote" ? "اقتباس من رسالة" : "الرد على رسالة"}</span>
                   <span>· {replyContext.sender === "ai" ? "المساعد" : "أنت"}</span>
                 </div>
-                <p className="mt-1 text-xs text-slate-700 dark:text-slate-200 whitespace-pre-wrap break-words line-clamp-3">{replyContext.text}</p>
+                <p className="mt-1 text-xs text-slate-700 assistant-dark:text-slate-200 whitespace-pre-wrap break-words line-clamp-3">{replyContext.text}</p>
               </div>
-              <button type="button" onClick={() => setReplyContext(null)} title="إلغاء الاقتباس أو الرد" aria-label="إلغاء الاقتباس أو الرد" className="p-1 rounded-lg hover:bg-blue-100 dark:hover:bg-blue-900/50 text-slate-500">
+              <button type="button" onClick={() => setReplyContext(null)} title="إلغاء الاقتباس أو الرد" aria-label="إلغاء الاقتباس أو الرد" className="p-1 rounded-lg hover:bg-blue-100 assistant-dark:hover:bg-blue-900/50 text-slate-500">
                 <X className="w-4 h-4" />
               </button>
             </div>
@@ -1411,7 +1435,7 @@ export default function AIAssistantView({
               }}
               placeholder="اكتب استفسارك هنا... (أو اكتب @ لاختيار عميل محدد)"
               rows={1}
-              className="flex-1 max-h-32 min-h-[38px] py-2 px-1 text-sm bg-transparent border-0 focus:outline-hidden text-slate-900 dark:text-white placeholder:text-slate-400 resize-none leading-relaxed"
+              className="flex-1 max-h-32 min-h-[38px] py-2 px-1 text-sm bg-transparent border-0 focus:outline-hidden text-slate-900 assistant-dark:text-white placeholder:text-slate-400 resize-none leading-relaxed"
             />
 
             {/* Stop or Send Action Button */}
@@ -1461,8 +1485,8 @@ export default function AIAssistantView({
         }}
         className={`group p-2.5 rounded-xl border text-right transition-all flex items-center justify-between gap-2 cursor-pointer ${
           isActive
-            ? "border-blue-600 bg-blue-50/70 dark:bg-blue-950/40 text-blue-900 dark:text-blue-100 shadow-xs"
-            : "border-transparent hover:border-slate-200 dark:hover:border-slate-800 hover:bg-slate-50 dark:hover:bg-slate-850 text-slate-700 dark:text-slate-300"
+            ? "border-blue-600 bg-blue-50/70 assistant-dark:bg-blue-950/40 text-blue-900 assistant-dark:text-blue-100 shadow-xs"
+            : "border-transparent hover:border-slate-200 assistant-dark:hover:border-slate-800 hover:bg-slate-50 assistant-dark:hover:bg-slate-850 text-slate-700 assistant-dark:text-slate-300"
         }`}
       >
         <div className="flex items-center gap-2 min-w-0 flex-1">
@@ -1475,7 +1499,7 @@ export default function AIAssistantView({
                 value={editingConvTitle}
                 onChange={(e) => setEditingConvTitle(e.target.value)}
                 onKeyDown={(e) => e.key === "Enter" && handleSaveRename(conv.id)}
-                className="w-full text-xs px-1.5 py-0.5 rounded border border-blue-400 bg-white dark:bg-slate-800 text-slate-900 dark:text-white"
+                className="w-full text-xs px-1.5 py-0.5 rounded border border-blue-400 bg-white assistant-dark:bg-slate-800 text-slate-900 assistant-dark:text-white"
                 autoFocus
               />
               <button
@@ -1506,24 +1530,24 @@ export default function AIAssistantView({
             <summary
               title="خيارات المحادثة"
               aria-label="خيارات المحادثة"
-              className="list-none cursor-pointer p-1.5 rounded-lg text-slate-500 hover:bg-slate-200 dark:hover:bg-slate-700"
+              className="list-none cursor-pointer p-1.5 rounded-lg text-slate-500 hover:bg-slate-200 assistant-dark:hover:bg-slate-700"
             >
               <MoreVertical className="w-4 h-4" />
             </summary>
-            <div className="absolute left-0 top-full z-40 mt-1 w-44 max-w-[calc(100vw-2rem)] rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 p-1.5 shadow-xl text-xs">
-              <button type="button" onClick={(e) => { e.stopPropagation(); handleTogglePin(conv.id); }} className="w-full flex items-center gap-2 rounded-lg px-2.5 py-2 text-right hover:bg-slate-100 dark:hover:bg-slate-800">
+            <div className="absolute left-0 top-full z-40 mt-1 w-44 max-w-[calc(100vw-2rem)] rounded-xl border border-slate-200 assistant-dark:border-slate-700 bg-white assistant-dark:bg-slate-900 p-1.5 shadow-xl text-xs">
+              <button type="button" onClick={(e) => { e.stopPropagation(); handleTogglePin(conv.id); }} className="w-full flex items-center gap-2 rounded-lg px-2.5 py-2 text-right hover:bg-slate-100 assistant-dark:hover:bg-slate-800">
                 {conv.isPinned ? <PinOff className="w-3.5 h-3.5" /> : <Pin className="w-3.5 h-3.5" />}
                 {conv.isPinned ? "إلغاء التثبيت" : "تثبيت في الأعلى"}
               </button>
-              <button type="button" onClick={(e) => { e.stopPropagation(); setEditingConvId(conv.id); setEditingConvTitle(conv.title); }} className="w-full flex items-center gap-2 rounded-lg px-2.5 py-2 text-right hover:bg-slate-100 dark:hover:bg-slate-800">
+              <button type="button" onClick={(e) => { e.stopPropagation(); setEditingConvId(conv.id); setEditingConvTitle(conv.title); }} className="w-full flex items-center gap-2 rounded-lg px-2.5 py-2 text-right hover:bg-slate-100 assistant-dark:hover:bg-slate-800">
                 <Edit3 className="w-3.5 h-3.5" /> إعادة التسمية
               </button>
-              <button type="button" onClick={(e) => { e.stopPropagation(); handleToggleArchive(conv.id); }} className="w-full flex items-center gap-2 rounded-lg px-2.5 py-2 text-right hover:bg-slate-100 dark:hover:bg-slate-800">
+              <button type="button" onClick={(e) => { e.stopPropagation(); handleToggleArchive(conv.id); }} className="w-full flex items-center gap-2 rounded-lg px-2.5 py-2 text-right hover:bg-slate-100 assistant-dark:hover:bg-slate-800">
                 {conv.isArchived ? <ArchiveRestore className="w-3.5 h-3.5" /> : <Archive className="w-3.5 h-3.5" />}
                 {conv.isArchived ? "إلغاء الأرشفة" : "أرشفة المحادثة"}
               </button>
-              <div className="my-1 border-t border-slate-100 dark:border-slate-800" />
-              <button type="button" onClick={(e) => { e.stopPropagation(); if (window.confirm("هل أنت متأكد من حذف هذه المحادثة؟ لا يمكن التراجع عن الحذف.")) void handleDeleteConversation(conv.id); }} className="w-full flex items-center gap-2 rounded-lg px-2.5 py-2 text-right text-red-600 hover:bg-red-50 dark:hover:bg-red-950/30">
+              <div className="my-1 border-t border-slate-100 assistant-dark:border-slate-800" />
+              <button type="button" onClick={(e) => { e.stopPropagation(); if (window.confirm("هل أنت متأكد من حذف هذه المحادثة؟ لا يمكن التراجع عن الحذف.")) void handleDeleteConversation(conv.id); }} className="w-full flex items-center gap-2 rounded-lg px-2.5 py-2 text-right text-red-600 hover:bg-red-50 assistant-dark:hover:bg-red-950/30">
                 <Trash2 className="w-3.5 h-3.5" /> حذف المحادثة
               </button>
             </div>

@@ -58,24 +58,24 @@ export default function CustomerMentionDropdown({
   }, [debtorList, query]);
 
   return (
-    <div className="absolute bottom-full mb-2 right-0 left-0 w-full sm:left-auto sm:w-80 sm:max-w-[calc(100vw-1.5rem)] max-w-[calc(100vw-1.5rem)] bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl shadow-xl overflow-hidden z-50 animate-in fade-in slide-in-from-bottom-2 duration-150">
-      <div className="p-2.5 bg-slate-50 dark:bg-slate-800/80 border-b border-slate-100 dark:border-slate-800 flex items-center justify-between text-xs">
-        <span className="font-bold text-slate-700 dark:text-slate-300 flex items-center gap-1.5">
+    <div className="absolute bottom-full mb-2 right-0 left-0 w-full sm:left-auto sm:w-80 sm:max-w-[calc(100vw-1.5rem)] max-w-[calc(100vw-1.5rem)] bg-white assistant-dark:bg-slate-900 border border-slate-200 assistant-dark:border-slate-800 rounded-2xl shadow-xl overflow-hidden z-50 animate-in fade-in slide-in-from-bottom-2 duration-150">
+      <div className="p-2.5 bg-slate-50 assistant-dark:bg-slate-800/80 border-b border-slate-100 assistant-dark:border-slate-800 flex items-center justify-between text-xs">
+        <span className="font-bold text-slate-700 assistant-dark:text-slate-300 flex items-center gap-1.5">
           <User className="w-3.5 h-3.5 text-blue-600" />
           <span>اختر عميلاً للإشارة إليه في السؤال</span>
         </span>
         <button
           type="button"
           onClick={onClose}
-          className="text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 text-xs px-1"
+          className="text-slate-400 hover:text-slate-600 assistant-dark:hover:text-slate-200 text-xs px-1"
         >
           إغلاق
         </button>
       </div>
 
-      <div className="max-h-[min(60dvh,24rem)] overflow-y-auto overscroll-contain divide-y divide-slate-100 dark:divide-slate-800/60 p-1">
+      <div className="max-h-[min(60dvh,24rem)] overflow-y-auto overscroll-contain divide-y divide-slate-100 assistant-dark:divide-slate-800/60 p-1">
         {filtered.length === 0 ? (
-          <div className="p-4 text-center text-xs text-slate-500 dark:text-slate-400">
+          <div className="p-4 text-center text-xs text-slate-500 assistant-dark:text-slate-400">
             لا يوجد عميل يطابق هذا الاسم
           </div>
         ) : (
@@ -84,14 +84,14 @@ export default function CustomerMentionDropdown({
               key={customer.id}
               type="button"
               onClick={() => onSelectCustomer(customer)}
-              className="w-full text-right p-2.5 rounded-xl hover:bg-blue-50/80 dark:hover:bg-slate-800 flex items-center justify-between transition-colors group cursor-pointer"
+              className="w-full text-right p-2.5 rounded-xl hover:bg-blue-50/80 assistant-dark:hover:bg-slate-800 flex items-center justify-between transition-colors group cursor-pointer"
             >
               <div className="min-w-0 flex-1">
-                <div className="font-bold text-xs sm:text-sm text-slate-900 dark:text-white group-hover:text-blue-600 dark:group-hover:text-blue-400 truncate">
+                <div className="font-bold text-xs sm:text-sm text-slate-900 assistant-dark:text-white group-hover:text-blue-600 assistant-dark:group-hover:text-blue-400 truncate">
                   {customer.name}
                 </div>
                 {customer.phone && (
-                  <div className="text-[11px] text-slate-400 dark:text-slate-500 flex items-center gap-1 mt-0.5">
+                  <div className="text-[11px] text-slate-400 assistant-dark:text-slate-500 flex items-center gap-1 mt-0.5">
                     <Phone className="w-2.5 h-2.5" />
                     <span>{customer.phone}</span>
                   </div>
@@ -102,8 +102,8 @@ export default function CustomerMentionDropdown({
                 <div
                   className={`text-xs font-black ${
                     remainingDebt > 0
-                      ? "text-red-600 dark:text-red-400"
-                      : "text-emerald-600 dark:text-emerald-400"
+                      ? "text-red-600 assistant-dark:text-red-400"
+                      : "text-emerald-600 assistant-dark:text-emerald-400"
                   }`}
                 >
                   {remainingDebt > 0 ? `${formatThousands(remainingDebt)} ${currency}` : "مسدد ✅"}

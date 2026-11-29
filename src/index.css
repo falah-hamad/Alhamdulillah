@@ -1,6 +1,9 @@
 @import url('https://fonts.googleapis.com/css2?family=Cairo:wght@300;400;500;600;700;800&family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500&family=Noto+Sans+Arabic:wght@300;400;500;600;700;800;900&display=swap');
 @import "tailwindcss";
 
+/* Keep the AI assistant's appearance setting scoped to its own interface. */
+@custom-variant assistant-dark (&:where([data-ai-theme="dark"], [data-ai-theme="dark"] *));
+
 @theme {
   --font-sans: "Cairo", "Noto Sans Arabic", "Segoe UI", Tahoma, Arial, sans-serif;
   --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, monospace;

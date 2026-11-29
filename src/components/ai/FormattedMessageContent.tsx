@@ -39,10 +39,10 @@ export default function FormattedMessageContent({
       if (tableRows.length === 0) return null;
       const [header, ...body] = tableRows;
       const tableElem = (
-        <div key={`table-${keyPrefix}`} className="my-3 overflow-x-auto rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 shadow-xs">
+        <div key={`table-${keyPrefix}`} className="my-3 overflow-x-auto rounded-xl border border-slate-200 assistant-dark:border-slate-700 bg-white assistant-dark:bg-slate-800 shadow-xs">
           <table className="w-full text-right text-xs sm:text-sm">
             {header && (
-              <thead className="bg-slate-100 dark:bg-slate-700/70 border-b border-slate-200 dark:border-slate-700 text-slate-800 dark:text-slate-200 font-bold">
+              <thead className="bg-slate-100 assistant-dark:bg-slate-700/70 border-b border-slate-200 assistant-dark:border-slate-700 text-slate-800 assistant-dark:text-slate-200 font-bold">
                 <tr>
                   {header.map((col, idx) => (
                     <th key={`th-${idx}`} className="py-2.5 px-3">
@@ -52,14 +52,14 @@ export default function FormattedMessageContent({
                 </tr>
               </thead>
             )}
-            <tbody className="divide-y divide-slate-100 dark:divide-slate-700/50">
+            <tbody className="divide-y divide-slate-100 assistant-dark:divide-slate-700/50">
               {body.map((row, rIdx) => (
                 <tr
                   key={`tr-${rIdx}`}
-                  className={rIdx % 2 === 0 ? "bg-white dark:bg-slate-800" : "bg-slate-50/50 dark:bg-slate-800/40"}
+                  className={rIdx % 2 === 0 ? "bg-white assistant-dark:bg-slate-800" : "bg-slate-50/50 assistant-dark:bg-slate-800/40"}
                 >
                   {row.map((cell, cIdx) => (
-                    <td key={`td-${rIdx}-${cIdx}`} className="py-2 px-3 text-slate-700 dark:text-slate-300">
+                    <td key={`td-${rIdx}-${cIdx}`} className="py-2 px-3 text-slate-700 assistant-dark:text-slate-300">
                       {formatInlineText(cell.trim(), customersByName, onSelectCustomerForLedger)}
                     </td>
                   ))}
@@ -103,7 +103,7 @@ export default function FormattedMessageContent({
         elements.push(
           <h3
             key={`h3-${idx}`}
-            className="text-base sm:text-lg font-bold text-slate-900 dark:text-white mt-3 mb-1.5 flex items-center gap-1.5 border-b border-slate-200/60 dark:border-slate-700/60 pb-1"
+            className="text-base sm:text-lg font-bold text-slate-900 assistant-dark:text-white mt-3 mb-1.5 flex items-center gap-1.5 border-b border-slate-200/60 assistant-dark:border-slate-700/60 pb-1"
           >
             {formatInlineText(line.replace("### ", ""), customersByName, onSelectCustomerForLedger)}
           </h3>
@@ -115,7 +115,7 @@ export default function FormattedMessageContent({
         elements.push(
           <h2
             key={`h2-${idx}`}
-            className="text-lg sm:text-xl font-extrabold text-slate-900 dark:text-white mt-4 mb-2 pb-1 border-b border-slate-300 dark:border-slate-700"
+            className="text-lg sm:text-xl font-extrabold text-slate-900 assistant-dark:text-white mt-4 mb-2 pb-1 border-b border-slate-300 assistant-dark:border-slate-700"
           >
             {formatInlineText(line.replace("## ", ""), customersByName, onSelectCustomerForLedger)}
           </h2>
@@ -127,8 +127,8 @@ export default function FormattedMessageContent({
       if (line.startsWith("- ") || line.startsWith("* ")) {
         const text = line.substring(2);
         elements.push(
-          <div key={`li-${idx}`} className="flex items-start gap-2 my-1 text-slate-800 dark:text-slate-200 leading-relaxed pr-1">
-            <span className="w-1.5 h-1.5 rounded-full bg-blue-600 dark:bg-blue-400 mt-2 shrink-0" />
+          <div key={`li-${idx}`} className="flex items-start gap-2 my-1 text-slate-800 assistant-dark:text-slate-200 leading-relaxed pr-1">
+            <span className="w-1.5 h-1.5 rounded-full bg-blue-600 assistant-dark:bg-blue-400 mt-2 shrink-0" />
             <div className="flex-1">
               {formatInlineText(text, customersByName, onSelectCustomerForLedger)}
             </div>
@@ -141,8 +141,8 @@ export default function FormattedMessageContent({
       const numberedMatch = line.match(/^(\d+)\.\s+(.*)$/);
       if (numberedMatch) {
         elements.push(
-          <div key={`nli-${idx}`} className="flex items-start gap-2 my-1 text-slate-800 dark:text-slate-200 leading-relaxed pr-1">
-            <span className="inline-flex items-center justify-center min-w-[20px] h-5 px-1 rounded-md bg-blue-100 dark:bg-blue-900/40 text-blue-700 dark:text-blue-300 text-xs font-bold shrink-0 mt-0.5">
+          <div key={`nli-${idx}`} className="flex items-start gap-2 my-1 text-slate-800 assistant-dark:text-slate-200 leading-relaxed pr-1">
+            <span className="inline-flex items-center justify-center min-w-[20px] h-5 px-1 rounded-md bg-blue-100 assistant-dark:bg-blue-900/40 text-blue-700 assistant-dark:text-blue-300 text-xs font-bold shrink-0 mt-0.5">
               {numberedMatch[1]}
             </span>
             <div className="flex-1">
@@ -155,7 +155,7 @@ export default function FormattedMessageContent({
 
       // Regular paragraph
       elements.push(
-        <p key={`p-${idx}`} className="my-1 text-slate-800 dark:text-slate-200 leading-relaxed">
+        <p key={`p-${idx}`} className="my-1 text-slate-800 assistant-dark:text-slate-200 leading-relaxed">
           {formatInlineText(line, customersByName, onSelectCustomerForLedger)}
         </p>
       );
@@ -208,16 +208,16 @@ function formatInlineText(
               onSelectCustomerForLedger(foundCustomer.id);
             }}
             title="انتقل إلى كشف حساب العميل في دفتر الديون"
-            className="inline-flex items-center gap-1 px-1.5 py-0.5 mx-0.5 rounded-md bg-blue-100 hover:bg-blue-200 dark:bg-blue-900/50 dark:hover:bg-blue-800 text-blue-800 dark:text-blue-200 font-bold transition-colors border border-blue-300 dark:border-blue-700 cursor-pointer" style={{ fontSize: "inherit" }}
+            className="inline-flex items-center gap-1 px-1.5 py-0.5 mx-0.5 rounded-md bg-blue-100 hover:bg-blue-200 assistant-dark:bg-blue-900/50 assistant-dark:hover:bg-blue-800 text-blue-800 assistant-dark:text-blue-200 font-bold transition-colors border border-blue-300 assistant-dark:border-blue-700 cursor-pointer" style={{ fontSize: "inherit" }}
           >
-            <User className="w-3 h-3 text-blue-600 dark:text-blue-400" />
+            <User className="w-3 h-3 text-blue-600 assistant-dark:text-blue-400" />
             <span>{inner}</span>
             <ExternalLink className="w-2.5 h-2.5 opacity-70" />
           </button>
         );
       } else {
         parts.push(
-          <strong key={`b-${match.index}`} className="font-bold text-slate-950 dark:text-white">
+          <strong key={`b-${match.index}`} className="font-bold text-slate-950 assistant-dark:text-white">
             {inner}
           </strong>
         );
@@ -235,7 +235,7 @@ function formatInlineText(
               onSelectCustomerForLedger(foundCustomer.id);
             }}
             title="فتح دفتر ديون هذا العميل"
-            className="inline-flex items-center gap-1 px-1.5 py-0.5 mx-0.5 rounded-full bg-emerald-100 hover:bg-emerald-200 dark:bg-emerald-900/50 dark:hover:bg-emerald-800 text-emerald-800 dark:text-emerald-200 font-bold transition-colors border border-emerald-300 dark:border-emerald-700 cursor-pointer" style={{ fontSize: "inherit" }}
+            className="inline-flex items-center gap-1 px-1.5 py-0.5 mx-0.5 rounded-full bg-emerald-100 hover:bg-emerald-200 assistant-dark:bg-emerald-900/50 assistant-dark:hover:bg-emerald-800 text-emerald-800 assistant-dark:text-emerald-200 font-bold transition-colors border border-emerald-300 assistant-dark:border-emerald-700 cursor-pointer" style={{ fontSize: "inherit" }}
           >
             <span>@{name}</span>
             <ExternalLink className="w-2.5 h-2.5 opacity-70" />
@@ -243,7 +243,7 @@ function formatInlineText(
         );
       } else {
         parts.push(
-          <span key={`mention-raw-${match.index}`} className="font-semibold text-blue-600 dark:text-blue-400">
+          <span key={`mention-raw-${match.index}`} className="font-semibold text-blue-600 assistant-dark:text-blue-400">
             {token}
           </span>
         );
