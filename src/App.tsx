@@ -920,6 +920,10 @@ export default function App() {
               payments={activePayments}
               settings={settings}
               setCurrentTab={setCurrentTab}
+              onOpenSettings={() => {
+                setIsAccountModalOpen(true);
+                window.dispatchEvent(new CustomEvent("account-manager-open-tab", { detail: "module_ai" }));
+              }}
               onSelectCustomerForLedger={(customerId) => {
                 setCurrentTab("ledger");
                 setLedgerTargetCustomerId(customerId);
