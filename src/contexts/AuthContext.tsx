@@ -73,11 +73,17 @@ export interface UserSessionInfo {
   sessionId?: string;
   userId?: string;
   deviceName: string;
+  deviceModel?: string;
+  deviceManufacturer?: string;
   deviceType?: "mobile" | "tablet" | "desktop";
   platform?: string;
   browser: string;
   os: string;
   ip?: string;
+  locationLabel?: string;
+  latitude?: number;
+  longitude?: number;
+  locationAccuracy?: number;
   loginAt?: string;
   lastActivityAt?: string;
   lastActive: string;

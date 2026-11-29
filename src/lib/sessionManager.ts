@@ -10,12 +10,21 @@ import {
   Unsubscribe 
 } from "firebase/firestore";
 import { db } from "./firebase";
+import { Device } from "@capacitor/device";
+import { Geolocation } from "@capacitor/geolocation";
+import { Capacitor } from "@capacitor/core";
 
 export interface UserSessionDoc {
   sessionId: string;
   id: string; // backwards compatibility with UI
   userId: string;
   deviceName: string;
+  deviceModel?: string;
+  deviceManufacturer?: string;
+  locationLabel?: string;
+  latitude?: number;
+  longitude?: number;
+  locationAccuracy?: number;
   deviceType: "mobile" | "tablet" | "desktop";
   platform: string; // e.g. "Web", "Android", "Android (Capacitor)", "iOS", "Windows", "macOS"
   browser: string;
@@ -183,6 +192,54 @@ export function detectPlatformAndDevice() {
   };
 }
 
+async function getSessionDeviceDetails() {
+  const info = detectPlatformAndDevice();
+  let deviceModel: string | undefined;
+  let deviceManufacturer: string | undefined;
+
+  if (Capacitor.isNativePlatform()) {
+    try {
+      const nativeInfo = await Device.getInfo();
+      deviceModel = nativeInfo.model?.trim() || undefined;
+      deviceManufacturer = nativeInfo.manufacturer?.trim() || undefined;
+      if (deviceModel) {
+        const brand = deviceManufacturer && !deviceModel.toLowerCase().includes(deviceManufacturer.toLowerCase())
+          ? `${deviceManufacturer} `
+          : "";
+        info.deviceName = `${brand}${deviceModel} (${nativeInfo.platform === "android" ? "تطبيق أندرويد" : "تطبيق iOS"})`;
+      }
+      if (nativeInfo.operatingSystem && nativeInfo.osVersion) info.os = `${nativeInfo.operatingSystem} ${nativeInfo.osVersion}`;
+    } catch (error) {
+      console.warn("Could not read native device model:", error);
+    }
+  }
+
+  return { ...info, deviceModel, deviceManufacturer };
+}
+
+async function getCurrentSessionLocation() {
+  try {
+    const position = Capacitor.isNativePlatform()
+      ? await Geolocation.getCurrentPosition({ enableHighAccuracy: true, timeout: 12000, maximumAge: 0 })
+      : await new Promise<GeolocationPosition>((resolve, reject) => {
+          if (!navigator.geolocation) return reject(new Error("الموقع الجغرافي غير مدعوم"));
+          navigator.geolocation.getCurrentPosition(resolve, reject, {
+            enableHighAccuracy: true,
+            timeout: 12000,
+            maximumAge: 0,
+          });
+        });
+    return {
+      latitude: position.coords.latitude,
+      longitude: position.coords.longitude,
+      accuracy: position.coords.accuracy,
+    };
+  } catch {
+    // Location is optional; if the user declines permission, do not guess or infer it.
+    return undefined;
+  }
+}
+
 /**
  * Initialize or update the current session in Firestore:
  * - Creates the session doc once on login under `users/{userId}/sessions/{sessionId}`
@@ -193,7 +250,7 @@ export async function initializeOrUpdateCurrentSession(
   fcmToken?: string | null
 ): Promise<UserSessionDoc> {
   const sessionId = getOrCreateCurrentSessionId();
-  const info = detectPlatformAndDevice();
+  const info = await getSessionDeviceDetails();
   const nowIso = new Date().toISOString();
 
   const sessionDocRef = doc(db, "users", userId, "sessions", sessionId);
@@ -208,6 +265,8 @@ export async function initializeOrUpdateCurrentSession(
       id: sessionId,
       userId,
       deviceName: info.deviceName,
+      deviceModel: info.deviceModel || existing.deviceModel,
+      deviceManufacturer: info.deviceManufacturer || existing.deviceManufacturer,
       deviceType: info.deviceType,
       platform: info.platform,
       browser: info.browser,
@@ -223,6 +282,8 @@ export async function initializeOrUpdateCurrentSession(
     await updateDoc(sessionDocRef, {
       status: "active",
       deviceName: info.deviceName,
+      deviceModel: info.deviceModel || existing.deviceModel,
+      deviceManufacturer: info.deviceManufacturer || existing.deviceManufacturer,
       deviceType: info.deviceType,
       platform: info.platform,
       browser: info.browser,
@@ -238,6 +299,8 @@ export async function initializeOrUpdateCurrentSession(
       id: sessionId,
       userId,
       deviceName: info.deviceName,
+      deviceModel: info.deviceModel,
+      deviceManufacturer: info.deviceManufacturer,
       deviceType: info.deviceType,
       platform: info.platform,
       browser: info.browser,
@@ -259,6 +322,18 @@ export async function initializeOrUpdateCurrentSession(
   try {
     localStorage.setItem(LAST_TOUCH_KEY, String(Date.now()));
   } catch {}
+
+  // Ask for location without delaying sign-in or blocking the application while GPS resolves.
+  void getCurrentSessionLocation().then((location) => {
+    if (!location) return;
+    return updateDoc(sessionDocRef, {
+      latitude: location.latitude,
+      longitude: location.longitude,
+      locationAccuracy: location.accuracy,
+      locationLabel: `${location.latitude.toFixed(5)}, ${location.longitude.toFixed(5)}`,
+      updatedAt: serverTimestamp(),
+    });
+  }).catch((error) => console.warn("Could not save session location:", error));
 
   return sessionData;
 }

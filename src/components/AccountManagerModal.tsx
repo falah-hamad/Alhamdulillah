@@ -858,6 +858,59 @@ export default function AccountManagerModal({
       })
     : "الجلسة الحالية";
 
+  const activeSessions = sessionsList.filter((session) => session.status !== "ended");
+  const endedSessions = sessionsList.filter((session) => session.status === "ended");
+  const formatSessionTime = (value?: string) => {
+    if (!value) return "غير متوفر";
+    const date = new Date(value);
+    return Number.isNaN(date.getTime()) ? "غير متوفر" : date.toLocaleString("ar-IQ", { dateStyle: "medium", timeStyle: "short" });
+  };
+  const renderSessionCard = (session: (typeof sessionsList)[number], ended = false) => {
+    const activityTime = session.lastActivityAt || session.lastActive;
+    const isOnline = !ended && !!activityTime && Date.now() - new Date(activityTime).getTime() < 5 * 60 * 1000;
+    const locationHref = typeof session.latitude === "number" && typeof session.longitude === "number"
+      ? `https://maps.google.com/?q=${session.latitude},${session.longitude}`
+      : undefined;
+    const deviceTitle = [session.deviceManufacturer, session.deviceModel].filter(Boolean).join(" ") || session.deviceName;
+
+    return (
+      <div key={session.id} className={`rounded-xl border p-4 ${ended ? "border-slate-200 bg-slate-50/70" : session.isCurrent ? "border-emerald-200 bg-emerald-50/30" : "border-slate-200 bg-white"}`}>
+        <div className="flex items-start justify-between gap-3">
+          <div className="flex min-w-0 items-start gap-3">
+            <div className={`mt-0.5 flex h-10 w-10 shrink-0 items-center justify-center rounded-xl ${ended ? "bg-slate-100 text-slate-400" : "bg-blue-50 text-blue-600"}`}>
+              {session.deviceType === "mobile" || session.deviceType === "tablet" ? <Smartphone className="h-5 w-5" /> : <Laptop className="h-5 w-5" />}
+            </div>
+            <div className="min-w-0 space-y-2">
+              <div className="flex flex-wrap items-center gap-2">
+                <p className="text-sm font-bold text-slate-800">{deviceTitle}</p>
+                {session.isCurrent && <span className="rounded-full bg-blue-100 px-2 py-0.5 text-[10px] font-bold text-blue-700">هذا الجهاز</span>}
+                {isOnline && <span className="inline-flex items-center gap-1 rounded-full bg-emerald-100 px-2 py-0.5 text-[10px] font-bold text-emerald-700"><span className="h-1.5 w-1.5 animate-pulse rounded-full bg-emerald-500" />متصل الآن</span>}
+                {ended && <span className="rounded-full bg-slate-200 px-2 py-0.5 text-[10px] font-bold text-slate-600">تم تسجيل الخروج</span>}
+              </div>
+              <div className="grid gap-x-5 gap-y-1.5 text-[11px] text-slate-500 sm:grid-cols-2">
+                <p><span className="font-semibold text-slate-600">النظام:</span> {session.os || session.platform || "غير متوفر"}</p>
+                <p><span className="font-semibold text-slate-600">المتصفح/التطبيق:</span> {session.browser || session.platform || "غير متوفر"}</p>
+                <p><span className="font-semibold text-slate-600">وقت تسجيل الدخول:</span> {formatSessionTime(session.loginAt)}</p>
+                <p><span className="font-semibold text-slate-600">آخر ظهور:</span> {formatSessionTime(activityTime)}</p>
+                {ended && <p><span className="font-semibold text-slate-600">وقت تسجيل الخروج:</span> {formatSessionTime(session.endedAt)}</p>}
+                <p className="flex flex-wrap items-center gap-1">
+                  <span className="font-semibold text-slate-600">الموقع:</span>
+                  {locationHref ? <a className="font-semibold text-blue-600 hover:underline" href={locationHref} target="_blank" rel="noreferrer">{session.locationLabel || `${session.latitude?.toFixed(5)}, ${session.longitude?.toFixed(5)}`} {typeof session.locationAccuracy === "number" ? `(دقة ±${Math.round(session.locationAccuracy)} م)` : ""} — عرض على الخريطة</a> : <span>{session.locationLabel || "غير متاح؛ لم يُسجّل الموقع"}</span>}
+                </p>
+              </div>
+            </div>
+          </div>
+          {!ended && (
+            <button onClick={() => handleLogoutSingleSession(session.id)} disabled={saving || terminatingSessionId === session.id} className="flex shrink-0 items-center gap-1.5 rounded-lg border border-rose-200 px-3 py-2 text-xs font-bold text-rose-600 transition-colors hover:bg-rose-50 disabled:opacity-50" title="تسجيل الخروج من هذا الجهاز">
+              {terminatingSessionId === session.id ? <RefreshCw className="h-3.5 w-3.5 animate-spin" /> : <LogOut className="h-3.5 w-3.5" />}
+              <span>تسجيل الخروج</span>
+            </button>
+          )}
+        </div>
+      </div>
+    );
+  };
+
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center p-2 sm:p-4 bg-slate-950/70 backdrop-blur-xs font-sans text-slate-800" dir="rtl">
       <div className="bg-white w-full max-w-6xl h-[92vh] max-h-[92vh] rounded-2xl shadow-2xl border border-slate-200 flex flex-col overflow-hidden animate-in fade-in zoom-in-95 duration-200">
@@ -2424,106 +2477,29 @@ export default function AccountManagerModal({
               <div className="space-y-6">
                 <div>
                   <h3 className="text-sm font-bold text-slate-900">الأجهزة والجلسات (Devices & Sessions)</h3>
-                  <p className="text-xs text-slate-500 mt-0.5">إدارة الأجهزة النشطة والتحكم في جلسات تسجيل الدخول</p>
+                  <p className="text-xs text-slate-500 mt-0.5">إدارة الأجهزة النشطة وسجل تسجيل الخروج. يُحفظ موقع الدخول بعد موافقتك على إذن الموقع.</p>
                 </div>
 
-                <div className="space-y-3">
-                  {sessionsList.map((session) => {
-                    const isOnline = session.status !== "ended" && (() => {
-                      const time = session.lastActivityAt || session.lastActive;
-                      if (!time) return false;
-                      const diff = Date.now() - new Date(time).getTime();
-                      return diff < 5 * 60 * 1000;
-                    })();
+                <section className="space-y-3">
+                  <div className="flex items-center justify-between border-b border-slate-200 pb-2">
+                    <h4 className="text-sm font-bold text-slate-800">الأجهزة النشطة حالياً</h4>
+                    <span className="rounded-full bg-emerald-50 px-2.5 py-1 text-xs font-bold text-emerald-700">{activeSessions.length}</span>
+                  </div>
+                  {activeSessions.length ? <div className="space-y-3">{activeSessions.map((session) => renderSessionCard(session))}</div> : <p className="rounded-xl bg-slate-50 p-4 text-xs text-slate-500">لا توجد أجهزة نشطة حالياً.</p>}
+                </section>
 
-                    const isEnded = session.status === "ended";
-                    const lastActiveDate = new Date(session.lastActivityAt || session.lastActive);
-                    const formattedTime = !isNaN(lastActiveDate.getTime())
-                      ? `${lastActiveDate.toLocaleDateString("ar-SA", { month: "numeric", day: "numeric" })} ${lastActiveDate.toLocaleTimeString("ar-SA", { hour: "2-digit", minute: "2-digit" })}`
-                      : "الآن";
-
-                    return (
-                      <div
-                        key={session.id}
-                        className={`p-4 rounded-xl border flex items-center justify-between transition-all ${
-                          session.isCurrent
-                            ? "border-emerald-300 bg-emerald-50/40"
-                            : isEnded
-                            ? "border-slate-200 bg-slate-50/70 opacity-70"
-                            : "border-slate-200 bg-white"
-                        }`}
-                      >
-                        <div className="flex items-center gap-3">
-                          <div
-                            className={`w-10 h-10 rounded-xl flex items-center justify-center ${
-                              session.isCurrent
-                                ? "bg-emerald-100 text-emerald-700"
-                                : isEnded
-                                ? "bg-slate-100 text-slate-400"
-                                : "bg-slate-100 text-slate-600"
-                            }`}
-                          >
-                            {session.os.includes("Android") || session.os.includes("iOS") || session.deviceType === "mobile" ? (
-                              <Smartphone className="w-5 h-5" />
-                            ) : (
-                              <Laptop className="w-5 h-5" />
-                            )}
-                          </div>
-                          <div>
-                            <div className="flex items-center gap-2 flex-wrap">
-                              <p className="text-xs font-bold text-slate-800">{session.deviceName}</p>
-                              {session.isCurrent && (
-                                <span className="text-[9px] font-bold bg-emerald-600 text-white px-2 py-0.2 rounded-full">
-                                  هذا الجهاز (نشط حالياً)
-                                </span>
-                              )}
-                              {isEnded ? (
-                                <span className="text-[9px] font-bold bg-slate-200 text-slate-600 px-2 py-0.2 rounded-full">
-                                  تم إنهاء الجلسة
-                                </span>
-                              ) : isOnline ? (
-                                <span className="inline-flex items-center gap-1 text-[9px] font-bold bg-emerald-100 text-emerald-700 px-2 py-0.2 rounded-full">
-                                  <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse"></span>
-                                  متصل الآن
-                                </span>
-                              ) : null}
-                            </div>
-                            <p className="text-[10px] text-slate-400 mt-0.5">
-                              المتصفح: {session.browser} • المنصة: {session.platform || session.os} • آخر نشاط: {formattedTime}
-                            </p>
-                          </div>
-                        </div>
-
-                        {/* Action: Logout single device */}
-                        {!session.isCurrent && !isEnded && (
-                          <button
-                            onClick={() => handleLogoutSingleSession(session.id)}
-                            disabled={saving || terminatingSessionId === session.id}
-                            className="px-3 py-1.5 border border-rose-200 text-rose-600 hover:bg-rose-50 text-xs font-bold rounded-lg transition-colors cursor-pointer shrink-0 flex items-center gap-1.5"
-                            title="تسجيل الخروج من هذا الجهاز"
-                          >
-                            {terminatingSessionId === session.id ? (
-                              <RefreshCw className="w-3.5 h-3.5 animate-spin" />
-                            ) : (
-                              <LogOut className="w-3.5 h-3.5" />
-                            )}
-                            <span>تسجيل الخروج</span>
-                          </button>
-                        )}
-                        {isEnded && (
-                          <span className="text-[11px] text-slate-400 font-medium shrink-0">
-                            منتهية
-                          </span>
-                        )}
-                      </div>
-                    );
-                  })}
-                </div>
+                <section className="space-y-3">
+                  <div className="flex items-center justify-between border-b border-slate-200 pb-2">
+                    <h4 className="text-sm font-bold text-slate-800">أجهزة سُجّل الخروج منها سابقاً</h4>
+                    <span className="rounded-full bg-slate-100 px-2.5 py-1 text-xs font-bold text-slate-600">{endedSessions.length}</span>
+                  </div>
+                  {endedSessions.length ? <div className="space-y-3">{endedSessions.map((session) => renderSessionCard(session, true))}</div> : <p className="rounded-xl bg-slate-50 p-4 text-xs text-slate-500">لا توجد جلسات سابقة مسجّلة الخروج.</p>}
+                </section>
 
                 <div className="p-4 rounded-xl bg-slate-50 border border-slate-200 flex flex-col sm:flex-row items-center justify-between gap-3">
                   <div>
                     <p className="text-xs font-bold text-slate-800">تسجيل الخروج من كافة الأجهزة الأخرى</p>
-                    <p className="text-[11px] text-slate-500">سيتم إبطال جميع الجلسات القديمة والإبقاء على هذا المتصفح فقط.</p>
+                    <p className="text-[11px] text-slate-500">سيتم تسجيل الخروج من كل الأجهزة الأخرى والإبقاء على هذا الجهاز.</p>
                   </div>
 
                   <button
