@@ -293,13 +293,13 @@ export default function CustomerChangeLogTable({
             <thead className="bg-[#94acd1] text-slate-950">
               <tr className="whitespace-nowrap">
                 <th className="px-1.5 py-2 whitespace-nowrap font-bold text-center">ت</th>
-                <th className="border border-slate-400/70 px-1.5 py-2 whitespace-nowrap font-bold text-center">الموقع</th>
-                <th className="border border-slate-400/70 px-1.5 py-2 whitespace-nowrap font-bold text-center">نوع التغير</th>
-                <th className="border border-slate-400/70 px-1.5 py-2 whitespace-nowrap font-bold text-center">التفاصيل</th>
-                <th className="border border-slate-400/70 px-1.5 py-2 whitespace-nowrap font-bold text-center">الكمية</th>
-                <th className="border border-slate-400/70 px-1.5 py-2 whitespace-nowrap font-bold text-center">السعر</th>
-                <th className="border border-slate-400/70 px-1.5 py-2 whitespace-nowrap font-bold text-center">المبلغ الكلي</th>
-                <th className="border border-slate-400/70 px-1.5 py-2 whitespace-nowrap font-bold text-center">الطابع الزمني</th>
+                <th className="px-1.5 py-2 whitespace-nowrap font-bold text-center">الموقع</th>
+                <th className="px-1.5 py-2 whitespace-nowrap font-bold text-center">نوع التغير</th>
+                <th className="px-1.5 py-2 whitespace-nowrap font-bold text-center">التفاصيل</th>
+                <th className="px-1.5 py-2 whitespace-nowrap font-bold text-center">الكمية</th>
+                <th className="px-1.5 py-2 whitespace-nowrap font-bold text-center">السعر</th>
+                <th className="px-1.5 py-2 whitespace-nowrap font-bold text-center">المبلغ الكلي</th>
+                <th className="px-1.5 py-2 whitespace-nowrap font-bold text-center">الطابع الزمني</th>
                 {handleRevert && <th className="px-1.5 py-2 whitespace-nowrap font-bold text-center no-print">إجراءات</th>}
               </tr>
             </thead>
