@@ -977,15 +977,15 @@ export default function AccountManagerModal({
               </div>
             )}
 
-            {APP_SECTION_SETTINGS.map((section) => (
+            {APP_SECTION_SETTINGS.map(({ id, tab, label, icon: Icon }) => (
               <button
-                key={section.id}
+                key={id}
                 type="button"
-                onClick={() => setActiveTab(section.tab)}
-                className={`w-full flex items-center gap-2.5 px-3 py-2 rounded-lg text-xs font-medium text-right transition-colors ${activeTab === section.tab ? "bg-blue-600 text-white font-bold shadow-xs" : "text-slate-600 hover:bg-slate-200/50"}`}
+                onClick={() => setActiveTab(tab)}
+                className={`w-full flex items-center gap-2.5 px-3 py-2 rounded-lg text-xs font-medium text-right transition-colors ${activeTab === tab ? "bg-blue-600 text-white font-bold shadow-xs" : "text-slate-600 hover:bg-slate-200/50"}`}
               >
-                <section.icon className="w-4 h-4 shrink-0" />
-                <span>{section.label}</span>
+                <Icon className="w-4 h-4 shrink-0" />
+                <span>{label}</span>
               </button>
             ))}
 
