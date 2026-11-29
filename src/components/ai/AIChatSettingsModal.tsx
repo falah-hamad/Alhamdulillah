@@ -47,6 +47,7 @@ interface AIChatSettingsModalProps {
   chatStyle: "classic" | "soft" | "midnight" | "mint";
   onChatStyleChange: (style: "classic" | "soft" | "midnight" | "mint") => void;
   embedded?: boolean;
+  selectedSection?: "appearance" | "models" | "customization" | "quick_questions" | "history";
 }
 
 type TabType = "appearance" | "models" | "customization" | "quick_questions" | "history" | null;
@@ -65,8 +66,10 @@ export default function AIChatSettingsModal({
   chatStyle,
   onChatStyleChange,
   embedded = false,
+  selectedSection,
 }: AIChatSettingsModalProps) {
   const [activeTab, setActiveTab] = useState<TabType>("appearance");
+  const displayedTab: TabType = selectedSection ?? activeTab;
   const [tempSettings, setTempSettings] = useState<AISettings>({ ...settings });
 
   // Quick question edit state
@@ -165,18 +168,18 @@ export default function AIChatSettingsModal({
 
   return (
     <div className={embedded ? "w-full" : "fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-slate-900/60 backdrop-blur-xs"}>
-      <div className={embedded ? "bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl shadow-sm w-full min-h-[70vh] flex flex-col overflow-hidden" : "bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl sm:rounded-3xl shadow-2xl w-full max-w-3xl max-h-[92vh] flex flex-col overflow-hidden animate-in fade-in zoom-in-95 duration-200"}>
+      <div className={embedded ? "bg-white bg-slate-900 border border-slate-200 border-slate-800 rounded-2xl shadow-sm w-full min-h-[70vh] flex flex-col overflow-hidden" : "bg-white bg-slate-900 border border-slate-200 border-slate-800 rounded-2xl sm:rounded-3xl shadow-2xl w-full max-w-3xl max-h-[92vh] flex flex-col overflow-hidden animate-in fade-in zoom-in-95 duration-200"}>
         {/* Header */}
-        <div className="px-5 py-4 border-b border-slate-100 dark:border-slate-800 flex items-center justify-between bg-slate-50/70 dark:bg-slate-800/40">
+        <div className="px-5 py-4 border-b border-slate-100 border-slate-800 flex items-center justify-between bg-slate-50/70 bg-slate-800/40">
           <div className="flex items-center gap-2.5">
             <div className="w-9 h-9 rounded-xl bg-blue-600 text-white flex items-center justify-center shadow-xs">
               <Sliders className="w-5 h-5" />
             </div>
             <div>
-              <h2 className="text-base sm:text-lg font-bold text-slate-900 dark:text-white">
+              <h2 className="text-base sm:text-lg font-bold text-slate-900 text-white">
                 إعدادات المساعد الذكي
               </h2>
-              <p className="text-xs text-slate-500 dark:text-slate-400">
+              <p className="text-xs text-slate-500 text-slate-400">
                 تخصيص النماذج، المظهر، الأسئلة الجاهزة وسجل المحادثات
               </p>
             </div>
@@ -184,7 +187,7 @@ export default function AIChatSettingsModal({
           <button
             type="button"
             onClick={onClose}
-            className="p-2 rounded-xl text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors"
+            className="p-2 rounded-xl text-slate-400 hover:text-slate-600 hover:text-slate-200 hover:bg-slate-100 hover:bg-slate-800 transition-colors"
           >
             <X className="w-5 h-5" />
           </button>
@@ -195,50 +198,51 @@ export default function AIChatSettingsModal({
 
           {/* 1. APPEARANCE TAB */}
           <details
-            open={activeTab === "appearance"}
-            className="group overflow-hidden rounded-2xl border border-slate-200 bg-white dark:border-slate-800 dark:bg-slate-900/40"
+            open={displayedTab === "appearance"} style={selectedSection ? { display: selectedSection === "appearance" ? undefined : "none" } : undefined}
+            className="group overflow-hidden rounded-2xl border border-slate-200 bg-white"
           >
             <summary
+              hidden={Boolean(selectedSection)}
               onClick={(event) => {
                 event.preventDefault();
                 setActiveTab(activeTab === "appearance" ? null : "appearance");
               }}
-              className="flex cursor-pointer list-none items-center justify-between gap-3 px-4 py-3.5 text-right transition-colors hover:bg-slate-50 dark:hover:bg-slate-800/60 [&::-webkit-details-marker]:hidden"
+              className="flex cursor-pointer list-none items-center justify-between gap-3 px-4 py-3.5 text-right transition-colors hover:bg-slate-50 hover:bg-slate-800/60 [&::-webkit-details-marker]:hidden"
             >
               <span className="flex min-w-0 items-center gap-3">
-                <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-blue-50 text-blue-600 dark:bg-blue-950/50 dark:text-blue-300"><Palette className="h-4.5 w-4.5" /></span>
+                <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-blue-50 text-blue-600 bg-blue-950/50 text-blue-300"><Palette className="h-4.5 w-4.5" /></span>
                 <span className="min-w-0">
-                  <span className="block text-sm font-bold text-slate-900 dark:text-white">المظهر والخطوط</span>
-                  <span className="mt-0.5 block text-xs text-slate-500 dark:text-slate-400">حجم الخط، نمط المحادثة، الخط العربي والألوان</span>
+                  <span className="block text-sm font-bold text-slate-900 text-white">المظهر والخطوط</span>
+                  <span className="mt-0.5 block text-xs text-slate-500 text-slate-400">حجم الخط، نمط المحادثة، الخط العربي والألوان</span>
                 </span>
               </span>
               <ChevronDown className={`h-4 w-4 shrink-0 text-slate-500 transition-transform ${activeTab === "appearance" ? "rotate-180" : ""}`} />
             </summary>
-            {activeTab === "appearance" && (
-              <div className="border-t border-slate-100 p-3 sm:p-5 dark:border-slate-800">
+            {displayedTab === "appearance" && (
+              <div className="border-t border-slate-100 p-3 sm:p-5 border-slate-800">
 
-          {activeTab === "appearance" && (
+          {displayedTab === "appearance" && (
             <div className="space-y-6">
-              <section className="rounded-2xl border border-blue-200 dark:border-blue-900/60 bg-blue-50/60 dark:bg-blue-950/20 p-3.5 space-y-3">
+              <section className="rounded-2xl border border-blue-200 border-blue-900/60 bg-blue-50/60 bg-blue-950/20 p-3.5 space-y-3">
                 <div>
-                  <h3 className="text-sm font-bold text-slate-900 dark:text-white">إعدادات المحادثة</h3>
-                  <p className="text-xs text-slate-500 dark:text-slate-400 mt-1">تحكم بحجم نص الرسائل وشكل بطاقات المحادثة من هنا.</p>
+                  <h3 className="text-sm font-bold text-slate-900 text-white">إعدادات المحادثة</h3>
+                  <p className="text-xs text-slate-500 text-slate-400 mt-1">تحكم بحجم نص الرسائل وشكل بطاقات المحادثة من هنا.</p>
                 </div>
-                <label className="flex flex-wrap items-center gap-3 text-xs font-semibold text-slate-700 dark:text-slate-300">
+                <label className="flex flex-wrap items-center gap-3 text-xs font-semibold text-slate-700 text-slate-300">
                   <span>حجم الخط</span>
                   <input aria-label="حجم خط المحادثة" type="range" min="5" max="32" step="1" value={messageFontSize} onChange={(e) => onMessageFontSizeChange(Number(e.target.value))} className="flex-1 min-w-28 accent-blue-600" />
                   <span className="min-w-10 text-center tabular-nums">{messageFontSize}px</span>
                 </label>
-                <label className="flex flex-wrap items-center gap-2 text-xs font-semibold text-slate-700 dark:text-slate-300">
+                <label className="flex flex-wrap items-center gap-2 text-xs font-semibold text-slate-700 text-slate-300">
                   <span>نمط المحادثة</span>
-                  <select aria-label="نمط المحادثة" value={chatStyle} onChange={(e) => onChatStyleChange(e.target.value as "classic" | "soft" | "midnight" | "mint")} className="flex-1 min-w-32 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 px-2.5 py-2 text-xs">
+                  <select aria-label="نمط المحادثة" value={chatStyle} onChange={(e) => onChatStyleChange(e.target.value as "classic" | "soft" | "midnight" | "mint")} className="flex-1 min-w-32 rounded-lg border border-slate-200 border-slate-700 bg-white bg-slate-800 px-2.5 py-2 text-xs">
                     <option value="classic">كلاسيكي</option><option value="soft">بطاقات ناعمة</option><option value="midnight">ليلي</option><option value="mint">أخضر هادئ</option>
                   </select>
                 </label>
               </section>
               {/* Font Family */}
               <div>
-                <label className="block text-sm font-bold text-slate-800 dark:text-slate-200 mb-2">
+                <label className="block text-sm font-bold text-slate-800 text-slate-200 mb-2">
                   نوع الخط العربي (Arabic Font)
                 </label>
                 <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
@@ -250,8 +254,8 @@ export default function AIChatSettingsModal({
                       style={{ fontFamily: font }}
                       className={`p-3 rounded-xl border text-center transition-all ${
                         tempSettings.fontFamily === font
-                          ? "border-blue-600 bg-blue-50/70 dark:bg-blue-900/30 text-blue-900 dark:text-blue-100 font-bold shadow-xs"
-                          : "border-slate-200 dark:border-slate-700 bg-slate-50/50 dark:bg-slate-800/40 text-slate-700 dark:text-slate-300 hover:border-slate-300"
+                          ? "border-blue-600 bg-blue-50/70 bg-blue-900/30 text-blue-900 text-blue-100 font-bold shadow-xs"
+                          : "border-slate-200 border-slate-700 bg-slate-50/50 bg-slate-800/40 text-slate-700 text-slate-300 hover:border-slate-300"
                       }`}
                     >
                       <div className="text-sm font-bold">{font}</div>
@@ -263,7 +267,7 @@ export default function AIChatSettingsModal({
 
               {/* Theme Mode */}
               <div>
-                <label className="block text-sm font-bold text-slate-800 dark:text-slate-200 mb-2">
+                <label className="block text-sm font-bold text-slate-800 text-slate-200 mb-2">
                   الوضع والمظهر
                 </label>
                 <div className="grid grid-cols-3 gap-2.5">
@@ -278,8 +282,8 @@ export default function AIChatSettingsModal({
                       onClick={() => setTempSettings((prev) => ({ ...prev, themeMode: mode.id as ThemeModeOption }))}
                       className={`py-2.5 px-3 rounded-xl border text-xs sm:text-sm font-bold transition-all ${
                         tempSettings.themeMode === mode.id
-                          ? "border-blue-600 bg-blue-50 dark:bg-blue-900/30 text-blue-700 dark:text-blue-300 shadow-xs"
-                          : "border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800"
+                          ? "border-blue-600 bg-blue-50 bg-blue-900/30 text-blue-700 text-blue-300 shadow-xs"
+                          : "border-slate-200 border-slate-700 text-slate-700 text-slate-300 hover:bg-slate-50 hover:bg-slate-800"
                       }`}
                     >
                       {mode.label}
@@ -290,7 +294,7 @@ export default function AIChatSettingsModal({
 
               {/* Color Theme */}
               <div>
-                <label className="block text-sm font-bold text-slate-800 dark:text-slate-200 mb-2">
+                <label className="block text-sm font-bold text-slate-800 text-slate-200 mb-2">
                   اللون الرئيسي لواجهة المساعد
                 </label>
                 <div className="flex flex-wrap items-center gap-3">
@@ -308,12 +312,12 @@ export default function AIChatSettingsModal({
                       onClick={() => setTempSettings((prev) => ({ ...prev, themeColor: clr.id as ThemeColorOption }))}
                       className={`flex items-center gap-2 px-3 py-2 rounded-xl border transition-all ${
                         tempSettings.themeColor === clr.id
-                          ? "border-slate-900 dark:border-white ring-2 ring-blue-500/30 font-bold"
-                          : "border-slate-200 dark:border-slate-700 hover:border-slate-300"
+                          ? "border-slate-900 border-white ring-2 ring-blue-500/30 font-bold"
+                          : "border-slate-200 border-slate-700 hover:border-slate-300"
                       }`}
                     >
                       <span className={`w-4 h-4 rounded-full ${clr.bg} shadow-xs`} />
-                      <span className="text-xs text-slate-800 dark:text-slate-200">{clr.name}</span>
+                      <span className="text-xs text-slate-800 text-slate-200">{clr.name}</span>
                     </button>
                   ))}
                 </div>
@@ -321,7 +325,7 @@ export default function AIChatSettingsModal({
 
               {/* Bubble Shape */}
               <div>
-                <label className="block text-sm font-bold text-slate-800 dark:text-slate-200 mb-2">
+                <label className="block text-sm font-bold text-slate-800 text-slate-200 mb-2">
                   استدارة وشكل فقاعات المحادثة
                 </label>
                 <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
@@ -337,8 +341,8 @@ export default function AIChatSettingsModal({
                       onClick={() => setTempSettings((prev) => ({ ...prev, bubbleShape: shape.id as BubbleShapeOption }))}
                       className={`p-2.5 border text-xs font-bold transition-all ${shape.id} ${
                         tempSettings.bubbleShape === shape.id
-                          ? "border-blue-600 bg-blue-50 dark:bg-blue-900/30 text-blue-700 dark:text-blue-300"
-                          : "border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-300 hover:bg-slate-50"
+                          ? "border-blue-600 bg-blue-50 bg-blue-900/30 text-blue-700 text-blue-300"
+                          : "border-slate-200 border-slate-700 text-slate-700 text-slate-300 hover:bg-slate-50"
                       }`}
                     >
                       {shape.label}
@@ -355,33 +359,34 @@ export default function AIChatSettingsModal({
           </details>
           {/* 2. MODELS TAB */}
           <details
-            open={activeTab === "models"}
-            className="group overflow-hidden rounded-2xl border border-slate-200 bg-white dark:border-slate-800 dark:bg-slate-900/40"
+            open={displayedTab === "models"} style={selectedSection ? { display: selectedSection === "models" ? undefined : "none" } : undefined}
+            className="group overflow-hidden rounded-2xl border border-slate-200 bg-white"
           >
             <summary
+              hidden={Boolean(selectedSection)}
               onClick={(event) => {
                 event.preventDefault();
                 setActiveTab(activeTab === "models" ? null : "models");
               }}
-              className="flex cursor-pointer list-none items-center justify-between gap-3 px-4 py-3.5 text-right transition-colors hover:bg-slate-50 dark:hover:bg-slate-800/60 [&::-webkit-details-marker]:hidden"
+              className="flex cursor-pointer list-none items-center justify-between gap-3 px-4 py-3.5 text-right transition-colors hover:bg-slate-50 hover:bg-slate-800/60 [&::-webkit-details-marker]:hidden"
             >
               <span className="flex min-w-0 items-center gap-3">
-                <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-blue-50 text-blue-600 dark:bg-blue-950/50 dark:text-blue-300"><Cpu className="h-4.5 w-4.5" /></span>
+                <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-blue-50 text-blue-600 bg-blue-950/50 text-blue-300"><Cpu className="h-4.5 w-4.5" /></span>
                 <span className="min-w-0">
-                  <span className="block text-sm font-bold text-slate-900 dark:text-white">نماذج Gemini</span>
-                  <span className="mt-0.5 block text-xs text-slate-500 dark:text-slate-400">اختيار النموذج وإعدادات الاستجابة واختبار الاتصال</span>
+                  <span className="block text-sm font-bold text-slate-900 text-white">نماذج Gemini</span>
+                  <span className="mt-0.5 block text-xs text-slate-500 text-slate-400">اختيار النموذج وإعدادات الاستجابة واختبار الاتصال</span>
                 </span>
               </span>
               <ChevronDown className={`h-4 w-4 shrink-0 text-slate-500 transition-transform ${activeTab === "models" ? "rotate-180" : ""}`} />
             </summary>
-            {activeTab === "models" && (
-              <div className="border-t border-slate-100 p-3 sm:p-5 dark:border-slate-800">
+            {displayedTab === "models" && (
+              <div className="border-t border-slate-100 p-3 sm:p-5 border-slate-800">
 
-          {activeTab === "models" && (
+          {displayedTab === "models" && (
             <div className="space-y-5">
-              <div className="bg-blue-50/70 dark:bg-blue-950/30 p-3.5 rounded-2xl border border-blue-200 dark:border-blue-900/50 flex items-start gap-2.5">
-                <Sparkles className="w-5 h-5 text-blue-600 dark:text-blue-400 shrink-0 mt-0.5" />
-                <div className="text-xs text-blue-900 dark:text-blue-200 leading-relaxed">
+              <div className="bg-blue-50/70 bg-blue-950/30 p-3.5 rounded-2xl border border-blue-200 border-blue-900/50 flex items-start gap-2.5">
+                <Sparkles className="w-5 h-5 text-blue-600 text-blue-400 shrink-0 mt-0.5" />
+                <div className="text-xs text-blue-900 text-blue-200 leading-relaxed">
                   <strong>التحكم الفعلي بالنموذج:</strong> النموذج المختار هنا هو الذي سيقوم بمعالجة وتوليد الإجابات في كل سؤال. يمكنك فحص الاتصال والتأكد من سرعة كل نموذج مباشرة قبل اعتماده.
                 </div>
               </div>
@@ -396,8 +401,8 @@ export default function AIChatSettingsModal({
                       key={model.id}
                       className={`p-4 rounded-2xl border transition-all ${
                         isSelected
-                          ? "border-blue-600 bg-blue-50/30 dark:bg-blue-950/20 shadow-md ring-1 ring-blue-500/20"
-                          : "border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-800/40 hover:border-slate-300"
+                          ? "border-blue-600 bg-blue-50/30 bg-blue-950/20 shadow-md ring-1 ring-blue-500/20"
+                          : "border-slate-200 border-slate-800 bg-white bg-slate-800/40 hover:border-slate-300"
                       }`}
                     >
                       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 mb-2">
@@ -410,7 +415,7 @@ export default function AIChatSettingsModal({
                             onChange={() => setTempSettings((prev) => ({ ...prev, selectedModel: model.id }))}
                             className="w-4 h-4 text-blue-600 focus:ring-blue-500"
                           />
-                          <label htmlFor={`model-${model.id}`} className="font-bold text-sm sm:text-base text-slate-900 dark:text-white cursor-pointer flex items-center gap-2">
+                          <label htmlFor={`model-${model.id}`} className="font-bold text-sm sm:text-base text-slate-900 text-white cursor-pointer flex items-center gap-2">
                             <span>{model.name}</span>
                             <span className="text-xs font-mono text-slate-400">({model.id})</span>
                           </label>
@@ -418,36 +423,36 @@ export default function AIChatSettingsModal({
 
                         <div className="flex items-center gap-1.5 self-start sm:self-auto">
                           {model.isRecommended && (
-                            <span className="px-2 py-0.5 rounded-full bg-emerald-100 dark:bg-emerald-900/40 text-emerald-700 dark:text-emerald-300 text-xs font-bold">
+                            <span className="px-2 py-0.5 rounded-full bg-emerald-100 bg-emerald-900/40 text-emerald-700 text-emerald-300 text-xs font-bold">
                               موصى به
                             </span>
                           )}
-                          <span className="px-2 py-0.5 rounded-full bg-slate-100 dark:bg-slate-700 text-slate-600 dark:text-slate-300 text-xs font-medium">
+                          <span className="px-2 py-0.5 rounded-full bg-slate-100 bg-slate-700 text-slate-600 text-slate-300 text-xs font-medium">
                             {model.tag}
                           </span>
                         </div>
                       </div>
 
-                      <p className="text-xs text-slate-600 dark:text-slate-400 mb-3 leading-relaxed">
+                      <p className="text-xs text-slate-600 text-slate-400 mb-3 leading-relaxed">
                         {model.description}
                       </p>
 
-                      <div className="flex flex-wrap items-center gap-2 text-xs mb-3 text-slate-600 dark:text-slate-300">
-                        <span className="px-2 py-1 rounded-lg bg-slate-100 dark:bg-slate-800 font-medium">
+                      <div className="flex flex-wrap items-center gap-2 text-xs mb-3 text-slate-600 text-slate-300">
+                        <span className="px-2 py-1 rounded-lg bg-slate-100 bg-slate-800 font-medium">
                           {model.speed}
                         </span>
-                        <span className="px-2 py-1 rounded-lg bg-slate-100 dark:bg-slate-800 font-medium">
+                        <span className="px-2 py-1 rounded-lg bg-slate-100 bg-slate-800 font-medium">
                           {model.intelligence}
                         </span>
-                        <span className="px-2 py-1 rounded-lg bg-slate-100 dark:bg-slate-800 font-medium text-slate-500">
+                        <span className="px-2 py-1 rounded-lg bg-slate-100 bg-slate-800 font-medium text-slate-500">
                           {model.costTier}
                         </span>
                       </div>
 
-                      <div className="pt-2 border-t border-slate-100 dark:border-slate-800 flex items-center justify-between">
+                      <div className="pt-2 border-t border-slate-100 border-slate-800 flex items-center justify-between">
                         <div className="flex items-center gap-1.5 flex-wrap">
                           {model.capabilities.map((cap, cIdx) => (
-                            <span key={cIdx} className="text-[11px] text-slate-500 dark:text-slate-400 bg-slate-50 dark:bg-slate-800/80 px-1.5 py-0.5 rounded">
+                            <span key={cIdx} className="text-[11px] text-slate-500 text-slate-400 bg-slate-50 bg-slate-800/80 px-1.5 py-0.5 rounded">
                               • {cap}
                             </span>
                           ))}
@@ -457,7 +462,7 @@ export default function AIChatSettingsModal({
                           type="button"
                           onClick={() => handleTestConnection(model.id)}
                           disabled={isTesting}
-                          className="flex items-center gap-1 px-3 py-1.5 rounded-xl text-xs font-bold border border-slate-300 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-200 transition-colors disabled:opacity-50"
+                          className="flex items-center gap-1 px-3 py-1.5 rounded-xl text-xs font-bold border border-slate-300 border-slate-700 hover:bg-slate-100 hover:bg-slate-800 text-slate-700 text-slate-200 transition-colors disabled:opacity-50"
                         >
                           <Activity className={`w-3.5 h-3.5 ${isTesting ? "animate-spin text-blue-600" : "text-slate-400"}`} />
                           <span>{isTesting ? "جاري الفحص..." : "فحص الاتصال"}</span>
@@ -473,14 +478,14 @@ export default function AIChatSettingsModal({
                 <div
                   className={`p-3.5 rounded-2xl border text-xs sm:text-sm flex items-start gap-2.5 animate-in fade-in duration-200 ${
                     testResult.success
-                      ? "bg-emerald-50 dark:bg-emerald-950/30 border-emerald-200 dark:border-emerald-800 text-emerald-900 dark:text-emerald-200"
-                      : "bg-red-50 dark:bg-red-950/30 border-red-200 dark:border-red-800 text-red-900 dark:text-red-200"
+                      ? "bg-emerald-50 bg-emerald-950/30 border-emerald-200 border-emerald-800 text-emerald-900 text-emerald-200"
+                      : "bg-red-50 bg-red-950/30 border-red-200 border-red-800 text-red-900 text-red-200"
                   }`}
                 >
                   {testResult.success ? (
-                    <CheckCircle2 className="w-5 h-5 text-emerald-600 dark:text-emerald-400 shrink-0 mt-0.5" />
+                    <CheckCircle2 className="w-5 h-5 text-emerald-600 text-emerald-400 shrink-0 mt-0.5" />
                   ) : (
-                    <AlertCircle className="w-5 h-5 text-red-600 dark:text-red-400 shrink-0 mt-0.5" />
+                    <AlertCircle className="w-5 h-5 text-red-600 text-red-400 shrink-0 mt-0.5" />
                   )}
                   <div className="flex-1">
                     <div className="font-bold">
@@ -505,35 +510,36 @@ export default function AIChatSettingsModal({
           </details>
           {/* 3. CUSTOMIZATION TAB */}
           <details
-            open={activeTab === "customization"}
-            className="group overflow-hidden rounded-2xl border border-slate-200 bg-white dark:border-slate-800 dark:bg-slate-900/40"
+            open={displayedTab === "customization"} style={selectedSection ? { display: selectedSection === "customization" ? undefined : "none" } : undefined}
+            className="group overflow-hidden rounded-2xl border border-slate-200 bg-white"
           >
             <summary
+              hidden={Boolean(selectedSection)}
               onClick={(event) => {
                 event.preventDefault();
                 setActiveTab(activeTab === "customization" ? null : "customization");
               }}
-              className="flex cursor-pointer list-none items-center justify-between gap-3 px-4 py-3.5 text-right transition-colors hover:bg-slate-50 dark:hover:bg-slate-800/60 [&::-webkit-details-marker]:hidden"
+              className="flex cursor-pointer list-none items-center justify-between gap-3 px-4 py-3.5 text-right transition-colors hover:bg-slate-50 hover:bg-slate-800/60 [&::-webkit-details-marker]:hidden"
             >
               <span className="flex min-w-0 items-center gap-3">
-                <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-blue-50 text-blue-600 dark:bg-blue-950/50 dark:text-blue-300"><Sparkles className="h-4.5 w-4.5" /></span>
+                <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-blue-50 text-blue-600 bg-blue-950/50 text-blue-300"><Sparkles className="h-4.5 w-4.5" /></span>
                 <span className="min-w-0">
-                  <span className="block text-sm font-bold text-slate-900 dark:text-white">التخصيص والتعليمات</span>
-                  <span className="mt-0.5 block text-xs text-slate-500 dark:text-slate-400">تعليمات المساعد والتخصيصات الخاصة بك</span>
+                  <span className="block text-sm font-bold text-slate-900 text-white">التخصيص والتعليمات</span>
+                  <span className="mt-0.5 block text-xs text-slate-500 text-slate-400">تعليمات المساعد والتخصيصات الخاصة بك</span>
                 </span>
               </span>
               <ChevronDown className={`h-4 w-4 shrink-0 text-slate-500 transition-transform ${activeTab === "customization" ? "rotate-180" : ""}`} />
             </summary>
-            {activeTab === "customization" && (
-              <div className="border-t border-slate-100 p-3 sm:p-5 dark:border-slate-800">
+            {displayedTab === "customization" && (
+              <div className="border-t border-slate-100 p-3 sm:p-5 border-slate-800">
 
-          {activeTab === "customization" && (
+          {displayedTab === "customization" && (
             <div className="space-y-5">
               <div>
-                <label className="block text-sm font-bold text-slate-800 dark:text-slate-200 mb-1.5">
+                <label className="block text-sm font-bold text-slate-800 text-slate-200 mb-1.5">
                   تعليمات وتوجيهات المساعد الخاصة (System Instructions)
                 </label>
-                <p className="text-xs text-slate-500 dark:text-slate-400 mb-3">
+                <p className="text-xs text-slate-500 text-slate-400 mb-3">
                   تحدد هذه التعليمات أسلوب الرد، اللهجة، وطريقة تنظيم البيانات المحاسبية حسب ما تفضله في محلك أو شركتك.
                 </p>
 
@@ -542,13 +548,13 @@ export default function AIChatSettingsModal({
                   onChange={(e) => setTempSettings((prev) => ({ ...prev, customInstructions: e.target.value }))}
                   rows={5}
                   placeholder="اكتب هنا التوجيهات التي تريد من المساعد الالتزام بها..."
-                  className="w-full p-3 text-sm rounded-2xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-slate-900 dark:text-white focus:outline-hidden focus:ring-2 focus:ring-blue-500 leading-relaxed"
+                  className="w-full p-3 text-sm rounded-2xl border border-slate-200 border-slate-700 bg-slate-50 bg-slate-800 text-slate-900 text-white focus:outline-hidden focus:ring-2 focus:ring-blue-500 leading-relaxed"
                 />
               </div>
 
               {/* Quick Presets */}
               <div>
-                <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-2">
+                <label className="block text-xs font-bold text-slate-700 text-slate-300 mb-2">
                   نماذج وقوالب جاهزة للتعليمات:
                 </label>
                 <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
@@ -570,10 +576,10 @@ export default function AIChatSettingsModal({
                       key={pIdx}
                       type="button"
                       onClick={() => handleApplyPresetInstructions(preset.prompt)}
-                      className="p-3 text-right rounded-xl border border-slate-200 dark:border-slate-700 hover:border-blue-400 bg-white dark:bg-slate-800 text-xs text-slate-800 dark:text-slate-200 transition-all hover:shadow-xs"
+                      className="p-3 text-right rounded-xl border border-slate-200 border-slate-700 hover:border-blue-400 bg-white bg-slate-800 text-xs text-slate-800 text-slate-200 transition-all hover:shadow-xs"
                     >
-                      <div className="font-bold text-blue-600 dark:text-blue-400 mb-1">{preset.label}</div>
-                      <div className="text-slate-500 dark:text-slate-400 line-clamp-2">{preset.prompt}</div>
+                      <div className="font-bold text-blue-600 text-blue-400 mb-1">{preset.label}</div>
+                      <div className="text-slate-500 text-slate-400 line-clamp-2">{preset.prompt}</div>
                     </button>
                   ))}
                 </div>
@@ -583,7 +589,7 @@ export default function AIChatSettingsModal({
                 <button
                   type="button"
                   onClick={() => setTempSettings((prev) => ({ ...prev, customInstructions: DEFAULT_AI_SETTINGS.customInstructions }))}
-                  className="flex items-center gap-1.5 text-xs text-slate-500 hover:text-slate-700 dark:hover:text-slate-300"
+                  className="flex items-center gap-1.5 text-xs text-slate-500 hover:text-slate-700 hover:text-slate-300"
                 >
                   <RotateCcw className="w-3.5 h-3.5" />
                   <span>استعادة التعليمات الافتراضية</span>
@@ -598,43 +604,44 @@ export default function AIChatSettingsModal({
           </details>
           {/* 4. QUICK QUESTIONS TAB */}
           <details
-            open={activeTab === "quick_questions"}
-            className="group overflow-hidden rounded-2xl border border-slate-200 bg-white dark:border-slate-800 dark:bg-slate-900/40"
+            open={displayedTab === "quick_questions"} style={selectedSection ? { display: selectedSection === "quick_questions" ? undefined : "none" } : undefined}
+            className="group overflow-hidden rounded-2xl border border-slate-200 bg-white"
           >
             <summary
+              hidden={Boolean(selectedSection)}
               onClick={(event) => {
                 event.preventDefault();
                 setActiveTab(activeTab === "quick_questions" ? null : "quick_questions");
               }}
-              className="flex cursor-pointer list-none items-center justify-between gap-3 px-4 py-3.5 text-right transition-colors hover:bg-slate-50 dark:hover:bg-slate-800/60 [&::-webkit-details-marker]:hidden"
+              className="flex cursor-pointer list-none items-center justify-between gap-3 px-4 py-3.5 text-right transition-colors hover:bg-slate-50 hover:bg-slate-800/60 [&::-webkit-details-marker]:hidden"
             >
               <span className="flex min-w-0 items-center gap-3">
-                <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-blue-50 text-blue-600 dark:bg-blue-950/50 dark:text-blue-300"><HelpCircle className="h-4.5 w-4.5" /></span>
+                <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-blue-50 text-blue-600 bg-blue-950/50 text-blue-300"><HelpCircle className="h-4.5 w-4.5" /></span>
                 <span className="min-w-0">
-                  <span className="block text-sm font-bold text-slate-900 dark:text-white">الأسئلة الجاهزة</span>
-                  <span className="mt-0.5 block text-xs text-slate-500 dark:text-slate-400">إدارة الأسئلة السريعة التي تظهر في المحادثة</span>
+                  <span className="block text-sm font-bold text-slate-900 text-white">الأسئلة الجاهزة</span>
+                  <span className="mt-0.5 block text-xs text-slate-500 text-slate-400">إدارة الأسئلة السريعة التي تظهر في المحادثة</span>
                 </span>
               </span>
               <ChevronDown className={`h-4 w-4 shrink-0 text-slate-500 transition-transform ${activeTab === "quick_questions" ? "rotate-180" : ""}`} />
             </summary>
-            {activeTab === "quick_questions" && (
-              <div className="border-t border-slate-100 p-3 sm:p-5 dark:border-slate-800">
+            {displayedTab === "quick_questions" && (
+              <div className="border-t border-slate-100 p-3 sm:p-5 border-slate-800">
 
-          {activeTab === "quick_questions" && (
+          {displayedTab === "quick_questions" && (
             <div className="space-y-5">
               <div className="flex items-center justify-between">
                 <div>
-                  <h3 className="text-sm font-bold text-slate-900 dark:text-white">
+                  <h3 className="text-sm font-bold text-slate-900 text-white">
                     الأسئلة السريعة والمقترحة
                   </h3>
-                  <p className="text-xs text-slate-500 dark:text-slate-400">
+                  <p className="text-xs text-slate-500 text-slate-400">
                     تظهر هذه الأسئلة كأزرار سريعة فوق شريط الكتابة لتسهيل الاستفسار بضغطة واحدة.
                   </p>
                 </div>
                 <button
                   type="button"
                   onClick={handleResetQuestions}
-                  className="flex items-center gap-1 text-xs text-blue-600 dark:text-blue-400 hover:underline"
+                  className="flex items-center gap-1 text-xs text-blue-600 text-blue-400 hover:underline"
                 >
                   <RotateCcw className="w-3.5 h-3.5" />
                   <span>استعادة الافتراضية</span>
@@ -649,7 +656,7 @@ export default function AIChatSettingsModal({
                   onChange={(e) => setNewQuestionText(e.target.value)}
                   onKeyDown={(e) => e.key === "Enter" && handleAddQuestion()}
                   placeholder="أضف سؤالاً سريعاً جديداً... (مثال: ما ديون هذا الأسبوع؟)"
-                  className="flex-1 px-3.5 py-2.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-sm text-slate-900 dark:text-white focus:outline-hidden focus:ring-2 focus:ring-blue-500"
+                  className="flex-1 px-3.5 py-2.5 rounded-xl border border-slate-200 border-slate-700 bg-slate-50 bg-slate-800 text-sm text-slate-900 text-white focus:outline-hidden focus:ring-2 focus:ring-blue-500"
                 />
                 <button
                   type="button"
@@ -669,7 +676,7 @@ export default function AIChatSettingsModal({
                   return (
                     <div
                       key={idx}
-                      className="p-3 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-800 flex items-center justify-between gap-3"
+                      className="p-3 rounded-xl border border-slate-200 border-slate-800 bg-white bg-slate-800 flex items-center justify-between gap-3"
                     >
                       {isEditing ? (
                         <div className="flex-1 flex items-center gap-2">
@@ -678,7 +685,7 @@ export default function AIChatSettingsModal({
                             value={editingQuestionText}
                             onChange={(e) => setEditingQuestionText(e.target.value)}
                             onKeyDown={(e) => e.key === "Enter" && handleSaveEditQuestion()}
-                            className="flex-1 px-2.5 py-1.5 rounded-lg border border-blue-400 bg-blue-50/50 dark:bg-slate-700 text-sm text-slate-900 dark:text-white"
+                            className="flex-1 px-2.5 py-1.5 rounded-lg border border-blue-400 bg-blue-50/50 bg-slate-700 text-sm text-slate-900 text-white"
                             autoFocus
                           />
                           <button
@@ -691,7 +698,7 @@ export default function AIChatSettingsModal({
                           <button
                             type="button"
                             onClick={() => setEditingQuestionIdx(null)}
-                            className="p-1.5 rounded-lg bg-slate-200 dark:bg-slate-700 text-slate-700 dark:text-slate-300 text-xs"
+                            className="p-1.5 rounded-lg bg-slate-200 bg-slate-700 text-slate-700 text-slate-300 text-xs"
                           >
                             <X className="w-4 h-4" />
                           </button>
@@ -699,10 +706,10 @@ export default function AIChatSettingsModal({
                       ) : (
                         <>
                           <div className="flex items-center gap-2 flex-1 min-w-0">
-                            <span className="w-5 h-5 rounded-full bg-slate-100 dark:bg-slate-700 text-slate-500 text-xs font-bold flex items-center justify-center shrink-0">
+                            <span className="w-5 h-5 rounded-full bg-slate-100 bg-slate-700 text-slate-500 text-xs font-bold flex items-center justify-center shrink-0">
                               {idx + 1}
                             </span>
-                            <span className="text-sm text-slate-800 dark:text-slate-200 truncate font-medium">
+                            <span className="text-sm text-slate-800 text-slate-200 truncate font-medium">
                               {q}
                             </span>
                           </div>
@@ -710,7 +717,7 @@ export default function AIChatSettingsModal({
                             <button
                               type="button"
                               onClick={() => handleStartEditQuestion(idx)}
-                              className="p-1.5 rounded-lg text-slate-400 hover:text-blue-600 hover:bg-slate-100 dark:hover:bg-slate-700 transition-colors"
+                              className="p-1.5 rounded-lg text-slate-400 hover:text-blue-600 hover:bg-slate-100 hover:bg-slate-700 transition-colors"
                               title="تعديل السؤال"
                             >
                               <Edit2 className="w-3.5 h-3.5" />
@@ -718,7 +725,7 @@ export default function AIChatSettingsModal({
                             <button
                               type="button"
                               onClick={() => handleDeleteQuestion(idx)}
-                              className="p-1.5 rounded-lg text-slate-400 hover:text-red-600 hover:bg-slate-100 dark:hover:bg-slate-700 transition-colors"
+                              className="p-1.5 rounded-lg text-slate-400 hover:text-red-600 hover:bg-slate-100 hover:bg-slate-700 transition-colors"
                               title="حذف السؤال"
                             >
                               <Trash2 className="w-3.5 h-3.5" />
@@ -739,46 +746,47 @@ export default function AIChatSettingsModal({
           </details>
           {/* 5. HISTORY TAB */}
           <details
-            open={activeTab === "history"}
-            className="group overflow-hidden rounded-2xl border border-slate-200 bg-white dark:border-slate-800 dark:bg-slate-900/40"
+            open={displayedTab === "history"} style={selectedSection ? { display: selectedSection === "history" ? undefined : "none" } : undefined}
+            className="group overflow-hidden rounded-2xl border border-slate-200 bg-white"
           >
             <summary
+              hidden={Boolean(selectedSection)}
               onClick={(event) => {
                 event.preventDefault();
                 setActiveTab(activeTab === "history" ? null : "history");
               }}
-              className="flex cursor-pointer list-none items-center justify-between gap-3 px-4 py-3.5 text-right transition-colors hover:bg-slate-50 dark:hover:bg-slate-800/60 [&::-webkit-details-marker]:hidden"
+              className="flex cursor-pointer list-none items-center justify-between gap-3 px-4 py-3.5 text-right transition-colors hover:bg-slate-50 hover:bg-slate-800/60 [&::-webkit-details-marker]:hidden"
             >
               <span className="flex min-w-0 items-center gap-3">
-                <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-blue-50 text-blue-600 dark:bg-blue-950/50 dark:text-blue-300"><History className="h-4.5 w-4.5" /></span>
+                <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-blue-50 text-blue-600 bg-blue-950/50 text-blue-300"><History className="h-4.5 w-4.5" /></span>
                 <span className="min-w-0">
-                  <span className="block text-sm font-bold text-slate-900 dark:text-white">سجل المحادثات</span>
-                  <span className="mt-0.5 block text-xs text-slate-500 dark:text-slate-400">إحصائيات المحادثات وتصديرها أو مسحها</span>
+                  <span className="block text-sm font-bold text-slate-900 text-white">سجل المحادثات</span>
+                  <span className="mt-0.5 block text-xs text-slate-500 text-slate-400">إحصائيات المحادثات وتصديرها أو مسحها</span>
                 </span>
               </span>
               <ChevronDown className={`h-4 w-4 shrink-0 text-slate-500 transition-transform ${activeTab === "history" ? "rotate-180" : ""}`} />
             </summary>
-            {activeTab === "history" && (
-              <div className="border-t border-slate-100 p-3 sm:p-5 dark:border-slate-800">
+            {displayedTab === "history" && (
+              <div className="border-t border-slate-100 p-3 sm:p-5 border-slate-800">
 
-          {activeTab === "history" && (
+          {displayedTab === "history" && (
             <div className="space-y-6">
               {/* Statistics */}
               <div className="grid grid-cols-2 gap-3">
-                <div className="p-4 rounded-2xl bg-blue-50/70 dark:bg-blue-950/30 border border-blue-200 dark:border-blue-900/40">
-                  <div className="text-xs text-blue-700 dark:text-blue-300 font-bold mb-1">
+                <div className="p-4 rounded-2xl bg-blue-50/70 bg-blue-950/30 border border-blue-200 border-blue-900/40">
+                  <div className="text-xs text-blue-700 text-blue-300 font-bold mb-1">
                     إجمالي المحادثات المخزنة
                   </div>
-                  <div className="text-2xl font-black text-blue-900 dark:text-blue-100">
+                  <div className="text-2xl font-black text-blue-900 text-blue-100">
                     {totalConversationsCount} محادثة
                   </div>
                 </div>
 
-                <div className="p-4 rounded-2xl bg-indigo-50/70 dark:bg-indigo-950/30 border border-indigo-200 dark:border-indigo-900/40">
-                  <div className="text-xs text-indigo-700 dark:text-indigo-300 font-bold mb-1">
+                <div className="p-4 rounded-2xl bg-indigo-50/70 bg-indigo-950/30 border border-indigo-200 border-indigo-900/40">
+                  <div className="text-xs text-indigo-700 text-indigo-300 font-bold mb-1">
                     إجمالي الرسائل والاستفسارات
                   </div>
-                  <div className="text-2xl font-black text-indigo-900 dark:text-indigo-100">
+                  <div className="text-2xl font-black text-indigo-900 text-indigo-100">
                     {totalMessagesCount} رسالة
                   </div>
                 </div>
@@ -790,12 +798,12 @@ export default function AIChatSettingsModal({
                   <button
                     type="button"
                     onClick={onExportAllConversations}
-                    className="w-full p-3.5 rounded-2xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 hover:bg-slate-50 dark:hover:bg-slate-750 flex items-center justify-between transition-all"
+                    className="w-full p-3.5 rounded-2xl border border-slate-200 border-slate-700 bg-white bg-slate-800 hover:bg-slate-50 hover:bg-slate-750 flex items-center justify-between transition-all"
                   >
                     <div className="flex items-center gap-3">
                       <Download className="w-5 h-5 text-blue-600" />
                       <div className="text-right">
-                        <div className="text-sm font-bold text-slate-900 dark:text-white">
+                        <div className="text-sm font-bold text-slate-900 text-white">
                           تصدير سجل المحادثات كملف JSON
                         </div>
                         <div className="text-xs text-slate-500">
@@ -814,7 +822,7 @@ export default function AIChatSettingsModal({
                         onClearAllConversations();
                       }
                     }}
-                    className="w-full p-3.5 rounded-2xl border border-red-200 dark:border-red-900/40 bg-red-50/50 dark:bg-red-950/20 hover:bg-red-100/50 flex items-center justify-between transition-all text-red-700 dark:text-red-300"
+                    className="w-full p-3.5 rounded-2xl border border-red-200 border-red-900/40 bg-red-50/50 bg-red-950/20 hover:bg-red-100/50 flex items-center justify-between transition-all text-red-700 text-red-300"
                   >
                     <div className="flex items-center gap-3">
                       <Trash2 className="w-5 h-5 text-red-600" />
@@ -839,15 +847,15 @@ export default function AIChatSettingsModal({
         </div>
 
         {/* Modal Footer */}
-        <div className="px-5 py-3.5 border-t border-slate-100 dark:border-slate-800 bg-slate-50 dark:bg-slate-900/80 flex items-center justify-between">
-          <div className="text-xs text-slate-500 dark:text-slate-400">
-            النموذج النشط: <strong className="text-blue-600 dark:text-blue-400">{tempSettings.selectedModel}</strong>
+        <div className="px-5 py-3.5 border-t border-slate-100 border-slate-800 bg-slate-50 bg-slate-900/80 flex items-center justify-between">
+          <div className="text-xs text-slate-500 text-slate-400">
+            النموذج النشط: <strong className="text-blue-600 text-blue-400">{tempSettings.selectedModel}</strong>
           </div>
           <div className="flex items-center gap-2">
             <button
               type="button"
               onClick={onClose}
-              className="px-4 py-2 rounded-xl text-xs sm:text-sm font-bold text-slate-600 dark:text-slate-300 hover:bg-slate-200/60 dark:hover:bg-slate-800 transition-colors"
+              className="px-4 py-2 rounded-xl text-xs sm:text-sm font-bold text-slate-600 text-slate-300 hover:bg-slate-200/60 hover:bg-slate-800 transition-colors"
             >
               إلغاء
             </button>
