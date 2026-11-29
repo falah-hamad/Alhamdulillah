@@ -381,7 +381,7 @@ export default function AIChatSettingsModal({
           {/* 2. MODELS TAB */}
           <details
             open={displayedTab === "models"} style={selectedSection ? { display: selectedSection === "models" ? undefined : "none" } : undefined}
-            className="group overflow-hidden rounded-2xl border border-slate-200 bg-white  "
+            className={selectedSection ? "group min-w-0" : "group overflow-hidden rounded-2xl border border-slate-200 bg-white"}
           >
             <summary
               hidden={Boolean(selectedSection)}
@@ -401,7 +401,7 @@ export default function AIChatSettingsModal({
               <ChevronDown className={`h-4 w-4 shrink-0 text-slate-500 transition-transform ${displayedTab === "models" ? "rotate-180" : ""}`} />
             </summary>
             {displayedTab === "models" && (
-              <div className="border-t border-slate-100 p-3 sm:p-5 ">
+              <div className={embedded ? "p-0" : "border-t border-slate-100 p-3 sm:p-5"}>
 
           {displayedTab === "models" && (
             <div className="space-y-4">
@@ -510,7 +510,7 @@ export default function AIChatSettingsModal({
           {/* 3. CUSTOMIZATION TAB */}
           <details
             open={displayedTab === "customization"} style={selectedSection ? { display: selectedSection === "customization" ? undefined : "none" } : undefined}
-            className="group overflow-hidden rounded-2xl border border-slate-200 bg-white  "
+            className={selectedSection ? "group min-w-0" : "group overflow-hidden rounded-2xl border border-slate-200 bg-white"}
           >
             <summary
               hidden={Boolean(selectedSection)}
@@ -530,7 +530,7 @@ export default function AIChatSettingsModal({
               <ChevronDown className={`h-4 w-4 shrink-0 text-slate-500 transition-transform ${displayedTab === "customization" ? "rotate-180" : ""}`} />
             </summary>
             {displayedTab === "customization" && (
-              <div className="border-t border-slate-100 p-3 sm:p-5 ">
+              <div className={embedded ? "p-0" : "border-t border-slate-100 p-3 sm:p-5"}>
 
           {displayedTab === "customization" && (
             <div className="space-y-5">
@@ -604,7 +604,7 @@ export default function AIChatSettingsModal({
           {/* 4. QUICK QUESTIONS TAB */}
           <details
             open={displayedTab === "quick_questions"} style={selectedSection ? { display: selectedSection === "quick_questions" ? undefined : "none" } : undefined}
-            className="group overflow-hidden rounded-2xl border border-slate-200 bg-white  "
+            className={selectedSection ? "group min-w-0" : "group overflow-hidden rounded-2xl border border-slate-200 bg-white"}
           >
             <summary
               hidden={Boolean(selectedSection)}
@@ -624,7 +624,7 @@ export default function AIChatSettingsModal({
               <ChevronDown className={`h-4 w-4 shrink-0 text-slate-500 transition-transform ${displayedTab === "quick_questions" ? "rotate-180" : ""}`} />
             </summary>
             {displayedTab === "quick_questions" && (
-              <div className="border-t border-slate-100 p-3 sm:p-5 ">
+              <div className={embedded ? "p-0" : "border-t border-slate-100 p-3 sm:p-5"}>
 
           {displayedTab === "quick_questions" && (
             <div className="space-y-5">
@@ -746,7 +746,7 @@ export default function AIChatSettingsModal({
           {/* 5. HISTORY TAB */}
           <details
             open={displayedTab === "history"} style={selectedSection ? { display: selectedSection === "history" ? undefined : "none" } : undefined}
-            className="group overflow-hidden rounded-2xl border border-slate-200 bg-white  "
+            className={selectedSection ? "group min-w-0" : "group overflow-hidden rounded-2xl border border-slate-200 bg-white"}
           >
             <summary
               hidden={Boolean(selectedSection)}
@@ -766,7 +766,7 @@ export default function AIChatSettingsModal({
               <ChevronDown className={`h-4 w-4 shrink-0 text-slate-500 transition-transform ${displayedTab === "history" ? "rotate-180" : ""}`} />
             </summary>
             {displayedTab === "history" && (
-              <div className="border-t border-slate-100 p-3 sm:p-5 ">
+              <div className={embedded ? "p-0" : "border-t border-slate-100 p-3 sm:p-5"}>
 
           {displayedTab === "history" && (
             <div className="space-y-6">
