@@ -402,7 +402,7 @@ export default function CustomerChangeLogTable({
                     <tr key={log.id} className="transition-colors">
                       <td className="py-2 px-2 text-center font-mono font-bold text-slate-400">{filteredLogs.length - idx}</td>
                       <td className="py-2 px-2 text-center font-mono font-extrabold text-indigo-700">{log.location ?? row.location ?? row.sequence ?? row.lineIndex ?? "ــــ"}</td>
-                      <td className="border border-[#c4d0dc] bg-[#dbe5ef] px-2 py-2.5 text-center text-[#34495e] first:rounded-r-lg last:rounded-l-lg">{getActionBadge(log.actionType)}</td>
+                      <td className="px-2 py-2 text-center">{getActionBadge(log.actionType)}</td>
                       {log.actionType === "تعديل دين" ? (
                         <td colSpan={4} className="text-right font-bold text-slate-900">
                           <div className="flex flex-col gap-2">
@@ -414,7 +414,7 @@ export default function CustomerChangeLogTable({
                               <span>{formatLogAmountValue(row.total ?? row.amount ?? row.unitPrice)}</span>
                             </div>
                             <div className="h-px w-full bg-slate-200" />
-                            <div dir="rtl" className="grid grid-cols-[40px_220px_90px_130px_150px] items-center gap-2 rounded-xl border border-amber-200 bg-amber-50/70 px-2 py-2 text-center text-xs">
+                            <div dir="rtl" className="grid grid-cols-[40px_220px_90px_130px_150px] items-center gap-2 rounded-xl border border-emerald-200 bg-emerald-50/70 px-2 py-2 text-center text-xs">
                               <span className="inline-flex items-center justify-center rounded-md border border-emerald-300 bg-emerald-100 px-1.5 py-0.5 text-[11px] font-extrabold text-emerald-800">بعد</span>
                               <span className="min-w-0 whitespace-normal break-words">{displayValue(row.afterDetails ?? log.itemName ?? details)}</span>
                               <span>{displayValue(row.afterQuantity ?? quantity)} {displayValue(row.afterUnit ?? row.unit)}</span>
@@ -426,8 +426,8 @@ export default function CustomerChangeLogTable({
                       ) : (
                         <>
                           <td className="py-2 px-2 font-bold text-slate-900 whitespace-normal min-w-[180px]">{displayValue(details)}</td>
-                          <td className="border border-[#c4d0dc] bg-[#dbe5ef] px-2 py-2.5 text-center text-[#34495e] first:rounded-r-lg last:rounded-l-lg"><span className="inline-flex items-center gap-1"><span>{displayValue(quantity)}</span><span>{displayValue(row.unit ?? row.afterUnit)}</span></span></td>
-                          <td className="border border-[#c4d0dc] bg-[#dbe5ef] px-2 py-2.5 text-center text-[#34495e] first:rounded-r-lg last:rounded-l-lg">{unitPrice === undefined || unitPrice === null || String(unitPrice).trim() === "" ? "ــــ" : formatLogAmountValue(unitPrice)}</td>
+                          <td className="px-2 py-2 text-center"><span className="inline-flex items-center gap-1"><span>{displayValue(quantity)}</span><span>{displayValue(row.unit ?? row.afterUnit)}</span></span></td>
+                          <td className="px-2 py-2 text-center">{unitPrice === undefined || unitPrice === null || String(unitPrice).trim() === "" ? "ــــ" : formatLogAmountValue(unitPrice)}</td>
                           <td className="py-2 px-2 text-center font-bold text-slate-900">{formatLogAmountValue(total)}</td>
                         </>
                       )}
