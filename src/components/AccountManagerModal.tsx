@@ -53,6 +53,10 @@ import {
   BarChart3,
   Activity,
   StickyNote,
+  Palette,
+  Cpu,
+  Sliders,
+  History,
 } from "lucide-react";
 import { useAuth } from "../contexts/AuthContext";
 import { CloudBackupItem, SystemSettings } from "../types";
@@ -85,6 +89,11 @@ type TabType =
   | "account_home"
   | "module_home"
   | "module_ai"
+  | "ai_appearance"
+  | "ai_models"
+  | "ai_customization"
+  | "ai_questions"
+  | "ai_history"
   | "module_ledger"
   | "module_overdue"
   | "module_customers"
@@ -122,6 +131,19 @@ const APP_SECTION_SETTINGS = [
   { id: "downloads", tab: "module_downloads", label: "التنزيلات", icon: Download },
   { id: "notes", tab: "module_notes", label: "سجل الملاحظات", icon: StickyNote },
 ] as const;
+
+const AI_SETTINGS_NAV_ITEMS: Array<{
+  id: TabType;
+  section: "appearance" | "models" | "customization" | "quick_questions" | "history";
+  label: string;
+  icon: React.ComponentType<{ className?: string }>;
+}> = [
+  { id: "ai_appearance", section: "appearance", label: "المظهر والخطوط", icon: Palette },
+  { id: "ai_models", section: "models", label: "نماذج Gemini", icon: Cpu },
+  { id: "ai_customization", section: "customization", label: "التخصيص والتعليمات", icon: Sliders },
+  { id: "ai_questions", section: "quick_questions", label: "الأسئلة الجاهزة", icon: HelpCircle },
+  { id: "ai_history", section: "history", label: "سجل المحادثات", icon: History },
+];
 
 const ACCOUNT_SETTINGS_GROUPS: Array<{
   id: string;
@@ -200,12 +222,14 @@ export default function AccountManagerModal({
   const [activeTab, setActiveTab] = useState<TabType>("section_settings");
   const [accountBranchesOpen, setAccountBranchesOpen] = useState(false);
   const [activeAccountGroup, setActiveAccountGroup] = useState<string | null>(null);
+  const [assistantBranchesOpen, setAssistantBranchesOpen] = useState(false);
   useEffect(() => {
     const handleOpenSettingsTab = (event: Event) => {
       const tab = (event as CustomEvent<string>).detail;
-      if (tab === "module_ai") {
-        setActiveTab("module_ai");
+      if (tab === "module_ai" || AI_SETTINGS_NAV_ITEMS.some((item) => item.id === tab)) {
+        setActiveTab(tab as TabType);
         setAccountBranchesOpen(false);
+        setAssistantBranchesOpen(true);
       }
     };
     window.addEventListener("account-manager-open-tab", handleOpenSettingsTab as EventListener);
@@ -977,7 +1001,37 @@ export default function AccountManagerModal({
               </div>
             )}
 
-            {APP_SECTION_SETTINGS.map(({ id, tab, label, icon: Icon }) => (
+            {APP_SECTION_SETTINGS.map(({ id, tab, label, icon: Icon }) => id === "ai" ? (
+              <div key={id} className="space-y-1">
+                <button
+                  type="button"
+                  aria-expanded={assistantBranchesOpen}
+                  onClick={() => {
+                    setActiveTab("module_ai");
+                    setAssistantBranchesOpen((open) => !open);
+                  }}
+                  className={`w-full flex items-center justify-between gap-2.5 px-3 py-2 rounded-lg text-xs font-medium text-right transition-colors ${activeTab === tab || AI_SETTINGS_NAV_ITEMS.some((item) => item.id === activeTab) ? "bg-blue-600 text-white font-bold shadow-xs" : "text-slate-600 hover:bg-slate-200/50"}`}
+                >
+                  <span className="flex min-w-0 items-center gap-2.5"><Icon className="w-4 h-4 shrink-0" /><span>{label}</span></span>
+                  <ChevronDown className={`w-4 h-4 shrink-0 transition-transform ${assistantBranchesOpen ? "rotate-180" : ""}`} />
+                </button>
+                {assistantBranchesOpen && (
+                  <div className="mr-2 space-y-1 border-r border-slate-200 pr-2">
+                    {AI_SETTINGS_NAV_ITEMS.map(({ id: childId, label: childLabel, icon: ChildIcon }) => (
+                      <button
+                        key={childId}
+                        type="button"
+                        onClick={() => setActiveTab(childId)}
+                        className={`w-full flex items-center gap-2 px-3 py-2 rounded-lg text-xs font-medium text-right transition-colors ${activeTab === childId ? "bg-blue-600 text-white font-bold shadow-xs" : "text-slate-600 hover:bg-slate-100"}`}
+                      >
+                        <ChildIcon className="w-4 h-4 shrink-0" />
+                        <span>{childLabel}</span>
+                      </button>
+                    ))}
+                  </div>
+                )}
+              </div>
+            ) : (
               <button
                 key={id}
                 type="button"
@@ -1059,11 +1113,20 @@ export default function AccountManagerModal({
             )}
 
             {activeTab === "module_ai" && (
+              <div className="space-y-2">
+                <h3 className="text-sm font-bold text-slate-900">إعدادات المساعد الذكي</h3>
+                <p className="text-xs text-slate-500">اختر إحدى مجموعات إعدادات المساعد الذكي من القائمة الجانبية.</p>
+              </div>
+            )}
+
+            {AI_SETTINGS_NAV_ITEMS.map((item) => activeTab === item.id ? (
               aiSettingsLoaded ? (
                 <AIChatSettingsModal
+                  key={item.id}
                   isOpen
                   embedded
-                  onClose={() => setActiveTab("section_settings")}
+                  selectedSection={item.section}
+                  onClose={() => setActiveTab("module_ai")}
                   settings={aiSettings}
                   onSaveSettings={async (newSettings) => {
                     setAiSettings(newSettings);
@@ -1127,7 +1190,7 @@ export default function AccountManagerModal({
               ) : (
                 <div className="p-4 text-xs text-slate-500">جارٍ تحميل إعدادات المساعد الذكي...</div>
               )
-            )}
+            ) : null)}
 
             {APP_SECTION_SETTINGS.filter(section => section.tab !== "module_ai").map((section) => activeTab === section.tab ? (
               <div key={section.id} className="space-y-2">
