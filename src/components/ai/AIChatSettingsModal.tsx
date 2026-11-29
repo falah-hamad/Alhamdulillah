@@ -45,6 +45,7 @@ interface AIChatSettingsModalProps {
   onMessageFontSizeChange: (size: number) => void;
   chatStyle: "classic" | "soft" | "midnight" | "mint";
   onChatStyleChange: (style: "classic" | "soft" | "midnight" | "mint") => void;
+  embedded?: boolean;
 }
 
 type TabType = "appearance" | "models" | "customization" | "quick_questions" | "history";
@@ -62,6 +63,7 @@ export default function AIChatSettingsModal({
   onMessageFontSizeChange,
   chatStyle,
   onChatStyleChange,
+  embedded = false,
 }: AIChatSettingsModalProps) {
   const [activeTab, setActiveTab] = useState<TabType>("appearance");
   const [tempSettings, setTempSettings] = useState<AISettings>({ ...settings });
@@ -85,7 +87,7 @@ export default function AIChatSettingsModal({
 
   const handleSave = () => {
     onSaveSettings(tempSettings);
-    onClose();
+    if (!embedded) onClose();
   };
 
   const handleTestConnection = async (modelId: string) => {
@@ -161,8 +163,8 @@ export default function AIChatSettingsModal({
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-slate-900/60 backdrop-blur-xs">
-      <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl sm:rounded-3xl shadow-2xl w-full max-w-3xl max-h-[92vh] flex flex-col overflow-hidden animate-in fade-in zoom-in-95 duration-200">
+    <div className={embedded ? "w-full" : "fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-slate-900/60 backdrop-blur-xs"}>
+      <div className={embedded ? "bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl shadow-sm w-full min-h-[70vh] flex flex-col overflow-hidden" : "bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl sm:rounded-3xl shadow-2xl w-full max-w-3xl max-h-[92vh] flex flex-col overflow-hidden animate-in fade-in zoom-in-95 duration-200"}>
         {/* Header */}
         <div className="px-5 py-4 border-b border-slate-100 dark:border-slate-800 flex items-center justify-between bg-slate-50/70 dark:bg-slate-800/40">
           <div className="flex items-center gap-2.5">
