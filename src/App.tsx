@@ -922,7 +922,7 @@ export default function App() {
               setCurrentTab={setCurrentTab}
               onOpenSettings={() => {
                 setIsAccountModalOpen(true);
-                window.dispatchEvent(new CustomEvent("account-manager-open-tab", { detail: "module_ai" }));
+                window.dispatchEvent(new CustomEvent("account-manager-open-tab", { detail: "ai_appearance" }));
               }}
               onSelectCustomerForLedger={(customerId) => {
                 setCurrentTab("ledger");
