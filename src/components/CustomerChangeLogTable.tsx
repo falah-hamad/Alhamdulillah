@@ -277,8 +277,8 @@ export default function CustomerChangeLogTable({
 
       {/* Shared table layout for accounting-list and vertical-ledger change history. */}
       <div className="relative w-full min-w-0 max-w-full">
-        <div id="printable-customer-changelog-table" className="relative w-full min-w-0 max-w-full max-h-[65dvh] overflow-x-auto overflow-y-auto overscroll-x-contain overscroll-y-contain touch-pan-x touch-pan-y rounded-lg border border-slate-400 bg-white shadow-sm" style={{ WebkitOverflowScrolling: "touch" }}>
-          <table className={`w-max min-w-[1000px] border-collapse text-[10px] sm:text-xs text-center text-slate-800 table-auto select-text ${handleRevert ? "min-w-[1120px]" : ""}`}>
+        <div id="printable-customer-changelog-table" className="relative w-full min-w-0 max-w-full max-h-[65dvh] overflow-x-auto overflow-y-auto overscroll-x-contain overscroll-y-contain touch-pan-x touch-pan-y" style={{ WebkitOverflowScrolling: "touch" }}>
+          <table className={`w-max min-w-[1000px] text-right border-separate border-spacing-x-1 border-spacing-y-1 bg-slate-50 px-1 select-text table-fixed ${handleRevert ? "min-w-[1120px]" : ""}`}>
             <colgroup>
               <col style={{ width: "48px" }} />
               <col style={{ width: "90px" }} />
@@ -290,20 +290,20 @@ export default function CustomerChangeLogTable({
               <col style={{ width: "220px" }} />
               {handleRevert && <col style={{ width: "120px" }} />}
             </colgroup>
-            <thead className="bg-[#94acd1] text-slate-950 [&_th]:border-b [&_th]:border-slate-400/70">
-              <tr className="whitespace-nowrap">
-                <th className="px-1.5 py-2 whitespace-nowrap font-bold text-center">ت</th>
-                <th className="px-1.5 py-2 whitespace-nowrap font-bold text-center">الموقع</th>
-                <th className="px-1.5 py-2 whitespace-nowrap font-bold text-center">نوع التغير</th>
-                <th className="px-1.5 py-2 whitespace-nowrap font-bold text-center">التفاصيل</th>
-                <th className="px-1.5 py-2 whitespace-nowrap font-bold text-center">الكمية</th>
-                <th className="px-1.5 py-2 whitespace-nowrap font-bold text-center">السعر</th>
-                <th className="px-1.5 py-2 whitespace-nowrap font-bold text-center">المبلغ الكلي</th>
-                <th className="px-1.5 py-2 whitespace-nowrap font-bold text-center">الطابع الزمني</th>
-                {handleRevert && <th className="px-1.5 py-2 whitespace-nowrap font-bold text-center no-print">إجراءات</th>}
+            <thead>
+              <tr className="text-xs font-extrabold whitespace-nowrap">
+                <th className="border border-[#c4d0dc] bg-[#dbe5ef] px-2 py-2.5 text-center text-[#34495e] first:rounded-r-lg last:rounded-l-lg">ت</th>
+                <th className="border border-[#c4d0dc] bg-[#dbe5ef] px-2 py-2.5 text-center text-[#34495e] first:rounded-r-lg last:rounded-l-lg">الموقع</th>
+                <th className="border border-[#c4d0dc] bg-[#dbe5ef] px-2 py-2.5 text-center text-[#34495e] first:rounded-r-lg last:rounded-l-lg">نوع التغير</th>
+                <th className="border border-[#c4d0dc] bg-[#dbe5ef] px-2 py-2.5 text-center text-[#34495e] first:rounded-r-lg last:rounded-l-lg">التفاصيل</th>
+                <th className="border border-[#c4d0dc] bg-[#dbe5ef] px-2 py-2.5 text-center text-[#34495e] first:rounded-r-lg last:rounded-l-lg">الكمية</th>
+                <th className="border border-[#c4d0dc] bg-[#dbe5ef] px-2 py-2.5 text-center text-[#34495e] first:rounded-r-lg last:rounded-l-lg">السعر</th>
+                <th className="border border-[#c4d0dc] bg-[#dbe5ef] px-2 py-2.5 text-center text-[#34495e] first:rounded-r-lg last:rounded-l-lg">المبلغ الكلي</th>
+                <th className="border border-[#c4d0dc] bg-[#dbe5ef] px-2 py-2.5 text-center text-[#34495e] first:rounded-r-lg last:rounded-l-lg">الطابع الزمني</th>
+                {handleRevert && <th className="border border-[#c4d0dc] bg-[#dbe5ef] px-2 py-2.5 text-center text-[#34495e] first:rounded-r-lg last:rounded-l-lg no-print whitespace-nowrap">إجراءات</th>}
               </tr>
             </thead>
-            <tbody className="text-[10px] sm:text-xs text-slate-800 [&_td]:border-b [&_td]:border-slate-300 [&_td]:px-1.5 [&_td]:py-1.5 [&_td]:align-middle [&_tr:hover_td]:bg-blue-50/40">
+            <tbody className="text-xs text-slate-700 [&_td]:border [&_td]:border-slate-200 [&_td]:bg-white [&_td]:px-2 [&_td]:py-2 [&_td]:align-middle [&_td]:rounded-lg [&_tr:hover_td]:bg-slate-50">
               {filteredLogs.length === 0 ? (
                 <tr>
                   <td colSpan={handleRevert ? 9 : 8} className="rounded-xl bg-white py-12 px-4 text-center text-slate-400">
@@ -325,7 +325,7 @@ export default function CustomerChangeLogTable({
                   const details = log.itemName ?? row.afterDetails ?? row.details ?? row.itemName ?? log.details;
                   const displayValue = (value: unknown) =>
                     value === undefined || value === null || String(value).trim() === "" ? "ــــ" : String(value);
-                  const sharedCellClass = "px-1.5 py-1.5 text-center align-middle";
+                  const sharedCellClass = "text-center align-middle";
                   if (isDebtEdit || isPaymentEdit) {
                     const beforeAmount = isPaymentEdit
                       ? row.paidAmount ?? log.rawAmount
