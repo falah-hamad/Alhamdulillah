@@ -58,7 +58,6 @@ import {
   persistConversation,
   removeConversation,
   fetchUserAISettings,
-  persistAISettings,
 } from "../lib/aiChatStorage";
 import {
   askFinancialAssistantServer,
