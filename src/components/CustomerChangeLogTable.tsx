@@ -378,7 +378,7 @@ export default function CustomerChangeLogTable({
                 {handleRevert && <th className="border border-[#c4d0dc] bg-[#dbe5ef] px-2 py-2.5 text-center text-[#34495e] first:rounded-r-lg last:rounded-l-lg no-print whitespace-nowrap">إجراءات</th>}
               </tr>
             </thead>
-            <tbody className="text-xs text-slate-700 [&_td]:border-y [&_td]:border-slate-200 [&_td]:bg-white [&_td]:px-2 [&_td]:py-2 [&_td]:align-middle [&_td:first-child]:border-r [&_td:first-child]:rounded-r-lg [&_td:last-child]:border-l [&_td:last-child]:rounded-l-lg [&_tr:hover_td]:bg-slate-50">
+            <tbody className="text-xs text-slate-700 [&_td]:border-y [&_td]:border-slate-200 [&_td]:px-2 [&_td]:py-2 [&_td]:align-middle [&_td:first-child]:border-r [&_td:first-child]:rounded-r-lg [&_td:last-child]:border-l [&_td:last-child]:rounded-l-lg [&_tr:hover_td]:bg-slate-50">
               {filteredLogs.length === 0 ? (
                 <tr>
                   <td colSpan={handleRevert ? 9 : 8} className="rounded-xl border border-slate-200 bg-white py-12 px-4 text-center text-slate-400">
@@ -398,39 +398,58 @@ export default function CustomerChangeLogTable({
                   const details = log.itemName ?? row.afterDetails ?? row.details ?? row.itemName ?? log.details;
                   const displayValue = (value: unknown) =>
                     value === undefined || value === null || String(value).trim() === "" ? "ــــ" : String(value);
+                  const sharedCellClass = "border-y border-slate-200 bg-white px-2 py-2 text-center align-middle";
+                  if (log.actionType === "تعديل دين") {
+                    return (
+                      <React.Fragment key={log.id}>
+                        <tr className="transition-colors">
+                          <td rowSpan={2} className={sharedCellClass + " font-mono font-bold text-slate-400 first:border-r first:rounded-r-lg"}>{filteredLogs.length - idx}</td>
+                          <td rowSpan={2} className={sharedCellClass + " font-mono font-extrabold text-indigo-700"}>{log.location ?? row.location ?? row.sequence ?? row.lineIndex ?? "ــــ"}</td>
+                          <td rowSpan={2} className={sharedCellClass}>{getActionBadge(log.actionType)}</td>
+                          <td className="border-y border-amber-200 bg-amber-50/80 px-2 py-2 text-right font-bold text-slate-900">
+                            <div className="flex items-center justify-between gap-2">
+                              <span className="inline-flex shrink-0 items-center justify-center rounded-md border border-amber-300 bg-amber-100 px-2 py-1 text-[11px] font-extrabold text-amber-800">قبل</span>
+                              <span className="min-w-0 whitespace-normal break-words">{displayValue(row.details ?? row.itemName)}</span>
+                            </div>
+                          </td>
+                          <td className="border-y border-amber-200 bg-amber-50/80 px-2 py-2 text-center">{displayValue(row.quantity)} {displayValue(row.unit)}</td>
+                          <td className="border-y border-amber-200 bg-amber-50/80 px-2 py-2 text-center">{formatLogAmountValue(row.unitPrice ?? row.price)}</td>
+                          <td className="border-y border-amber-200 bg-amber-50/80 px-2 py-2 text-center font-bold">{formatLogAmountValue(row.total ?? row.amount ?? row.unitPrice)}</td>
+                          <td rowSpan={2} className={sharedCellClass + " whitespace-nowrap"}><span className="font-semibold text-slate-800">{formatArabicTimestamp(log)}</span></td>
+                          {handleRevert && (
+                            <td rowSpan={2} className={sharedCellClass + " no-print last:border-l last:rounded-l-lg"}>
+                              <div className="flex items-center justify-center gap-1">
+                                <button type="button" onClick={() => handleRevert(log)} className="px-2 py-1 rounded text-[11px] font-bold text-purple-700 hover:bg-purple-100 flex items-center gap-1 transition-colors cursor-pointer border border-purple-200" title="استرجاع هذه العملية إلى ورقة الحساب">
+                                  <RotateCcw className="w-3 h-3" /><span>استرجاع</span>
+                                </button>
+                                {onDeleteLog && <button type="button" onClick={() => onDeleteLog(log.id)} className="p-1 rounded text-slate-300 hover:text-rose-600 hover:bg-rose-50 transition-colors cursor-pointer" title="حذف هذا السجل فقط"><Trash2 className="w-3.5 h-3.5" /></button>}
+                              </div>
+                            </td>
+                          )}
+                        </tr>
+                        <tr className="transition-colors">
+                          <td className="border-y border-emerald-200 bg-emerald-50/80 px-2 py-2 text-right font-bold text-slate-900">
+                            <div className="flex items-center justify-between gap-2">
+                              <span className="inline-flex shrink-0 items-center justify-center rounded-md border border-emerald-300 bg-emerald-100 px-2 py-1 text-[11px] font-extrabold text-emerald-800">بعد</span>
+                              <span className="min-w-0 whitespace-normal break-words">{displayValue(row.afterDetails ?? log.itemName ?? details)}</span>
+                            </div>
+                          </td>
+                          <td className="border-y border-emerald-200 bg-emerald-50/80 px-2 py-2 text-center">{displayValue(row.afterQuantity ?? quantity)} {displayValue(row.afterUnit ?? row.unit)}</td>
+                          <td className="border-y border-emerald-200 bg-emerald-50/80 px-2 py-2 text-center">{formatLogAmountValue(row.afterUnitPrice ?? unitPrice)}</td>
+                          <td className="border-y border-emerald-200 bg-emerald-50/80 px-2 py-2 text-center font-bold">{formatLogAmountValue(row.afterTotal ?? log.rawAmount ?? total)}</td>
+                        </tr>
+                      </React.Fragment>
+                    );
+                  }
                   return (
-                    <tr key={log.id} className="transition-colors">
+                    <tr key={log.id} className="bg-white transition-colors">
                       <td className="py-2 px-2 text-center font-mono font-bold text-slate-400">{filteredLogs.length - idx}</td>
                       <td className="py-2 px-2 text-center font-mono font-extrabold text-indigo-700">{log.location ?? row.location ?? row.sequence ?? row.lineIndex ?? "ــــ"}</td>
                       <td className="px-2 py-2 text-center">{getActionBadge(log.actionType)}</td>
-                      {log.actionType === "تعديل دين" ? (
-                        <td colSpan={4} className="text-right font-bold text-slate-900">
-                          <div className="flex flex-col gap-2">
-                            <div dir="rtl" className="grid grid-cols-[40px_220px_90px_130px_150px] items-center gap-2 rounded-xl border border-amber-200 bg-amber-50/70 px-2 py-2 text-center text-xs">
-                              <span className="inline-flex items-center justify-center rounded-md border border-amber-300 bg-amber-100 px-1.5 py-0.5 text-[11px] font-extrabold text-amber-800">قبل</span>
-                              <span className="min-w-0 whitespace-normal break-words">{displayValue(row.details ?? row.itemName)}</span>
-                              <span>{displayValue(row.quantity)} {displayValue(row.unit)}</span>
-                              <span>{formatLogAmountValue(row.unitPrice ?? row.price)}</span>
-                              <span>{formatLogAmountValue(row.total ?? row.amount ?? row.unitPrice)}</span>
-                            </div>
-                            <div className="h-px w-full bg-slate-200" />
-                            <div dir="rtl" className="grid grid-cols-[40px_220px_90px_130px_150px] items-center gap-2 rounded-xl border border-emerald-200 bg-emerald-50/70 px-2 py-2 text-center text-xs">
-                              <span className="inline-flex items-center justify-center rounded-md border border-emerald-300 bg-emerald-100 px-1.5 py-0.5 text-[11px] font-extrabold text-emerald-800">بعد</span>
-                              <span className="min-w-0 whitespace-normal break-words">{displayValue(row.afterDetails ?? log.itemName ?? details)}</span>
-                              <span>{displayValue(row.afterQuantity ?? quantity)} {displayValue(row.afterUnit ?? row.unit)}</span>
-                              <span>{formatLogAmountValue(row.afterUnitPrice ?? unitPrice)}</span>
-                              <span>{formatLogAmountValue(row.afterTotal ?? log.rawAmount ?? total)}</span>
-                            </div>
-                          </div>
-                        </td>
-                      ) : (
-                        <>
-                          <td className="py-2 px-2 font-bold text-slate-900 whitespace-normal min-w-[180px]">{displayValue(details)}</td>
-                          <td className="px-2 py-2 text-center"><span className="inline-flex items-center gap-1"><span>{displayValue(quantity)}</span><span>{displayValue(row.unit ?? row.afterUnit)}</span></span></td>
-                          <td className="px-2 py-2 text-center">{unitPrice === undefined || unitPrice === null || String(unitPrice).trim() === "" ? "ــــ" : formatLogAmountValue(unitPrice)}</td>
-                          <td className="py-2 px-2 text-center font-bold text-slate-900">{formatLogAmountValue(total)}</td>
-                        </>
-                      )}
+                      <td className="py-2 px-2 font-bold text-slate-900 whitespace-normal min-w-[180px]">{displayValue(details)}</td>
+                      <td className="px-2 py-2 text-center"><span className="inline-flex items-center gap-1"><span>{displayValue(quantity)}</span><span>{displayValue(row.unit ?? row.afterUnit)}</span></span></td>
+                      <td className="px-2 py-2 text-center">{unitPrice === undefined || unitPrice === null || String(unitPrice).trim() === "" ? "ــــ" : formatLogAmountValue(unitPrice)}</td>
+                      <td className="py-2 px-2 text-center font-bold text-slate-900">{formatLogAmountValue(total)}</td>
                       <td className="py-2 px-2 text-slate-600 text-center whitespace-nowrap"><span className="font-semibold text-slate-800">{formatArabicTimestamp(log)}</span></td>
                       {handleRevert && (
                         <td className="py-2 px-2 text-center no-print">
