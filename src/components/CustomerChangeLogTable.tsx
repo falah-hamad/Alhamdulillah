@@ -347,15 +347,15 @@ export default function CustomerChangeLogTable({
                           <td rowSpan={2} className={sharedCellClass + " font-mono font-bold text-slate-400 first:border-r first:rounded-r-lg"}>{filteredLogs.length - idx}</td>
                           <td rowSpan={2} className={sharedCellClass + " font-mono font-extrabold text-indigo-700"}>{log.location ?? row.location ?? row.sequence ?? row.lineIndex ?? "ــــ"}</td>
                           <td rowSpan={2} className={sharedCellClass}>{getActionBadge(log.actionType)}</td>
-                          <td className="border-y border-amber-200 border-b-slate-300 bg-amber-50/80 px-2 py-2 text-right font-bold text-slate-900">
-                            <div className="flex items-center justify-between gap-2">
+                          <td className="border-y border-amber-200 border-b border-b-slate-300 bg-amber-50/80 px-2 py-2 text-right font-bold text-slate-900">
+                            <div dir="rtl" className="flex w-full items-center justify-start gap-2">
                               <span className="inline-flex shrink-0 items-center justify-center rounded-md border border-amber-300 bg-amber-100 px-2 py-1 text-[11px] font-extrabold text-amber-800">قبل</span>
-                              <span className="min-w-0 whitespace-normal break-words">{displayValue(beforeDetails)}</span>
+                              <span className="min-w-0 flex-1 whitespace-normal break-words text-right">{displayValue(beforeDetails)}</span>
                             </div>
                           </td>
-                          <td className="border-y border-amber-200 border-b-slate-300 bg-amber-50/80 px-2 py-2 text-center">{displayValue(beforeQuantity)} {displayValue(beforeUnit)}</td>
-                          <td className="border-y border-amber-200 border-b-slate-300 bg-amber-50/80 px-2 py-2 text-center">{formatLogAmountValue(beforeUnitPrice)}</td>
-                          <td className="border-y border-amber-200 border-b-slate-300 bg-amber-50/80 px-2 py-2 text-center font-bold">{formatLogAmountValue(beforeAmount)}</td>
+                          <td className="border-y border-amber-200 border-b border-b-slate-300 bg-amber-50/80 px-2 py-2 text-center">{displayValue(beforeQuantity)} {displayValue(beforeUnit)}</td>
+                          <td className="border-y border-amber-200 border-b border-b-slate-300 bg-amber-50/80 px-2 py-2 text-center">{formatLogAmountValue(beforeUnitPrice)}</td>
+                          <td className="border-y border-amber-200 border-b border-b-slate-300 bg-amber-50/80 px-2 py-2 text-center font-bold">{formatLogAmountValue(beforeAmount)}</td>
                           <td rowSpan={2} className={sharedCellClass + " whitespace-nowrap"}><span className="font-semibold text-slate-800">{formatArabicTimestamp(log)}</span></td>
                           {handleRevert && (
                             <td rowSpan={2} className={sharedCellClass + " no-print last:border-l last:rounded-l-lg"}>
@@ -369,15 +369,15 @@ export default function CustomerChangeLogTable({
                           )}
                         </tr>
                         <tr className="transition-colors">
-                          <td className="border-y border-emerald-200 border-t-slate-300 bg-emerald-50/80 px-2 py-2 text-right font-bold text-slate-900">
-                            <div className="flex items-center justify-between gap-2">
+                          <td className="border-y border-emerald-200 border-t border-t-slate-300 bg-emerald-50/80 px-2 py-2 text-right font-bold text-slate-900">
+                            <div dir="rtl" className="flex w-full items-center justify-start gap-2">
                               <span className="inline-flex shrink-0 items-center justify-center rounded-md border border-emerald-300 bg-emerald-100 px-2 py-1 text-[11px] font-extrabold text-emerald-800">بعد</span>
-                              <span className="min-w-0 whitespace-normal break-words">{displayValue(afterDetails)}</span>
+                              <span className="min-w-0 flex-1 whitespace-normal break-words text-right">{displayValue(afterDetails)}</span>
                             </div>
                           </td>
-                          <td className="border-y border-emerald-200 border-t-slate-300 bg-emerald-50/80 px-2 py-2 text-center">{displayValue(afterQuantity)} {displayValue(afterUnit)}</td>
-                          <td className="border-y border-emerald-200 border-t-slate-300 bg-emerald-50/80 px-2 py-2 text-center">{formatLogAmountValue(afterUnitPrice)}</td>
-                          <td className="border-y border-emerald-200 border-t-slate-300 bg-emerald-50/80 px-2 py-2 text-center font-bold">{formatLogAmountValue(afterAmount)}</td>
+                          <td className="border-y border-emerald-200 border-t border-t-slate-300 bg-emerald-50/80 px-2 py-2 text-center">{displayValue(afterQuantity)} {displayValue(afterUnit)}</td>
+                          <td className="border-y border-emerald-200 border-t border-t-slate-300 bg-emerald-50/80 px-2 py-2 text-center">{formatLogAmountValue(afterUnitPrice)}</td>
+                          <td className="border-y border-emerald-200 border-t border-t-slate-300 bg-emerald-50/80 px-2 py-2 text-center font-bold">{formatLogAmountValue(afterAmount)}</td>
                         </tr>
                       </React.Fragment>
                     );
