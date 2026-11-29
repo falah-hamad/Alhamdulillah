@@ -290,7 +290,7 @@ export default function CustomerChangeLogTable({
               <col style={{ width: "220px" }} />
               {handleRevert && <col style={{ width: "120px" }} />}
             </colgroup>
-            <thead className="bg-[#94acd1] text-slate-950">
+            <thead className="bg-[#94acd1] text-slate-950 [&_th]:border-b [&_th]:border-slate-400/70">
               <tr className="whitespace-nowrap">
                 <th className="px-1.5 py-2 whitespace-nowrap font-bold text-center">ت</th>
                 <th className="px-1.5 py-2 whitespace-nowrap font-bold text-center">الموقع</th>
@@ -303,7 +303,7 @@ export default function CustomerChangeLogTable({
                 {handleRevert && <th className="px-1.5 py-2 whitespace-nowrap font-bold text-center no-print">إجراءات</th>}
               </tr>
             </thead>
-            <tbody className="text-[10px] sm:text-xs text-slate-800 [&_td]:border-0 [&_td]:px-1.5 [&_td]:py-1.5 [&_td]:align-middle [&_tr:hover_td]:bg-blue-50/40">
+            <tbody className="text-[10px] sm:text-xs text-slate-800 [&_td]:border-b [&_td]:border-slate-300 [&_td]:px-1.5 [&_td]:py-1.5 [&_td]:align-middle [&_tr:hover_td]:bg-blue-50/40">
               {filteredLogs.length === 0 ? (
                 <tr>
                   <td colSpan={handleRevert ? 9 : 8} className="rounded-xl bg-white py-12 px-4 text-center text-slate-400">
