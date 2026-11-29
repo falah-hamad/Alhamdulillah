@@ -114,21 +114,6 @@ export default function App() {
   } = useAccountingData();
 
   const [currentTab, setCurrentTabRaw] = useState("home");
-  const [sectionDensity, setSectionDensity] = useState<"comfortable" | "compact">("comfortable");
-  useEffect(() => {
-    const syncSectionDensity = () => {
-      try {
-        const key = `alhamdulillah_section_density_${currentUser?.uid || "local"}`;
-        const settings = JSON.parse(window.localStorage.getItem(key) || "{}");
-        setSectionDensity((settings?.[currentTab] || settings?.__default) === "compact" ? "compact" : "comfortable");
-      } catch {
-        setSectionDensity("comfortable");
-      }
-    };
-    syncSectionDensity();
-    window.addEventListener("alhamdulillah-section-settings-updated", syncSectionDensity);
-    return () => window.removeEventListener("alhamdulillah-section-settings-updated", syncSectionDensity);
-  }, [currentTab, currentUser?.uid]);
   type LedgerLeaveGuard = { source: string; dirty: boolean; label: string; save: () => Promise<boolean> | boolean; cancel: () => Promise<void> | void };
   const [ledgerLeaveGuard, setLedgerLeaveGuard] = useState<LedgerLeaveGuard | null>(null);
   const [showLedgerLeaveDialog, setShowLedgerLeaveDialog] = useState(false);
@@ -911,12 +896,7 @@ export default function App() {
         ) : null}
 
         {/* Dynamic Main Workspace Panels */}
-        <main className="app-content flex-1 p-4 sm:p-6 max-w-7xl w-full mx-auto" data-section-density={sectionDensity}>
-          <style>{`.app-content[data-section-density="compact"] table th,
-.app-content[data-section-density="compact"] table td {
-  padding-block: .35rem !important;
-  padding-inline: .35rem !important;
-}`}</style>
+        <main className="app-content flex-1 p-4 sm:p-6 max-w-7xl w-full mx-auto">
           {currentTab === "home" && (
             <DashboardView
               customers={activeCustomers}
