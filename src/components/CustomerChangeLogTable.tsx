@@ -113,49 +113,49 @@ export default function CustomerChangeLogTable({
     switch (type) {
       case "تعديل دين":
         return (
-          <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-xs font-bold bg-blue-100/90 text-blue-800 border border-blue-300">
+          <span className="inline-flex items-center gap-1 text-xs font-bold text-blue-800">
             <Pencil className="w-3.5 h-3.5 text-blue-700 shrink-0" />
             <span>تعديل دين</span>
           </span>
         );
       case "إضافة دين":
         return (
-          <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-xs font-bold bg-emerald-100/90 text-emerald-800 border border-emerald-300">
+          <span className="inline-flex items-center gap-1 text-xs font-bold text-emerald-800">
             <PlusCircle className="w-3.5 h-3.5 text-emerald-700 shrink-0" />
             <span>إضافة دين</span>
           </span>
         );
       case "حذف دين":
         return (
-          <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-xs font-bold bg-rose-100/90 text-rose-800 border border-rose-300">
+          <span className="inline-flex items-center gap-1 text-xs font-bold text-rose-800">
             <Trash2 className="w-3.5 h-3.5 text-rose-700 shrink-0" />
             <span>حذف دين</span>
           </span>
         );
       case "إضافة واصل":
         return (
-          <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-xs font-bold bg-blue-100/90 text-blue-800 border border-blue-300">
+          <span className="inline-flex items-center gap-1 text-xs font-bold text-blue-800">
             <ArrowDownCircle className="w-3.5 h-3.5 text-blue-700 shrink-0" />
             <span>إضافة واصل</span>
           </span>
         );
       case "حذف واصل":
         return (
-          <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-xs font-bold bg-amber-100/90 text-amber-900 border border-amber-300">
+          <span className="inline-flex items-center gap-1 text-xs font-bold text-amber-900">
             <Trash2 className="w-3.5 h-3.5 text-amber-700 shrink-0" />
             <span>حذف واصل</span>
           </span>
         );
       case "استرجاع عملية":
         return (
-          <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-xs font-bold bg-purple-100/90 text-purple-800 border border-purple-300">
+          <span className="inline-flex items-center gap-1 text-xs font-bold text-purple-800">
             <RotateCcw className="w-3.5 h-3.5 text-purple-700 shrink-0" />
             <span>استرجاع عملية</span>
           </span>
         );
       default:
         return (
-          <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-xs font-bold bg-slate-100 text-slate-700 border border-slate-200">
+          <span className="inline-flex items-center gap-1 text-xs font-bold text-slate-700">
             <span>{type}</span>
           </span>
         );
