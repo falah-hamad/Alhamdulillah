@@ -33,7 +33,7 @@ interface CustomerChangeLogTableProps {
   onRevertAction?: (log: CustomerChangeLogItem) => void;
   isSyncing?: boolean;
   isCloudSyncing?: boolean;
-  /** Use the accounting-list-specific log layout; leave the vertical ledger layout unchanged. */
+  /** Filter the history to accounting-list entries; both modes share the same table layout. */
   accountingListMode?: boolean;
 }
 
@@ -349,10 +349,9 @@ export default function CustomerChangeLogTable({
         </div>
       </div>
 
-      {/* Table Container: accounting-list mode is isolated from the vertical ledger's existing layout. */}
+      {/* Shared table layout for accounting-list and vertical-ledger change history. */}
       <div className="relative w-full min-w-0 max-w-full">
-        {(
-          <div id="printable-customer-changelog-table" className="relative w-full min-w-0 max-w-full max-h-[65dvh] overflow-x-auto overflow-y-auto overscroll-x-contain overscroll-y-contain touch-pan-x touch-pan-y" style={{ WebkitOverflowScrolling: "touch" }}>
+        <div id="printable-customer-changelog-table" className="relative w-full min-w-0 max-w-full max-h-[65dvh] overflow-x-auto overflow-y-auto overscroll-x-contain overscroll-y-contain touch-pan-x touch-pan-y" style={{ WebkitOverflowScrolling: "touch" }}>
           <table className={`w-max min-w-[1000px] text-right border-separate border-spacing-x-1 border-spacing-y-2 bg-slate-50 px-1 select-text table-fixed ${handleRevert ? "min-w-[1120px]" : ""}`}>
             <colgroup>
               <col style={{ width: "48px" }} />
@@ -483,9 +482,7 @@ export default function CustomerChangeLogTable({
               )}
             </tbody>
           </table>
-          </div>
-
-        )}
+        </div>
       </div>
 
       {/* Footer / Summary */}
