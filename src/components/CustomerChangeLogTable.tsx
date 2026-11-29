@@ -292,7 +292,7 @@ export default function CustomerChangeLogTable({
             </colgroup>
             <thead className="bg-[#94acd1] text-slate-950">
               <tr className="whitespace-nowrap">
-                <th className="border border-slate-400/70 px-1.5 py-2 whitespace-nowrap font-bold text-center">ت</th>
+                <th className="px-1.5 py-2 whitespace-nowrap font-bold text-center">ت</th>
                 <th className="border border-slate-400/70 px-1.5 py-2 whitespace-nowrap font-bold text-center">الموقع</th>
                 <th className="border border-slate-400/70 px-1.5 py-2 whitespace-nowrap font-bold text-center">نوع التغير</th>
                 <th className="border border-slate-400/70 px-1.5 py-2 whitespace-nowrap font-bold text-center">التفاصيل</th>
@@ -300,13 +300,13 @@ export default function CustomerChangeLogTable({
                 <th className="border border-slate-400/70 px-1.5 py-2 whitespace-nowrap font-bold text-center">السعر</th>
                 <th className="border border-slate-400/70 px-1.5 py-2 whitespace-nowrap font-bold text-center">المبلغ الكلي</th>
                 <th className="border border-slate-400/70 px-1.5 py-2 whitespace-nowrap font-bold text-center">الطابع الزمني</th>
-                {handleRevert && <th className="border border-slate-400/70 px-1.5 py-2 whitespace-nowrap font-bold text-center no-print">إجراءات</th>}
+                {handleRevert && <th className="px-1.5 py-2 whitespace-nowrap font-bold text-center no-print">إجراءات</th>}
               </tr>
             </thead>
-            <tbody className="text-[10px] sm:text-xs text-slate-800 [&_td]:border [&_td]:border-slate-300 [&_td]:px-1.5 [&_td]:py-1.5 [&_td]:align-middle [&_tr:hover_td]:bg-blue-50/40">
+            <tbody className="text-[10px] sm:text-xs text-slate-800 [&_td]:border-0 [&_td]:px-1.5 [&_td]:py-1.5 [&_td]:align-middle [&_tr:hover_td]:bg-blue-50/40">
               {filteredLogs.length === 0 ? (
                 <tr>
-                  <td colSpan={handleRevert ? 9 : 8} className="rounded-xl border border-slate-200 bg-white py-12 px-4 text-center text-slate-400">
+                  <td colSpan={handleRevert ? 9 : 8} className="rounded-xl bg-white py-12 px-4 text-center text-slate-400">
                     <div className="flex flex-col items-center justify-center gap-2">
                       <FileSpreadsheet className="w-8 h-8 text-slate-300 stroke-1" />
                       <p className="font-bold text-sm text-slate-600">لا توجد حركات مسجلة في سجل التغييرات</p>
@@ -325,7 +325,7 @@ export default function CustomerChangeLogTable({
                   const details = log.itemName ?? row.afterDetails ?? row.details ?? row.itemName ?? log.details;
                   const displayValue = (value: unknown) =>
                     value === undefined || value === null || String(value).trim() === "" ? "ــــ" : String(value);
-                  const sharedCellClass = "border border-slate-300 px-1.5 py-1.5 text-center align-middle";
+                  const sharedCellClass = "px-1.5 py-1.5 text-center align-middle";
                   if (isDebtEdit || isPaymentEdit) {
                     const beforeAmount = isPaymentEdit
                       ? row.paidAmount ?? log.rawAmount
@@ -396,16 +396,16 @@ export default function CustomerChangeLogTable({
                   }
                   return (
                     <tr key={log.id} className="bg-white transition-colors">
-                      <td className="border border-slate-300 px-1.5 py-1.5 text-center font-mono font-bold text-slate-400 ">{filteredLogs.length - idx}</td>
-                      <td className="border border-slate-300 px-1.5 py-1.5 text-center font-mono font-extrabold text-indigo-700">{log.location ?? row.location ?? row.sequence ?? row.lineIndex ?? "ــــ"}</td>
-                      <td className="border border-slate-300 px-1.5 py-1.5 text-center">{getActionBadge(log.actionType)}</td>
-                      <td className="border border-slate-300 px-1.5 py-1.5 font-bold text-slate-900 whitespace-normal min-w-[180px]">{displayValue(details)}</td>
-                      <td className="border border-slate-300 px-1.5 py-1.5 text-center">{displayValue(quantity)} {displayValue(row.unit ?? row.afterUnit)}</td>
-                      <td className="border border-slate-300 px-1.5 py-1.5 text-center">{formatLogAmountValue(unitPrice)}</td>
-                      <td className="border border-slate-300 px-1.5 py-1.5 text-center font-bold text-slate-900">{formatLogAmountValue(total)}</td>
-                      <td className="border border-slate-300 px-1.5 py-1.5 text-slate-600 text-center whitespace-nowrap"><span className="font-semibold text-slate-800">{formatArabicTimestamp(log)}</span></td>
+                      <td className="px-1.5 py-1.5 text-center font-mono font-bold text-slate-400 ">{filteredLogs.length - idx}</td>
+                      <td className="px-1.5 py-1.5 text-center font-mono font-extrabold text-indigo-700">{log.location ?? row.location ?? row.sequence ?? row.lineIndex ?? "ــــ"}</td>
+                      <td className="px-1.5 py-1.5 text-center">{getActionBadge(log.actionType)}</td>
+                      <td className="px-1.5 py-1.5 font-bold text-slate-900 whitespace-normal min-w-[180px]">{displayValue(details)}</td>
+                      <td className="px-1.5 py-1.5 text-center">{displayValue(quantity)} {displayValue(row.unit ?? row.afterUnit)}</td>
+                      <td className="px-1.5 py-1.5 text-center">{formatLogAmountValue(unitPrice)}</td>
+                      <td className="px-1.5 py-1.5 text-center font-bold text-slate-900">{formatLogAmountValue(total)}</td>
+                      <td className="px-1.5 py-1.5 text-slate-600 text-center whitespace-nowrap"><span className="font-semibold text-slate-800">{formatArabicTimestamp(log)}</span></td>
                       {handleRevert && (
-                        <td className="border border-slate-300 px-1.5 py-1.5 text-center no-print ">
+                        <td className="px-1.5 py-1.5 text-center no-print ">
                           <div className="flex items-center justify-center gap-1">
                             <button type="button" onClick={() => handleRevert(log)} className="px-2 py-1 rounded text-[11px] font-bold text-purple-700 hover:bg-purple-100 flex items-center gap-1 transition-colors cursor-pointer border border-purple-200" title="استرجاع هذه العملية إلى ورقة الحساب">
                               <RotateCcw className="w-3 h-3" /><span>استرجاع</span>
