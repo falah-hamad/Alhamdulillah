@@ -4,6 +4,19 @@
 /* Keep the AI assistant's appearance setting scoped to its own interface. */
 @custom-variant assistant-dark (&:where([data-ai-theme="dark"], [data-ai-theme="dark"] *));
 
+.ai-assistant-theme [class~="bg-blue-600"] {
+  background-color: var(--ai-assistant-accent) !important;
+}
+.ai-assistant-theme [class~="hover:bg-blue-700"]:hover {
+  background-color: var(--ai-assistant-accent-hover) !important;
+}
+.ai-assistant-theme [class~="text-blue-600"] {
+  color: var(--ai-assistant-accent) !important;
+}
+.ai-assistant-theme [class~="border-blue-500"] {
+  border-color: var(--ai-assistant-accent) !important;
+}
+
 @theme {
   --font-sans: "Cairo", "Noto Sans Arabic", "Segoe UI", Tahoma, Arial, sans-serif;
   --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, monospace;

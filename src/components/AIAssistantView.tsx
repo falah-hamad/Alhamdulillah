@@ -28,7 +28,6 @@ import {
   FileDown,
   Printer,
   ChevronDown,
-  Menu,
   Clock,
   ArrowUpRight,
   ExternalLink,
@@ -57,6 +56,7 @@ import {
   persistConversation,
   removeConversation,
   fetchUserAISettings,
+  loadLocalAISettings,
 } from "../lib/aiChatStorage";
 import {
   askFinancialAssistantServer,
@@ -92,11 +92,19 @@ export default function AIAssistantView({
   const userId = currentUser?.uid;
 
   // AI & Appearance Settings
-  const [aiSettings, setAiSettings] = useState<AISettings>(DEFAULT_AI_SETTINGS);
+  const [aiSettings, setAiSettings] = useState<AISettings>(() => loadLocalAISettings(userId));
   const [systemPrefersDark, setSystemPrefersDark] = useState(() =>
     typeof window !== "undefined" && window.matchMedia("(prefers-color-scheme: dark)").matches
   );
   const isAssistantDark = aiSettings.themeMode === "dark" || (aiSettings.themeMode === "system" && systemPrefersDark);
+  const assistantAccent = {
+    blue: ["#2563eb", "#1d4ed8"],
+    indigo: ["#4f46e5", "#4338ca"],
+    emerald: ["#059669", "#047857"],
+    purple: ["#9333ea", "#7e22ce"],
+    amber: ["#d97706", "#b45309"],
+    slate: ["#334155", "#1e293b"],
+  }[aiSettings.themeColor] || ["#2563eb", "#1d4ed8"];
 
   useEffect(() => {
     const media = window.matchMedia("(prefers-color-scheme: dark)");
@@ -206,6 +214,8 @@ export default function AIAssistantView({
     let isMounted = true;
 
     async function loadData() {
+      // Paint the cached choice on the first frame; remote refresh follows without a dark-mode flash.
+      setAiSettings(loadLocalAISettings(userId));
       const userSettings = await fetchUserAISettings(userId);
       if (isMounted) {
         setAiSettings(userSettings);
@@ -845,9 +855,9 @@ export default function AIAssistantView({
 
   return (
     <div
-      style={fontStyle}
+      style={{ ...fontStyle, "--ai-assistant-accent": assistantAccent[0], "--ai-assistant-accent-hover": assistantAccent[1] } as React.CSSProperties}
       data-ai-theme={isAssistantDark ? "dark" : "light"}
-      className="flex h-[calc(100dvh-4rem)] min-h-0 w-full min-w-0 max-w-full bg-slate-100 assistant-dark:bg-slate-950 text-slate-900 assistant-dark:text-slate-100 overflow-hidden relative"
+      className="ai-assistant-theme flex h-[calc(100dvh-4rem)] min-h-0 w-full min-w-0 max-w-full bg-slate-100 assistant-dark:bg-slate-950 text-slate-900 assistant-dark:text-slate-100 overflow-hidden relative"
     >
       {/* =========================================================================
           1. CONVERSATION HISTORY SIDEBAR / DRAWER
@@ -1007,15 +1017,14 @@ export default function AIAssistantView({
             <button
               type="button"
               onClick={() => setIsSidebarOpen((prev) => !prev)}
-              className={`p-1.5 sm:px-3 sm:py-1.5 rounded-xl border flex items-center gap-1.5 text-xs font-bold transition-all shadow-xs cursor-pointer ${
+              className={`h-9 w-9 shrink-0 rounded-xl border flex items-center justify-center transition-all shadow-xs cursor-pointer ${
                 isSidebarOpen
                   ? "border-blue-200 bg-blue-50 text-blue-700 hover:bg-blue-100 assistant-dark:border-blue-900 assistant-dark:bg-blue-950/40 assistant-dark:text-blue-300"
                   : "border-blue-500 bg-blue-600 text-white hover:bg-blue-700 shadow-sm animate-pulse-subtle"
               }`}
               title={isSidebarOpen ? "طي وإخفاء سجل المحادثات (ضغطة للطي)" : "فتح وإظهار سجل المحادثات (ضغطة للفتح)"}
             >
-              <Menu className="w-4 h-4" />
-              <span>{isSidebarOpen ? "طي السجل" : "سجل المحادثات"}</span>
+              <MoreVertical className="w-5 h-5" />
             </button>
 
             <div className="min-w-0">

@@ -1,4 +1,4 @@
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
 import {
   X,
   Palette,
@@ -38,15 +38,13 @@ interface AIChatSettingsModalProps {
   isOpen: boolean;
   onClose: () => void;
   settings: AISettings;
-  onSaveSettings: (newSettings: AISettings) => void;
+  onSaveSettings: (newSettings: AISettings, appearance: { messageFontSize: number; chatStyle: "classic" | "soft" | "midnight" | "mint" }) => void | Promise<void>;
   totalConversationsCount?: number;
   totalMessagesCount?: number;
   onExportAllConversations?: () => void;
   onClearAllConversations?: () => void;
   messageFontSize: number;
-  onMessageFontSizeChange: (size: number) => void;
   chatStyle: "classic" | "soft" | "midnight" | "mint";
-  onChatStyleChange: (style: "classic" | "soft" | "midnight" | "mint") => void;
   embedded?: boolean;
   selectedSection?: "appearance" | "models" | "customization" | "quick_questions" | "history";
 }
@@ -63,15 +61,22 @@ export default function AIChatSettingsModal({
   onExportAllConversations,
   onClearAllConversations,
   messageFontSize,
-  onMessageFontSizeChange,
   chatStyle,
-  onChatStyleChange,
   embedded = false,
   selectedSection,
 }: AIChatSettingsModalProps) {
   const [activeTab, setActiveTab] = useState<TabType>("appearance");
   const displayedTab: TabType = selectedSection ?? activeTab;
   const [tempSettings, setTempSettings] = useState<AISettings>({ ...settings });
+  const [tempMessageFontSize, setTempMessageFontSize] = useState(messageFontSize);
+  const [tempChatStyle, setTempChatStyle] = useState(chatStyle);
+  const [isSaving, setIsSaving] = useState(false);
+
+  useEffect(() => {
+    setTempSettings({ ...settings });
+    setTempMessageFontSize(messageFontSize);
+    setTempChatStyle(chatStyle);
+  }, [settings, messageFontSize, chatStyle, isOpen]);
 
   // Quick question edit state
   const [newQuestionText, setNewQuestionText] = useState("");
@@ -90,9 +95,26 @@ export default function AIChatSettingsModal({
 
   if (!isOpen) return null;
 
-  const handleSave = () => {
-    onSaveSettings(tempSettings);
-    if (!embedded) onClose();
+  const hasChanges = JSON.stringify(tempSettings) !== JSON.stringify(settings)
+    || tempMessageFontSize !== messageFontSize
+    || tempChatStyle !== chatStyle;
+
+  const handleCancel = () => {
+    setTempSettings({ ...settings });
+    setTempMessageFontSize(messageFontSize);
+    setTempChatStyle(chatStyle);
+    onClose();
+  };
+
+  const handleSave = async () => {
+    if (!hasChanges || isSaving) return;
+    setIsSaving(true);
+    try {
+      await onSaveSettings(tempSettings, { messageFontSize: tempMessageFontSize, chatStyle: tempChatStyle });
+      if (!embedded) onClose();
+    } finally {
+      setIsSaving(false);
+    }
   };
 
   const handleTestConnection = async (modelId: string) => {
@@ -235,14 +257,14 @@ export default function AIChatSettingsModal({
                   <label className="block rounded-xl border border-white/80 bg-white/80 p-3.5">
                     <span className="mb-3 flex items-center justify-between gap-2 text-xs font-bold text-slate-700">
                       <span>حجم الخط</span>
-                      <span className="rounded-lg bg-blue-50 px-2 py-1 tabular-nums text-blue-700">{messageFontSize}px</span>
+                      <span className="rounded-lg bg-blue-50 px-2 py-1 tabular-nums text-blue-700">{tempMessageFontSize}px</span>
                     </span>
-                    <input aria-label="حجم خط المحادثة" type="range" min="5" max="32" step="1" value={messageFontSize} onChange={(e) => onMessageFontSizeChange(Number(e.target.value))} className="w-full accent-blue-600" />
+                    <input aria-label="حجم خط المحادثة" type="range" min="5" max="32" step="1" value={tempMessageFontSize} onChange={(e) => setTempMessageFontSize(Number(e.target.value))} className="w-full accent-blue-600" />
                     <span className="mt-1 flex justify-between text-[10px] text-slate-400"><span>صغير</span><span>كبير</span></span>
                   </label>
                   <label className="block rounded-xl border border-white/80 bg-white/80 p-3.5">
                     <span className="mb-2 block text-xs font-bold text-slate-700">نمط المحادثة</span>
-                    <select aria-label="نمط المحادثة" value={chatStyle} onChange={(e) => onChatStyleChange(e.target.value as "classic" | "soft" | "midnight" | "mint")} className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-sm text-slate-800 outline-none transition focus:border-blue-400 focus:ring-2 focus:ring-blue-100">
+                    <select aria-label="نمط المحادثة" value={tempChatStyle} onChange={(e) => setTempChatStyle(e.target.value as "classic" | "soft" | "midnight" | "mint")} className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-sm text-slate-800 outline-none transition focus:border-blue-400 focus:ring-2 focus:ring-blue-100">
                       <option value="classic">كلاسيكي</option><option value="soft">بطاقات ناعمة</option><option value="midnight">ليلي</option><option value="mint">أخضر هادئ</option>
                     </select>
                   </label>
@@ -852,15 +874,17 @@ export default function AIChatSettingsModal({
           <div className="flex items-center gap-2">
             <button
               type="button"
-              onClick={onClose}
-              className="px-4 py-2 rounded-xl text-xs sm:text-sm font-bold text-slate-600  hover:bg-slate-200/60  transition-colors"
+              onClick={handleCancel}
+              disabled={!hasChanges || isSaving}
+              className={`px-4 py-2 rounded-xl text-xs sm:text-sm font-bold transition-colors ${hasChanges && !isSaving ? "text-slate-600 hover:bg-slate-200/60" : "text-slate-400 opacity-40 cursor-not-allowed"}`}
             >
               إلغاء
             </button>
             <button
               type="button"
-              onClick={handleSave}
-              className="px-5 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs sm:text-sm font-bold shadow-xs hover:shadow-md transition-all flex items-center gap-1.5 cursor-pointer"
+              onClick={() => void handleSave()}
+              disabled={!hasChanges || isSaving}
+              className={`px-5 py-2 rounded-xl text-xs sm:text-sm font-bold transition-all flex items-center gap-1.5 ${hasChanges && !isSaving ? "bg-blue-600 hover:bg-blue-700 text-white shadow-xs hover:shadow-md cursor-pointer" : "bg-transparent text-slate-400 opacity-40 shadow-none cursor-not-allowed"}`}
             >
               <Check className="w-4 h-4" />
               <span>حفظ وتطبيق</span>
