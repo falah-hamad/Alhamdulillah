@@ -110,6 +110,19 @@ const readSectionDensitySettings = (key: string): SectionDensitySettings => {
   }
 };
 
+const ACCOUNT_SETTINGS_ITEMS: Array<{ id: TabType; label: string; icon: React.ComponentType<{ className?: string }> }> = [
+  { id: "profile", label: "معلومات الحساب", icon: UserIcon },
+  { id: "edit_profile", label: "الملف الشخصي والصورة", icon: Edit3 },
+  { id: "store_settings", label: "هوية المتجر والعملة", icon: Building },
+  { id: "security", label: "الأمان وكلمة المرور", icon: Shield },
+  { id: "linked_accounts", label: "الحسابات المرتبطة", icon: Link2 },
+  { id: "notifications", label: "الإشعارات والتنبيهات", icon: Bell },
+  { id: "backup_sync", label: "النسخ الاحتياطي والمزامنة", icon: Cloud },
+  { id: "sessions", label: "الأجهزة والجلسات", icon: Laptop },
+  { id: "privacy", label: "الخصوصية وحماية البيانات", icon: Lock },
+  { id: "misc", label: "وضع الهاتف والآيباد", icon: Smartphone },
+];
+
 const PRESET_AVATARS = [
   "https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=150&auto=format&fit=crop&q=80",
   "https://images.unsplash.com/photo-1507003211169-0a1dd7228f2d?w=150&auto=format&fit=crop&q=80",
@@ -150,15 +163,17 @@ export default function AccountManagerModal({
     logout,
   } = useAuth();
 
-  const [activeTab, setActiveTab] = useState<TabType>("profile");
+  const [activeTab, setActiveTab] = useState<TabType>("section_settings");
   const sectionDensityStorageKey = `alhamdulillah_section_density_${currentUser?.uid || "local"}`;
   const [sectionDensityById, setSectionDensityById] = useState<SectionDensitySettings>(() => readSectionDensitySettings(sectionDensityStorageKey));
-  const [selectedSectionSettingsId, setSelectedSectionSettingsId] = useState<string>("home");
+  const [accountBranchesOpen, setAccountBranchesOpen] = useState(false);
   React.useEffect(() => {
     setSectionDensityById(readSectionDensitySettings(sectionDensityStorageKey));
   }, [sectionDensityStorageKey]);
-  const saveSectionDensity = (sectionId: string, density: SectionDensity) => {
-    const next = { ...sectionDensityById, [sectionId]: density };
+  const saveSectionDensity = (sectionId: string, density: SectionDensity | null) => {
+    const next = { ...sectionDensityById };
+    if (density) next[sectionId] = density;
+    else delete next[sectionId];
     setSectionDensityById(next);
     try {
       window.localStorage.setItem(sectionDensityStorageKey, JSON.stringify(next));
@@ -831,143 +846,41 @@ export default function AccountManagerModal({
               </div>
             </div>
 
-            <div className="text-[10px] font-bold text-slate-400 px-3 py-1">👤 إدارة الحساب</div>
-
-            <button
-              onClick={() => setActiveTab("profile")}
-              className={`w-full flex items-center gap-2.5 px-3 py-2 rounded-lg text-xs font-medium transition-all text-right ${
-                activeTab === "profile"
-                  ? "bg-blue-600 text-white font-bold shadow-xs"
-                  : "text-slate-600 hover:bg-slate-200/50"
-              }`}
-            >
-              <UserIcon className="w-4 h-4 shrink-0" />
-              <span>1. إدارة الحساب</span>
-            </button>
-
-            <button
-              onClick={() => setActiveTab("edit_profile")}
-              className={`flex items-center gap-2.5 px-3 py-2 rounded-lg text-xs font-medium transition-all text-right shrink-0 ${
-                activeTab === "edit_profile"
-                  ? "bg-blue-600 text-white font-bold shadow-xs"
-                  : "text-slate-600 hover:bg-slate-200/50"
-              }`}
-            >
-              <Edit3 className="w-4 h-4 shrink-0" />
-              <span>2. تعديل الملف الشخصي</span>
-            </button>
-
-            <button
-              onClick={() => setActiveTab("store_settings")}
-              className={`flex items-center gap-2.5 px-3 py-2 rounded-lg text-xs font-medium transition-all text-right shrink-0 ${
-                activeTab === "store_settings"
-                  ? "bg-blue-600 text-white font-bold shadow-xs"
-                  : "text-slate-600 hover:bg-slate-200/50"
-              }`}
-            >
-              <Building className="w-4 h-4 shrink-0" />
-              <span>هوية المتجر والعملة</span>
-            </button>
-
-            <button
-              onClick={() => setActiveTab("security")}
-              className={`flex items-center gap-2.5 px-3 py-2 rounded-lg text-xs font-medium transition-all text-right shrink-0 ${
-                activeTab === "security"
-                  ? "bg-blue-600 text-white font-bold shadow-xs"
-                  : "text-slate-600 hover:bg-slate-200/50"
-              }`}
-            >
-              <Shield className="w-4 h-4 shrink-0" />
-              <span>3. الأمان وكلمة المرور</span>
-            </button>
-
-            <button
-              onClick={() => setActiveTab("linked_accounts")}
-              className={`flex items-center gap-2.5 px-3 py-2 rounded-lg text-xs font-medium transition-all text-right shrink-0 ${
-                activeTab === "linked_accounts"
-                  ? "bg-blue-600 text-white font-bold shadow-xs"
-                  : "text-slate-600 hover:bg-slate-200/50"
-              }`}
-            >
-              <Link2 className="w-4 h-4 shrink-0" />
-              <span>4. الحسابات المرتبطة</span>
-            </button>
-
-            <div className="text-[10px] font-bold text-slate-400 px-3 py-1 mt-2">⚙️ إعدادات التطبيق والأقسام</div>
-
+            <div className="text-[10px] font-bold text-slate-400 px-3 py-1">⚙️ إعدادات التطبيق</div>
             <button
               onClick={() => setActiveTab("section_settings")}
-              className={`flex items-center gap-2.5 px-3 py-2 rounded-lg text-xs font-medium transition-all text-right shrink-0 ${
-                activeTab === "section_settings"
-                  ? "bg-blue-600 text-white font-bold shadow-xs"
-                  : "text-slate-600 hover:bg-slate-200/50"
+              className={`w-full flex items-center gap-2.5 px-3 py-2 rounded-lg text-xs font-medium transition-all text-right ${
+                activeTab === "section_settings" ? "bg-blue-600 text-white font-bold shadow-xs" : "text-slate-600 hover:bg-slate-200/50"
               }`}
             >
               <SettingsIcon className="w-4 h-4 shrink-0" />
-              <span>إعدادات الأقسام</span>
+              <span>إعدادات عامة</span>
             </button>
 
             <button
-              onClick={() => setActiveTab("notifications")}
-              className={`flex items-center gap-2.5 px-3 py-2 rounded-lg text-xs font-medium transition-all text-right shrink-0 ${
-                activeTab === "notifications"
-                  ? "bg-blue-600 text-white font-bold shadow-xs"
-                  : "text-slate-600 hover:bg-slate-200/50"
-              }`}
+              type="button"
+              aria-expanded={accountBranchesOpen}
+              onClick={() => setAccountBranchesOpen((open) => !open)}
+              className={`w-full flex items-center justify-between gap-2.5 px-3 py-2 rounded-lg text-xs font-bold text-right transition-colors ${accountBranchesOpen ? "bg-slate-100 text-slate-800" : "text-slate-600 hover:bg-slate-100"}`}
             >
-              <Bell className="w-4 h-4 shrink-0" />
-              <span>5. الإشعارات والتنبيهات</span>
+              <span className="flex items-center gap-2.5"><UserIcon className="w-4 h-4 shrink-0" />الحساب</span>
+              <ChevronDown className={`w-4 h-4 transition-transform ${accountBranchesOpen ? "rotate-180" : ""}`} />
             </button>
-
-            <button
-              onClick={() => setActiveTab("backup_sync")}
-              className={`flex items-center gap-2.5 px-3 py-2 rounded-lg text-xs font-medium transition-all text-right shrink-0 ${
-                activeTab === "backup_sync"
-                  ? "bg-blue-600 text-white font-bold shadow-xs"
-                  : "text-slate-600 hover:bg-slate-200/50"
-              }`}
-            >
-              <Cloud className="w-4 h-4 shrink-0" />
-              <span>6. النسخ الاحتياطي والمزامنة</span>
-            </button>
-
-            <button
-              onClick={() => setActiveTab("sessions")}
-              className={`flex items-center gap-2.5 px-3 py-2 rounded-lg text-xs font-medium transition-all text-right shrink-0 ${
-                activeTab === "sessions"
-                  ? "bg-blue-600 text-white font-bold shadow-xs"
-                  : "text-slate-600 hover:bg-slate-200/50"
-              }`}
-            >
-              <Laptop className="w-4 h-4 shrink-0" />
-              <span>7. الأجهزة والجلسات</span>
-            </button>
-
-            <button
-              onClick={() => setActiveTab("privacy")}
-              className={`flex items-center gap-2.5 px-3 py-2 rounded-lg text-xs font-medium transition-all text-right shrink-0 ${
-                activeTab === "privacy"
-                  ? "bg-blue-600 text-white font-bold shadow-xs"
-                  : "text-slate-600 hover:bg-slate-200/50"
-              }`}
-            >
-              <Lock className="w-4 h-4 shrink-0" />
-              <span>8. الخصوصية وحماية البيانات</span>
-            </button>
-
-            <div className="text-[10px] font-bold text-slate-400 px-3 py-1 hidden md:block mt-2">⚙️ إعدادات متنوعة</div>
-
-            <button
-              onClick={() => setActiveTab("misc")}
-              className={`flex items-center gap-2.5 px-3 py-2 rounded-lg text-xs font-medium transition-all text-right shrink-0 ${
-                activeTab === "misc"
-                  ? "bg-blue-600 text-white font-bold shadow-xs"
-                  : "text-slate-600 hover:bg-slate-200/50"
-              }`}
-            >
-              <Smartphone className="w-4 h-4 shrink-0" />
-              <span>وضع الهاتف والآيباد</span>
-            </button>
+            {accountBranchesOpen && (
+              <div className="mr-2 space-y-1 border-r border-slate-200 pr-2">
+                {ACCOUNT_SETTINGS_ITEMS.map(({ id, label, icon: Icon }) => (
+                  <button
+                    key={id}
+                    type="button"
+                    onClick={() => setActiveTab(id)}
+                    className={`w-full flex items-center gap-2.5 px-3 py-2 rounded-lg text-xs font-medium text-right transition-colors ${activeTab === id ? "bg-blue-600 text-white font-bold shadow-xs" : "text-slate-600 hover:bg-slate-100"}`}
+                  >
+                    <Icon className="w-4 h-4 shrink-0" />
+                    <span>{label}</span>
+                  </button>
+                ))}
+              </div>
+            )}
 
             <div className="text-[10px] font-bold text-slate-400 px-3 py-1 hidden md:block mt-2">ℹ️ المساعدة</div>
 
@@ -1024,54 +937,77 @@ export default function AccountManagerModal({
           <main className="flex-1 min-w-0 min-h-0 p-3 sm:p-5 lg:p-7 overflow-y-auto overscroll-contain bg-white">
             
             {activeTab === "section_settings" && (
-              <div className="space-y-5">
+              <div className="space-y-4">
                 <div>
-                  <h3 className="text-sm font-bold text-slate-900">إعدادات أقسام التطبيق</h3>
-                  <p className="mt-0.5 text-xs text-slate-500">لكل قسم تفضيل عرض مستقل؛ اختر القسم ثم حدّد كثافة عرضه.</p>
+                  <h3 className="text-sm font-bold text-slate-900">إعدادات عامة</h3>
+                  <p className="mt-0.5 text-xs text-slate-500">افتح فرع القسم لعرض إعداداته. يمكن فتح الفروع وطيّها بشكل مستقل.</p>
                 </div>
-                <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 xl:grid-cols-3">
-                  {APP_SECTION_SETTINGS.map((section) => (
-                    <button
-                      key={section.id}
-                      type="button"
-                      onClick={() => setSelectedSectionSettingsId(section.id)}
-                      aria-pressed={selectedSectionSettingsId === section.id}
-                      className={`rounded-xl border p-3 text-right transition-colors ${selectedSectionSettingsId === section.id ? "border-blue-400 bg-blue-50 shadow-sm" : "border-slate-200 bg-white hover:bg-slate-50"}`}
-                    >
-                      <span className="block text-xs font-bold text-slate-800">{section.label}</span>
-                      <span className="mt-1 block text-[10px] text-slate-500">{section.description}</span>
-                    </button>
-                  ))}
+
+                <section className="rounded-xl border border-slate-200 bg-slate-50/60 p-3">
+                  <h4 className="text-xs font-bold text-slate-800">كثافة العرض الافتراضية</h4>
+                  <p className="mt-1 text-[10px] text-slate-500">تُطبّق على الأقسام التي تتبع الإعداد العام.</p>
+                  <div className="mt-2 grid grid-cols-1 gap-2 sm:grid-cols-2">
+                    {([
+                      ["comfortable", "عرض مريح", "مسافات افتراضية"],
+                      ["compact", "عرض مضغوط", "تباعد أقل داخل الجداول"],
+                    ] as const).map(([value, label, description]) => (
+                      <button
+                        key={value}
+                        type="button"
+                        aria-pressed={(sectionDensityById.__default || "comfortable") === value}
+                        onClick={() => saveSectionDensity("__default", value)}
+                        className={`rounded-lg border p-3 text-right transition-colors ${(sectionDensityById.__default || "comfortable") === value ? "border-blue-400 bg-blue-50" : "border-slate-200 bg-white hover:bg-slate-50"}`}
+                      >
+                        <span className="block text-xs font-bold text-slate-800">{label}</span>
+                        <span className="mt-1 block text-[10px] text-slate-500">{description}</span>
+                      </button>
+                    ))}
+                  </div>
+                </section>
+
+                <div className="space-y-2">
+                  {APP_SECTION_SETTINGS.map((section) => {
+                    const override = sectionDensityById[section.id];
+                    const effectiveDensity = override || sectionDensityById.__default || "comfortable";
+                    const options = [
+                      ["inherit", "اتباع الإعداد العام", "يستخدم كثافة العرض الافتراضية"],
+                      ["comfortable", "عرض مريح", "مسافات وارتفاعات أوسع"],
+                      ["compact", "عرض مضغوط", "يقلل التباعد داخل جداول هذا القسم"],
+                    ] as const;
+                    return (
+                      <details key={section.id} className="group rounded-xl border border-slate-200 bg-white">
+                        <summary className="flex cursor-pointer list-none items-center justify-between gap-3 rounded-xl px-3 py-3 text-right hover:bg-slate-50 [&::-webkit-details-marker]:hidden">
+                          <span>
+                            <span className="block text-xs font-bold text-slate-800">{section.label}</span>
+                            <span className="mt-1 block text-[10px] text-slate-500">{section.description}</span>
+                          </span>
+                          <ChevronDown className="h-4 w-4 shrink-0 text-slate-500 transition-transform group-open:rotate-180" />
+                        </summary>
+                        <div className="border-t border-slate-100 p-3">
+                          <p className="mb-2 text-[10px] text-slate-500">إعداد كثافة العرض لهذا القسم:</p>
+                          <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
+                            {options.map(([value, label, description]) => {
+                              const selected = value === "inherit" ? !override : override === value;
+                              return (
+                                <button
+                                  key={value}
+                                  type="button"
+                                  aria-pressed={selected}
+                                  onClick={() => saveSectionDensity(section.id, value === "inherit" ? null : value)}
+                                  className={`rounded-lg border p-3 text-right transition-colors ${selected ? "border-blue-400 bg-blue-50" : "border-slate-200 bg-white hover:bg-slate-50"}`}
+                                >
+                                  <span className="block text-xs font-bold text-slate-800">{label}</span>
+                                  <span className="mt-1 block text-[10px] text-slate-500">{description}</span>
+                                </button>
+                              );
+                            })}
+                          </div>
+                          <p className="mt-2 text-[10px] text-slate-500">الكثافة الحالية: {effectiveDensity === "compact" ? "مضغوط" : "مريح"}.</p>
+                        </div>
+                      </details>
+                    );
+                  })}
                 </div>
-                {(() => {
-                  const section = APP_SECTION_SETTINGS.find((item) => item.id === selectedSectionSettingsId) || APP_SECTION_SETTINGS[0];
-                  const selectedDensity = sectionDensityById[section.id] || "comfortable";
-                  return (
-                    <section className="rounded-xl border border-slate-200 bg-white p-4">
-                      <div className="mb-3">
-                        <h4 className="text-sm font-bold text-slate-800">إعدادات {section.label}</h4>
-                        <p className="mt-1 text-xs text-slate-500">تُحفظ كثافة العرض لهذا القسم على هذا الجهاز وتُطبّق على جداول القسم.</p>
-                      </div>
-                      <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
-                        {([
-                          ["comfortable", "عرض مريح", "مسافات وارتفاعات افتراضية"],
-                          ["compact", "عرض مضغوط", "يقلل التباعد داخل الجداول"],
-                        ] as const).map(([value, label, description]) => (
-                          <button
-                            key={value}
-                            type="button"
-                            aria-pressed={selectedDensity === value}
-                            onClick={() => saveSectionDensity(section.id, value)}
-                            className={`rounded-lg border p-3 text-right transition-colors ${selectedDensity === value ? "border-blue-400 bg-blue-50" : "border-slate-200 bg-white hover:bg-slate-50"}`}
-                          >
-                            <span className="block text-xs font-bold text-slate-800">{label}</span>
-                            <span className="mt-1 block text-[10px] text-slate-500">{description}</span>
-                          </button>
-                        ))}
-                      </div>
-                    </section>
-                  );
-                })()}
               </div>
             )}
 
