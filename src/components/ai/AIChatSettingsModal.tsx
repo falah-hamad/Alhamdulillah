@@ -19,6 +19,7 @@ import {
   AlertCircle,
   CheckCircle2,
   FileText,
+  ChevronDown,
 } from "lucide-react";
 import {
   AISettings,
@@ -48,7 +49,7 @@ interface AIChatSettingsModalProps {
   embedded?: boolean;
 }
 
-type TabType = "appearance" | "models" | "customization" | "quick_questions" | "history";
+type TabType = "appearance" | "models" | "customization" | "quick_questions" | "history" | null;
 
 export default function AIChatSettingsModal({
   isOpen,
@@ -189,39 +190,33 @@ export default function AIChatSettingsModal({
           </button>
         </div>
 
-        {/* Navigation Tabs */}
-        <div className="flex items-center gap-1 px-4 py-2 border-b border-slate-100 dark:border-slate-800 bg-white dark:bg-slate-900 overflow-x-auto no-scrollbar">
-          {[
-            { id: "appearance", label: "المظهر والخطوط", icon: Palette },
-            { id: "models", label: "نماذج Gemini", icon: Cpu },
-            { id: "customization", label: "التخصيص والتعليمات", icon: Sparkles },
-            { id: "quick_questions", label: "الأسئلة الجاهزة", icon: HelpCircle },
-            { id: "history", label: "سجل المحادثات", icon: History },
-          ].map((tab) => {
-            const Icon = tab.icon;
-            const isActive = activeTab === tab.id;
-            return (
-              <button
-                key={tab.id}
-                type="button"
-                onClick={() => setActiveTab(tab.id as TabType)}
-                className={`flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs sm:text-sm font-semibold transition-all whitespace-nowrap cursor-pointer ${
-                  isActive
-                    ? "bg-blue-600 text-white shadow-xs"
-                    : "text-slate-600 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800 hover:text-slate-900 dark:hover:text-white"
-                }`}
-              >
-                <Icon className="w-4 h-4" />
-                <span>{tab.label}</span>
-              </button>
-            );
-          })}
-        </div>
-
         {/* Tab Body */}
         <div className="flex-1 overflow-y-auto p-4 sm:p-6 space-y-6">
 
           {/* 1. APPEARANCE TAB */}
+          <details
+            open={activeTab === "appearance"}
+            className="group overflow-hidden rounded-2xl border border-slate-200 bg-white dark:border-slate-800 dark:bg-slate-900/40"
+          >
+            <summary
+              onClick={(event) => {
+                event.preventDefault();
+                setActiveTab(activeTab === "appearance" ? null : "appearance");
+              }}
+              className="flex cursor-pointer list-none items-center justify-between gap-3 px-4 py-3.5 text-right transition-colors hover:bg-slate-50 dark:hover:bg-slate-800/60 [&::-webkit-details-marker]:hidden"
+            >
+              <span className="flex min-w-0 items-center gap-3">
+                <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-blue-50 text-blue-600 dark:bg-blue-950/50 dark:text-blue-300"><Palette className="h-4.5 w-4.5" /></span>
+                <span className="min-w-0">
+                  <span className="block text-sm font-bold text-slate-900 dark:text-white">المظهر والخطوط</span>
+                  <span className="mt-0.5 block text-xs text-slate-500 dark:text-slate-400">حجم الخط، نمط المحادثة، الخط العربي والألوان</span>
+                </span>
+              </span>
+              <ChevronDown className={`h-4 w-4 shrink-0 text-slate-500 transition-transform ${activeTab === "appearance" ? "rotate-180" : ""}`} />
+            </summary>
+            {activeTab === "appearance" && (
+              <div className="border-t border-slate-100 p-3 sm:p-5 dark:border-slate-800">
+
           {activeTab === "appearance" && (
             <div className="space-y-6">
               <section className="rounded-2xl border border-blue-200 dark:border-blue-900/60 bg-blue-50/60 dark:bg-blue-950/20 p-3.5 space-y-3">
@@ -354,7 +349,34 @@ export default function AIChatSettingsModal({
             </div>
           )}
 
+
+              </div>
+            )}
+          </details>
           {/* 2. MODELS TAB */}
+          <details
+            open={activeTab === "models"}
+            className="group overflow-hidden rounded-2xl border border-slate-200 bg-white dark:border-slate-800 dark:bg-slate-900/40"
+          >
+            <summary
+              onClick={(event) => {
+                event.preventDefault();
+                setActiveTab(activeTab === "models" ? null : "models");
+              }}
+              className="flex cursor-pointer list-none items-center justify-between gap-3 px-4 py-3.5 text-right transition-colors hover:bg-slate-50 dark:hover:bg-slate-800/60 [&::-webkit-details-marker]:hidden"
+            >
+              <span className="flex min-w-0 items-center gap-3">
+                <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-blue-50 text-blue-600 dark:bg-blue-950/50 dark:text-blue-300"><Cpu className="h-4.5 w-4.5" /></span>
+                <span className="min-w-0">
+                  <span className="block text-sm font-bold text-slate-900 dark:text-white">نماذج Gemini</span>
+                  <span className="mt-0.5 block text-xs text-slate-500 dark:text-slate-400">اختيار النموذج وإعدادات الاستجابة واختبار الاتصال</span>
+                </span>
+              </span>
+              <ChevronDown className={`h-4 w-4 shrink-0 text-slate-500 transition-transform ${activeTab === "models" ? "rotate-180" : ""}`} />
+            </summary>
+            {activeTab === "models" && (
+              <div className="border-t border-slate-100 p-3 sm:p-5 dark:border-slate-800">
+
           {activeTab === "models" && (
             <div className="space-y-5">
               <div className="bg-blue-50/70 dark:bg-blue-950/30 p-3.5 rounded-2xl border border-blue-200 dark:border-blue-900/50 flex items-start gap-2.5">
@@ -477,7 +499,34 @@ export default function AIChatSettingsModal({
             </div>
           )}
 
+
+              </div>
+            )}
+          </details>
           {/* 3. CUSTOMIZATION TAB */}
+          <details
+            open={activeTab === "customization"}
+            className="group overflow-hidden rounded-2xl border border-slate-200 bg-white dark:border-slate-800 dark:bg-slate-900/40"
+          >
+            <summary
+              onClick={(event) => {
+                event.preventDefault();
+                setActiveTab(activeTab === "customization" ? null : "customization");
+              }}
+              className="flex cursor-pointer list-none items-center justify-between gap-3 px-4 py-3.5 text-right transition-colors hover:bg-slate-50 dark:hover:bg-slate-800/60 [&::-webkit-details-marker]:hidden"
+            >
+              <span className="flex min-w-0 items-center gap-3">
+                <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-blue-50 text-blue-600 dark:bg-blue-950/50 dark:text-blue-300"><Sparkles className="h-4.5 w-4.5" /></span>
+                <span className="min-w-0">
+                  <span className="block text-sm font-bold text-slate-900 dark:text-white">التخصيص والتعليمات</span>
+                  <span className="mt-0.5 block text-xs text-slate-500 dark:text-slate-400">تعليمات المساعد والتخصيصات الخاصة بك</span>
+                </span>
+              </span>
+              <ChevronDown className={`h-4 w-4 shrink-0 text-slate-500 transition-transform ${activeTab === "customization" ? "rotate-180" : ""}`} />
+            </summary>
+            {activeTab === "customization" && (
+              <div className="border-t border-slate-100 p-3 sm:p-5 dark:border-slate-800">
+
           {activeTab === "customization" && (
             <div className="space-y-5">
               <div>
@@ -543,7 +592,34 @@ export default function AIChatSettingsModal({
             </div>
           )}
 
+
+              </div>
+            )}
+          </details>
           {/* 4. QUICK QUESTIONS TAB */}
+          <details
+            open={activeTab === "quick_questions"}
+            className="group overflow-hidden rounded-2xl border border-slate-200 bg-white dark:border-slate-800 dark:bg-slate-900/40"
+          >
+            <summary
+              onClick={(event) => {
+                event.preventDefault();
+                setActiveTab(activeTab === "quick_questions" ? null : "quick_questions");
+              }}
+              className="flex cursor-pointer list-none items-center justify-between gap-3 px-4 py-3.5 text-right transition-colors hover:bg-slate-50 dark:hover:bg-slate-800/60 [&::-webkit-details-marker]:hidden"
+            >
+              <span className="flex min-w-0 items-center gap-3">
+                <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-blue-50 text-blue-600 dark:bg-blue-950/50 dark:text-blue-300"><HelpCircle className="h-4.5 w-4.5" /></span>
+                <span className="min-w-0">
+                  <span className="block text-sm font-bold text-slate-900 dark:text-white">الأسئلة الجاهزة</span>
+                  <span className="mt-0.5 block text-xs text-slate-500 dark:text-slate-400">إدارة الأسئلة السريعة التي تظهر في المحادثة</span>
+                </span>
+              </span>
+              <ChevronDown className={`h-4 w-4 shrink-0 text-slate-500 transition-transform ${activeTab === "quick_questions" ? "rotate-180" : ""}`} />
+            </summary>
+            {activeTab === "quick_questions" && (
+              <div className="border-t border-slate-100 p-3 sm:p-5 dark:border-slate-800">
+
           {activeTab === "quick_questions" && (
             <div className="space-y-5">
               <div className="flex items-center justify-between">
@@ -657,7 +733,34 @@ export default function AIChatSettingsModal({
             </div>
           )}
 
+
+              </div>
+            )}
+          </details>
           {/* 5. HISTORY TAB */}
+          <details
+            open={activeTab === "history"}
+            className="group overflow-hidden rounded-2xl border border-slate-200 bg-white dark:border-slate-800 dark:bg-slate-900/40"
+          >
+            <summary
+              onClick={(event) => {
+                event.preventDefault();
+                setActiveTab(activeTab === "history" ? null : "history");
+              }}
+              className="flex cursor-pointer list-none items-center justify-between gap-3 px-4 py-3.5 text-right transition-colors hover:bg-slate-50 dark:hover:bg-slate-800/60 [&::-webkit-details-marker]:hidden"
+            >
+              <span className="flex min-w-0 items-center gap-3">
+                <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-blue-50 text-blue-600 dark:bg-blue-950/50 dark:text-blue-300"><History className="h-4.5 w-4.5" /></span>
+                <span className="min-w-0">
+                  <span className="block text-sm font-bold text-slate-900 dark:text-white">سجل المحادثات</span>
+                  <span className="mt-0.5 block text-xs text-slate-500 dark:text-slate-400">إحصائيات المحادثات وتصديرها أو مسحها</span>
+                </span>
+              </span>
+              <ChevronDown className={`h-4 w-4 shrink-0 text-slate-500 transition-transform ${activeTab === "history" ? "rotate-180" : ""}`} />
+            </summary>
+            {activeTab === "history" && (
+              <div className="border-t border-slate-100 p-3 sm:p-5 dark:border-slate-800">
+
           {activeTab === "history" && (
             <div className="space-y-6">
               {/* Statistics */}
@@ -729,6 +832,10 @@ export default function AIChatSettingsModal({
               </div>
             </div>
           )}
+              </div>
+            )}
+          </details>
+
         </div>
 
         {/* Modal Footer */}
