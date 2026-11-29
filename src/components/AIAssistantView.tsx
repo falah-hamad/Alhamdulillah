@@ -1461,7 +1461,6 @@ export default function AIAssistantView({
         )}
       </main>
 
->
     </div>
   );
 
