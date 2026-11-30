@@ -574,3 +574,9 @@ button, [role="button"] { line-height: 1.35; }
     -webkit-overflow-scrolling: touch;
   }
 }
+
+/* Android uses the focused editable's pinch permission when deciding whether
+   to zoom a wide layout. Keep this scoped to the composer at every width. */
+textarea.ai-chat-input {
+  touch-action: pan-x pan-y;
+}
