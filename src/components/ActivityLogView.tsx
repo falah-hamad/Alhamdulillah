@@ -129,6 +129,15 @@ type Props = {
 
 const kindLabels: Record<EventKind, string> = { sale: "بيع", payment: "تسديد", customerAdded: "إضافة عميل جديد" };
 const num = (value: unknown) => Number.isFinite(Number(value)) ? Number(value) : 0;
+const resolveCustomerName = (primary?: string | null, fallback?: string | null) => {
+  const isName = (value?: string | null) => {
+    const candidate = String(value || "").trim();
+    return !!candidate && !/^(?:\\.+|…+|·+|[-–—]+)$/u.test(candidate);
+  };
+  if (isName(primary)) return String(primary).trim();
+  if (isName(fallback)) return String(fallback).trim();
+  return "عميل";
+};
 const dayKey = (value: string) => {
   if (!value) return "";
   const date = new Date(value);
@@ -202,7 +211,7 @@ export default function ActivityLogView({ customers, products, invoices, payment
           id: "sale-" + invoice.id + "-" + item.id,
           kind: "sale",
           timestamp: item.createdAt || addedLog?.timestamp || invoice.createdAt || invoice.date,
-          person: invoice.customerName || customer?.name || "عميل",
+          person: resolveCustomerName(customer?.name, invoice.customerName),
           address: invoice.customerAddress || customer?.address || "—",
           product: item.details || product?.name || "بضاعة",
           quantity: num(item.quantity),
@@ -232,7 +241,7 @@ export default function ActivityLogView({ customers, products, invoices, payment
             id: "accounting-sale-" + customer.id + "-" + sheet.id + "-" + row.id,
             kind: "sale",
             timestamp: row.createdAt || addedLog?.timestamp || sheet.createdAt || customer.accountingSheetDate || customer.createdAt,
-            person: customer.name || "عميل",
+            person: resolveCustomerName(customer.name),
             address: customer.address || "—",
             product: productNameInRow || "بضاعة",
             quantity: num(row.quantity),
@@ -274,7 +283,7 @@ export default function ActivityLogView({ customers, products, invoices, payment
         id: "payment-" + payment.id,
         kind: "payment",
         timestamp: payment.createdAt || payment.date,
-        person: payment.customerName || customer?.name || "عميل",
+        person: resolveCustomerName(customer?.name, payment.customerName),
         address: customer?.address || "—",
         product: "—",
         quantity: null,
@@ -300,7 +309,7 @@ export default function ActivityLogView({ customers, products, invoices, payment
         id: "payment-log-" + log.id,
         kind: "payment",
         timestamp: log.timestamp,
-        person: customer?.name || "عميل",
+        person: resolveCustomerName(customer?.name),
         address: customer?.address || "—",
         product: "—",
         quantity: null,
@@ -321,7 +330,7 @@ export default function ActivityLogView({ customers, products, invoices, payment
         id: "sale-log-" + log.id,
         kind: "sale",
         timestamp: log.timestamp,
-        person: customer?.name || "عميل",
+        person: resolveCustomerName(customer?.name),
         address: customer?.address || "—",
         product: log.itemName || previousRow?.details || product?.name || "بضاعة",
         quantity: previousRow?.quantity == null ? null : num(previousRow.quantity),
@@ -341,7 +350,7 @@ export default function ActivityLogView({ customers, products, invoices, payment
         id: "customer-added-" + customer.id,
         kind: "customerAdded",
         timestamp: customer.createdAt,
-        person: customer.name || "عميل",
+        person: resolveCustomerName(customer.name),
         address: customer.address || "—",
         product: "—",
         quantity: null,
