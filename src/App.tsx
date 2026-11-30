@@ -209,43 +209,82 @@ export default function App() {
   const [showFirstLaunchOnboarding, setShowFirstLaunchOnboarding] = useState(false);
   const [showCoachMarks, setShowCoachMarks] = useState(false);
 
-  // Keep the AI assistant anchored to the visible mobile viewport while the keyboard opens.
-  // Android Chrome can pan the document to reveal a focused textarea; sizing the fixed shell
-  // from VisualViewport lets the composer rise with the keyboard without zooming or moving the page.
+  // Keep the assistant at the visible phone screen edge while the keyboard opens.
+  // Prefer VirtualKeyboard overlay mode; the app shell then moves only its bottom edge above the keyboard.
   useEffect(() => {
     if (currentTab !== "ai" || !window.matchMedia("(max-width: 900px)").matches) return;
     const shell = appShellRef.current;
     if (!shell) return;
 
     const visualViewport = window.visualViewport;
+    const viewportMeta = document.querySelector<HTMLMetaElement>('meta[name="viewport"]');
+    const originalViewportContent = viewportMeta?.content ?? null;
+    const virtualKeyboard = (navigator as Navigator & {
+      virtualKeyboard?: {
+        boundingRect: DOMRect;
+        overlaysContent: boolean;
+        addEventListener: (type: string, listener: EventListener) => void;
+        removeEventListener: (type: string, listener: EventListener) => void;
+      };
+    }).virtualKeyboard;
+    const originalKeyboardOverlay = virtualKeyboard?.overlaysContent;
     const previousHtmlOverflow = document.documentElement.style.overflow;
     const previousBodyOverflow = document.body.style.overflow;
     document.documentElement.style.overflow = "hidden";
     document.body.style.overflow = "hidden";
+    if (virtualKeyboard) virtualKeyboard.overlaysContent = true;
 
-    const syncToVisibleViewport = () => {
-      const visibleHeight = visualViewport?.height ?? window.innerHeight;
-      const visibleTop = visualViewport?.offsetTop ?? 0;
+    let pageScaleLocked = false;
+    const lockPageScaleForComposer = (event: FocusEvent) => {
+      const target = event.target;
+      if (!(target instanceof HTMLElement) || !target.matches(".ai-chat-input") || !viewportMeta || pageScaleLocked) return;
+      const scale = Math.max(0.5, visualViewport?.scale ?? 1);
+      const retainedOptions = viewportMeta.content.split(",").map((part) => part.trim()).filter((part) => !/^(maximum-scale|user-scalable)\s*=/i.test(part));
+      viewportMeta.content = [...retainedOptions, `maximum-scale=${scale}`, "user-scalable=no"].join(", ");
+      pageScaleLocked = true;
+    };
+    const restorePageScaleOptions = (event: FocusEvent) => {
+      const target = event.target;
+      if (target instanceof HTMLElement && target.matches(".ai-chat-input") && viewportMeta && pageScaleLocked) {
+        viewportMeta.content = originalViewportContent ?? viewportMeta.content;
+        pageScaleLocked = false;
+      }
+    };
+
+    const syncVisibleArea = () => {
+      const viewportHeight = visualViewport?.height ?? window.innerHeight;
+      const viewportTop = visualViewport?.offsetTop ?? 0;
+      const keyboard = virtualKeyboard?.boundingRect;
+      const keyboardCoversBottom = !!keyboard && keyboard.height > 0 && keyboard.bottom >= viewportTop + viewportHeight - 1;
+      const availableHeight = keyboardCoversBottom ? Math.max(1, Math.min(viewportHeight, keyboard.top - viewportTop)) : viewportHeight;
       Object.assign(shell.style, {
         position: "fixed",
         insetInline: "0",
-        top: String(visibleTop) + "px",
+        top: String(viewportTop) + "px",
         bottom: "auto",
-        height: String(visibleHeight) + "px",
-        minHeight: String(visibleHeight) + "px",
-        maxHeight: String(visibleHeight) + "px",
+        height: String(availableHeight) + "px",
+        minHeight: String(availableHeight) + "px",
+        maxHeight: String(availableHeight) + "px",
       });
     };
 
-    syncToVisibleViewport();
-    visualViewport?.addEventListener("resize", syncToVisibleViewport);
-    visualViewport?.addEventListener("scroll", syncToVisibleViewport);
-    window.addEventListener("resize", syncToVisibleViewport);
+    syncVisibleArea();
+    visualViewport?.addEventListener("resize", syncVisibleArea);
+    visualViewport?.addEventListener("scroll", syncVisibleArea);
+    window.addEventListener("resize", syncVisibleArea);
+    virtualKeyboard?.addEventListener("geometrychange", syncVisibleArea);
+    document.addEventListener("focusin", lockPageScaleForComposer, true);
+    document.addEventListener("focusout", restorePageScaleOptions, true);
 
     return () => {
-      visualViewport?.removeEventListener("resize", syncToVisibleViewport);
-      visualViewport?.removeEventListener("scroll", syncToVisibleViewport);
-      window.removeEventListener("resize", syncToVisibleViewport);
+      visualViewport?.removeEventListener("resize", syncVisibleArea);
+      visualViewport?.removeEventListener("scroll", syncVisibleArea);
+      window.removeEventListener("resize", syncVisibleArea);
+      virtualKeyboard?.removeEventListener("geometrychange", syncVisibleArea);
+      document.removeEventListener("focusin", lockPageScaleForComposer, true);
+      document.removeEventListener("focusout", restorePageScaleOptions, true);
+      if (pageScaleLocked && viewportMeta && originalViewportContent !== null) viewportMeta.content = originalViewportContent;
+      if (virtualKeyboard && originalKeyboardOverlay !== undefined) virtualKeyboard.overlaysContent = originalKeyboardOverlay;
       document.documentElement.style.overflow = previousHtmlOverflow;
       document.body.style.overflow = previousBodyOverflow;
       shell.style.position = "";
