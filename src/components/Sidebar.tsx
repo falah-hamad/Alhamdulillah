@@ -92,22 +92,22 @@ export default function Sidebar({
 
       {/* Sidebar Container */}
       <aside
-        className={`fixed inset-y-0 right-0 z-40 w-64 bg-white text-slate-700 flex flex-col border-l border-slate-200 shadow-sm transition-transform duration-300 lg:static lg:translate-x-0 ${
+        className={`app-sidebar fixed inset-y-0 right-0 z-40 w-[min(86vw,22rem)] bg-white text-slate-700 flex flex-col border-l border-slate-200 shadow-sm transition-transform duration-300 lg:static lg:w-[clamp(18rem,24vw,21rem)] lg:translate-x-0 ${
           sidebarOpen ? "translate-x-0" : "translate-x-full lg:translate-x-0"
         } no-print`}
       >
         {/* Header / Logo */}
-        <div className="h-16 flex items-center justify-between px-5 border-b border-slate-100 bg-white">
-          <div className="flex items-center gap-3">
-            <div className="p-2 bg-blue-600 rounded text-white shadow-sm shrink-0">
-              <Building2 className="w-4 h-4" />
+        <div className="min-h-16 flex items-center justify-between px-4 sm:px-5 border-b border-slate-100 bg-white">
+          <div className="flex items-center gap-3 min-w-0">
+            <div className="p-2.5 bg-blue-600 rounded-xl text-white shadow-sm shrink-0">
+              <Building2 className="w-[18px] h-[18px]" strokeWidth={2.25} />
             </div>
-            <div className="flex flex-col">
-              <span className="font-bold text-sm tracking-tight text-slate-900 line-clamp-1">
+            <div className="flex min-w-0 flex-col">
+              <span className="font-bold text-[clamp(0.9rem,1.05vw,1rem)] tracking-tight text-slate-900 line-clamp-1">
                 {settings.companyName || "المحاسب المحترف"}
               </span>
-              <span className="text-[10px] text-blue-600 font-bold flex items-center gap-1">
-                <Cloud className="w-3 h-3 text-emerald-500 inline" />
+              <span className="text-[clamp(0.7rem,0.78vw,0.78rem)] text-blue-600 font-bold flex items-center gap-1">
+                <Cloud className="w-3.5 h-3.5 text-emerald-500 inline shrink-0" />
                 <span>سحابي ومزامن (Firestore)</span>
               </span>
             </div>
@@ -121,8 +121,8 @@ export default function Sidebar({
         </div>
 
         {/* Menu Items */}
-        <nav className="flex-1 overflow-y-auto py-4 space-y-0.5">
-          <div className="px-5 mb-2 text-[10px] font-bold text-slate-400 uppercase tracking-wider">
+        <nav className="flex-1 min-h-0 overflow-y-auto overscroll-contain py-3 sm:py-4 space-y-1">
+          <div className="px-4 sm:px-5 mb-2 text-[clamp(0.72rem,0.85vw,0.82rem)] font-bold text-slate-500 uppercase tracking-wider">
             القائمة العامة
           </div>
           {menuItems.map((item) => {
@@ -142,22 +142,22 @@ export default function Sidebar({
                   }
                   setSidebarOpen(false); // Close sidebar on mobile
                 }}
-                className={`w-full flex items-center gap-3 px-5 py-2.5 text-xs font-medium transition-all border-r-4 ${
+                className={`w-full min-h-[46px] flex items-center gap-3 px-4 sm:px-5 py-2.5 text-[clamp(0.9rem,1vw,1rem)] leading-5 font-semibold transition-all border-r-4 ${
                   isActive
                     ? "bg-blue-50/80 text-blue-700 border-blue-600 font-bold"
                     : "text-slate-600 hover:text-slate-900 hover:bg-slate-50 border-transparent"
                 }`}
               >
-                <Icon className={`w-4 h-4 shrink-0 ${isActive ? "text-blue-600" : "text-slate-400"}`} />
+                <Icon className={`w-[18px] h-[18px] shrink-0 ${isActive ? "text-blue-600" : "text-slate-500"}`} strokeWidth={2.2} />
                 <div className="flex items-center justify-between flex-1">
                   <span>{item.label}</span>
                   {(item as any).badge && (
-                    <span className="px-1.5 py-0.5 text-[9px] font-bold rounded-full bg-gradient-to-r from-blue-600 to-indigo-600 text-white shadow-xs">
+                    <span className="px-2 py-0.5 text-[clamp(0.68rem,0.76vw,0.75rem)] font-bold rounded-full bg-gradient-to-r from-blue-600 to-indigo-600 text-white shadow-xs">
                       {(item as any).badge}
                     </span>
                   )}
                   {(item.id === "home" || item.id === "overdue") && overdueInvoicesCount > 0 && (
-                    <span className="px-1.5 py-0.2 text-[10px] font-bold rounded-full bg-rose-600 text-white animate-pulse">
+                    <span className="px-2 py-0.5 text-[clamp(0.7rem,0.8vw,0.78rem)] font-bold rounded-full bg-rose-600 text-white animate-pulse">
                       {overdueInvoicesCount}
                     </span>
                   )}
@@ -168,7 +168,7 @@ export default function Sidebar({
         </nav>
 
         {/* User Account & Logout Footer */}
-        <div className="p-3 border-t border-slate-100 bg-slate-50 text-right space-y-2">
+        <div className="p-3 sm:p-4 border-t border-slate-100 bg-slate-50 text-right space-y-2 shrink-0">
           {currentUser ? (
             <>
               <div className="flex items-center justify-between gap-2">
@@ -179,7 +179,7 @@ export default function Sidebar({
                   title="إدارة الحساب والملف الشخصي والأمان"
                   className="flex items-center gap-2.5 min-w-0 flex-1 p-1 -m-1 rounded-lg hover:bg-slate-200/60 transition-colors text-right cursor-pointer group"
                 >
-                  <div className="w-8 h-8 rounded-full bg-blue-600 text-white flex items-center justify-center font-bold text-xs shrink-0 shadow-sm overflow-hidden group-hover:ring-2 group-hover:ring-blue-400">
+                  <div className="w-9 h-9 rounded-full bg-blue-600 text-white flex items-center justify-center font-bold text-sm shrink-0 shadow-sm overflow-hidden group-hover:ring-2 group-hover:ring-blue-400">
                     {currentUser?.photoURL ? (
                       <img
                         src={currentUser.photoURL}
@@ -192,10 +192,10 @@ export default function Sidebar({
                     )}
                   </div>
                   <div className="min-w-0">
-                    <div className="text-[11px] font-bold text-slate-800 leading-tight truncate group-hover:text-blue-700">
+                    <div className="text-[clamp(0.82rem,0.9vw,0.9rem)] font-bold text-slate-800 leading-tight truncate group-hover:text-blue-700">
                       {userName}
                     </div>
-                    <div className="text-[9px] text-emerald-600 font-bold flex items-center gap-1 mt-0.5">
+                    <div className="text-[clamp(0.7rem,0.76vw,0.76rem)] text-emerald-700 font-bold flex items-center gap-1 mt-0.5">
                       <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-ping" />
                       <span>متصل ومزامن</span>
                     </div>
@@ -208,12 +208,12 @@ export default function Sidebar({
                   title="تسجيل الخروج من الحساب"
                   className="p-1.5 text-slate-400 hover:text-rose-600 hover:bg-rose-50 rounded-lg transition-colors cursor-pointer shrink-0"
                 >
-                  <LogOut className="w-4 h-4" />
+                  <LogOut className="w-[18px] h-[18px]" strokeWidth={2.2} />
                 </button>
               </div>
 
               {(currentUser?.email || currentUser?.phoneNumber) && (
-                <div className="text-[10px] text-slate-400 font-mono truncate px-1" dir="ltr">
+                <div className="text-[clamp(0.72rem,0.78vw,0.8rem)] text-slate-500 font-mono truncate px-1" dir="ltr">
                   {currentUser.phoneNumber || currentUser.email}
                 </div>
               )}
