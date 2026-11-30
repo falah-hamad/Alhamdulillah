@@ -263,6 +263,7 @@ export const samplePayments: Payment[] = [
 ];
 
 export const defaultSettings: SystemSettings = {
+  mainSectionsFontSize: 17,
   companyName: "شركة الرواد للتجارة والمحاسبة",
   companyPhone: "920012345",
   companyAddress: "بغداد - شارع الرشيد",

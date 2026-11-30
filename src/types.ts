@@ -278,6 +278,7 @@ export type Folder = CustomerFolder;
 
 export interface SystemSettings {
   userId?: string;
+  mainSectionsFontSize?: number;
   companyName: string;
   companyPhone: string;
   companyAddress: string;

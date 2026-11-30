@@ -317,6 +317,8 @@ export default function AccountManagerModal({
   const applyViewportWidth = (width: number) => applyViewportMode("fixed", width);
   const [feedbackMsg, setFeedbackMsg] = useState<{ type: "success" | "error"; text: string } | null>(null);
   const [saving, setSaving] = useState(false);
+  const [savingGeneralSettings, setSavingGeneralSettings] = useState(false);
+  const [mainSectionsFontSizeDraft, setMainSectionsFontSizeDraft] = useState(storeSettings.mainSectionsFontSize ?? 17);
   const [cloudBackupName, setCloudBackupName] = useState("");
   const [creatingCloudBackup, setCreatingCloudBackup] = useState(false);
 
@@ -343,6 +345,7 @@ export default function AccountManagerModal({
     setCompanyDescription(storeSettings.companyDescription || "");
     setCurrency(storeSettings.currency || "د.ع");
     setSignaturePlaceholder(storeSettings.signaturePlaceholder || "");
+    setMainSectionsFontSizeDraft(storeSettings.mainSectionsFontSize ?? 17);
   }, [storeSettings]);
 
   // Password change state
@@ -421,6 +424,21 @@ export default function AccountManagerModal({
 
   const showStoreSettingsToast = (text: string, type: "success" | "error" = "success") => {
     showToast(text, type);
+  };
+
+  const savedMainSectionsFontSize = storeSettings.mainSectionsFontSize ?? 17;
+  const hasMainSectionsFontSizeChange = mainSectionsFontSizeDraft !== savedMainSectionsFontSize;
+  const handleSaveGeneralSettings = async () => {
+    if (!hasMainSectionsFontSizeChange) return;
+    setSavingGeneralSettings(true);
+    try {
+      await Promise.resolve(updateSettings({ ...storeSettings, mainSectionsFontSize: mainSectionsFontSizeDraft }));
+      showStoreSettingsToast("تم حفظ حجم خط الأقسام الرئيسية.");
+    } catch (error: any) {
+      showStoreSettingsToast(error?.message || "تعذر حفظ الإعداد العام.", "error");
+    } finally {
+      setSavingGeneralSettings(false);
+    }
   };
 
   const handleCompanyLogoFile = async (file?: File | null) => {
@@ -1153,9 +1171,51 @@ export default function AccountManagerModal({
           <main className="flex-1 min-w-0 min-h-0 p-3 sm:p-5 lg:p-7 overflow-y-auto overscroll-contain bg-white">
             
             {activeTab === "section_settings" && (
-              <div className="space-y-2">
-                <h3 className="text-sm font-bold text-slate-900">إعدادات عامة</h3>
-                <p className="text-xs text-slate-500">لا توجد إعدادات عامة مضافة حاليًا.</p>
+              <div className="max-w-2xl space-y-5">
+                <div>
+                  <h3 className="text-base font-bold text-slate-900">إعدادات عامة</h3>
+                  <p className="mt-1 text-sm text-slate-500">تحكم بإعدادات العرض العامة للتطبيق.</p>
+                </div>
+
+                <section className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm sm:p-5">
+                  <div className="flex items-start justify-between gap-3">
+                    <div className="flex items-start gap-3">
+                      <span className="grid h-10 w-10 shrink-0 place-items-center rounded-xl bg-blue-50 text-blue-700">
+                        <Sliders className="h-5 w-5" />
+                      </span>
+                      <div>
+                        <label htmlFor="main-sections-font-size" className="font-bold text-slate-800">حجم خط الأقسام الرئيسية</label>
+                        <p className="mt-1 text-sm leading-6 text-slate-500">غيّر حجم أسماء الأقسام في القائمة الجانبية من 15 إلى 30 بكسل.</p>
+                      </div>
+                    </div>
+                    <span className="shrink-0 rounded-lg bg-blue-50 px-2.5 py-1 text-sm font-black text-blue-700" dir="ltr">{mainSectionsFontSizeDraft} px</span>
+                  </div>
+
+                  <input
+                    id="main-sections-font-size"
+                    aria-label="حجم خط الأقسام الرئيسية"
+                    type="range"
+                    min={15}
+                    max={30}
+                    step={1}
+                    value={mainSectionsFontSizeDraft}
+                    onChange={(event) => setMainSectionsFontSizeDraft(Number(event.target.value))}
+                    className="mt-5 h-2 w-full cursor-pointer accent-blue-600"
+                  />
+                  <div className="mt-1 flex justify-between text-xs font-semibold text-slate-500" dir="ltr"><span>15 px</span><span>30 px</span></div>
+
+                  <div className="mt-4 rounded-xl border border-slate-100 bg-slate-50 px-3 py-3 text-right text-slate-700" style={{ fontSize: `${mainSectionsFontSizeDraft}px` }}>
+                    <span className="font-semibold">معاينة: الرئيسية · المساعد الذكي</span>
+                  </div>
+
+                  <div className="mt-4 flex flex-wrap items-center gap-2">
+                    <button type="button" disabled={!hasMainSectionsFontSizeChange || savingGeneralSettings} onClick={() => void handleSaveGeneralSettings()} className="rounded-xl bg-blue-600 px-4 py-2.5 text-sm font-bold text-white transition hover:bg-blue-700 disabled:cursor-not-allowed disabled:opacity-40">
+                      {savingGeneralSettings ? "جارٍ الحفظ..." : "حفظ الحجم"}
+                    </button>
+                    <button type="button" disabled={!hasMainSectionsFontSizeChange || savingGeneralSettings} onClick={() => setMainSectionsFontSizeDraft(savedMainSectionsFontSize)} className="rounded-xl border border-slate-200 bg-white px-4 py-2.5 text-sm font-bold text-slate-600 transition hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-40">إلغاء</button>
+                    {!hasMainSectionsFontSizeChange && <span className="text-xs text-emerald-700">الحجم محفوظ</span>}
+                  </div>
+                </section>
               </div>
             )}
 
