@@ -2695,7 +2695,7 @@ export default function AccountManagerModal({
                     </div>
                   )}
                   {draftViewportMode === "auto" && (
-                    <p className="text-xs text-slate-600">العرض المختار حالياً: <strong>{viewportWidth}px</strong>. يعاد حسابه عند اختيار الوضع التلقائي من هذا الجهاز.</p>
+                    <p className="text-xs text-slate-600">العرض المختار حالياً: <strong>{draftViewportWidth}px</strong>. سيُطبّق بعد حفظ التغييرات.</p>
                   )}
                   {draftViewportMode === "flexible" && (
                     <p className="text-xs text-emerald-700">مفعّل: يستخدم عرض الشاشة الحقيقي (device-width) بدلاً من فرض رقم px.</p>
