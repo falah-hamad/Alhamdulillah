@@ -1,10 +1,11 @@
 import React, { useEffect, useMemo, useState } from "react";
 import { Activity, ChevronDown, ChevronLeft, ChevronRight, GripVertical, SlidersHorizontal, X } from "lucide-react";
-import type { Customer, CustomerFolder, Invoice, Payment, Product, Supplier } from "../types";
+import type { Customer, CustomerChangeLogItem, CustomerFolder, Invoice, Payment, Product, Supplier } from "../types";
+import { getCustomerAccountingSheets } from "../lib/accountingSheets";
 import { formatThousands } from "../utils/numberFormatting";
 import { useAuth } from "../contexts/AuthContext";
 
-type EventKind = "sale" | "payment";
+type EventKind = "sale" | "payment" | "customerAdded";
 type SortKey = "none" | "person" | "address" | "product" | "quantity" | "amount" | "remainingAmount" | "source" | "sequence";
 type SortRule = { key: SortKey; direction: "asc" | "desc"; show: boolean };
 type ActivityFilters = { kind: "all" | EventKind; from: string; to: string; person: string; address: string; product: string; amountMin: string; amountMax: string };
@@ -51,7 +52,7 @@ function readActivitySettings(key: string): ActivitySettings {
       ? saved.collapsedDays.filter((day): day is string => typeof day === "string")
       : [];
     const filters: ActivityFilters = {
-      kind: savedFilters?.kind === "sale" || savedFilters?.kind === "payment" ? savedFilters.kind : "all",
+      kind: savedFilters?.kind === "sale" || savedFilters?.kind === "payment" || savedFilters?.kind === "customerAdded" ? savedFilters.kind : "all",
       from: typeof savedFilters?.from === "string" ? savedFilters.from : "",
       to: typeof savedFilters?.to === "string" ? savedFilters.to : "",
       person: typeof savedFilters?.person === "string" ? savedFilters.person : "",
@@ -109,7 +110,7 @@ type LogEvent = {
   address: string;
   product: string;
   quantity: number | null;
-  amount: number;
+  amount: number | null;
   capitalCost: number | null;
   remainingAmount: number | null;
   source: string;
@@ -121,11 +122,12 @@ type Props = {
   products: Product[];
   invoices: Invoice[];
   payments: Payment[];
+  changeLogs?: CustomerChangeLogItem[];
   suppliers: Supplier[];
   currency: string;
 };
 
-const kindLabels: Record<EventKind, string> = { sale: "بيع", payment: "تسديد" };
+const kindLabels: Record<EventKind, string> = { sale: "بيع", payment: "تسديد", customerAdded: "إضافة عميل جديد" };
 const num = (value: unknown) => Number.isFinite(Number(value)) ? Number(value) : 0;
 const dayKey = (value: string) => {
   if (!value) return "";
@@ -138,7 +140,7 @@ const dayKey = (value: string) => {
 };
 const saleRow = (item: Invoice["items"][number]) => !item.isSeparator && !item.isPaymentRow && !item.isRemainingRow;
 
-export default function ActivityLogView({ customers, products, invoices, payments, currency }: Props) {
+export default function ActivityLogView({ customers, products, invoices, payments, changeLogs = [], currency }: Props) {
   const { currentUser } = useAuth();
   const settingsKey = activitySettingsKey(currentUser?.uid);
   const [initialSettings] = useState<ActivitySettings>(() => readActivitySettings(settingsKey));
@@ -180,14 +182,26 @@ export default function ActivityLogView({ customers, products, invoices, payment
 
   const events = useMemo<LogEvent[]>(() => {
     const saleEvents: LogEvent[] = [];
+    const paymentEvents: LogEvent[] = [];
+    const customerEvents: LogEvent[] = [];
+    const customerAddLogs = changeLogs.filter(log => log.actionType === "إضافة دين");
+    const paymentAddLogs = changeLogs.filter(log => log.actionType === "إضافة واصل");
+    const logByInvoiceItem = new Map<string, CustomerChangeLogItem>();
+    customerAddLogs.forEach(log => {
+      if (log.invoiceId && log.targetItemId) logByInvoiceItem.set(log.invoiceId + ":" + log.targetItemId, log);
+    });
+    const knownItemIds = new Set<string>();
+
     invoices.filter(invoice => !invoice.isDeleted).forEach(invoice => {
       const customer = customerById.get(invoice.customerId);
       (invoice.items || []).filter(saleRow).forEach((item, index) => {
         const product = item.productId ? productById.get(item.productId) : undefined;
+        knownItemIds.add(item.id);
+        const addedLog = logByInvoiceItem.get(invoice.id + ":" + item.id);
         saleEvents.push({
           id: "sale-" + invoice.id + "-" + item.id,
           kind: "sale",
-          timestamp: invoice.createdAt || invoice.date,
+          timestamp: item.createdAt || addedLog?.timestamp || invoice.createdAt || invoice.date,
           person: invoice.customerName || customer?.name || "عميل",
           address: invoice.customerAddress || customer?.address || "—",
           product: item.details || product?.name || "بضاعة",
@@ -201,6 +215,35 @@ export default function ActivityLogView({ customers, products, invoices, payment
           remainingAmount: null,
           source: invoice.displayName || (invoice.invoiceNumber ? "كشف " + invoice.invoiceNumber : "كشف حساب"),
           sequence: index + 1,
+        });
+      });
+    });
+
+    customers.filter(customer => !customer.isDeleted).forEach(customer => {
+      getCustomerAccountingSheets(customer).forEach(sheet => {
+        (sheet.rows || []).forEach((row, index) => {
+          const productName = row.productId ? productById.get(row.productId)?.name : undefined;
+          const productNameInRow = row.details || productName || "";
+          const amount = num(row.total || row.unitPrice);
+          if (row.isSeparator || (!productNameInRow.trim() && amount === 0 && num(row.quantity) === 0)) return;
+          knownItemIds.add(row.id);
+          const addedLog = customerAddLogs.find(log => log.customerId === customer.id && log.targetItemId === row.id);
+          saleEvents.push({
+            id: "accounting-sale-" + customer.id + "-" + sheet.id + "-" + row.id,
+            kind: "sale",
+            timestamp: row.createdAt || addedLog?.timestamp || sheet.createdAt || customer.accountingSheetDate || customer.createdAt,
+            person: customer.name || "عميل",
+            address: customer.address || "—",
+            product: productNameInRow || "بضاعة",
+            quantity: num(row.quantity),
+            amount,
+            capitalCost: row.unitCost !== undefined && Number.isFinite(Number(row.unitCost))
+              ? num(row.quantity) * Number(row.unitCost)
+              : null,
+            remainingAmount: null,
+            source: sheet.name || "القائمة الحسابية",
+            sequence: index + 1,
+          });
         });
       });
     });
@@ -224,10 +267,10 @@ export default function ActivityLogView({ customers, products, invoices, payment
       });
     });
 
-    const paymentEvents: LogEvent[] = payments.filter(payment => !payment.isDeleted).map(payment => {
+    payments.filter(payment => !payment.isDeleted).forEach(payment => {
       const customer = customerById.get(payment.customerId);
       const invoice = payment.invoiceId ? invoiceById.get(payment.invoiceId) : undefined;
-      return {
+      paymentEvents.push({
         id: "payment-" + payment.id,
         kind: "payment",
         timestamp: payment.createdAt || payment.date,
@@ -240,10 +283,77 @@ export default function ActivityLogView({ customers, products, invoices, payment
         remainingAmount: remainingAfterPayment.get(payment.id) ?? null,
         source: invoice?.displayName || (invoice?.invoiceNumber ? "كشف " + invoice.invoiceNumber : "سجل الديون"),
         sequence: 0,
-      };
+      });
     });
 
-    const ordered = [...saleEvents, ...paymentEvents]
+    paymentAddLogs.forEach(log => {
+      const customer = customerById.get(log.customerId);
+      const duplicate = paymentEvents.some(event =>
+        event.person === (customer?.name || "عميل")
+        && event.amount === num(log.rawAmount)
+        && dayKey(event.timestamp) === dayKey(log.timestamp)
+        && (!log.invoiceId || event.source === (invoiceById.get(log.invoiceId)?.displayName || (invoiceById.get(log.invoiceId)?.invoiceNumber ? "كشف " + invoiceById.get(log.invoiceId)?.invoiceNumber : "سجل الديون")))
+      );
+      if (duplicate) return;
+      const invoice = log.invoiceId ? invoiceById.get(log.invoiceId) : undefined;
+      paymentEvents.push({
+        id: "payment-log-" + log.id,
+        kind: "payment",
+        timestamp: log.timestamp,
+        person: customer?.name || "عميل",
+        address: customer?.address || "—",
+        product: "—",
+        quantity: null,
+        amount: num(log.rawAmount),
+        capitalCost: null,
+        remainingAmount: null,
+        source: invoice?.displayName || (invoice?.invoiceNumber ? "كشف " + invoice.invoiceNumber : "كشف الحساب"),
+        sequence: 0,
+      });
+    });
+
+    customerAddLogs.forEach(log => {
+      if (log.targetItemId && knownItemIds.has(log.targetItemId)) return;
+      const customer = customerById.get(log.customerId);
+      const previousRow = log.previousState as { details?: string; quantity?: number; total?: number; unitPrice?: number; unitCost?: number; productId?: string } | undefined;
+      const product = previousRow?.productId ? productById.get(previousRow.productId) : undefined;
+      saleEvents.push({
+        id: "sale-log-" + log.id,
+        kind: "sale",
+        timestamp: log.timestamp,
+        person: customer?.name || "عميل",
+        address: customer?.address || "—",
+        product: log.itemName || previousRow?.details || product?.name || "بضاعة",
+        quantity: previousRow?.quantity == null ? null : num(previousRow.quantity),
+        amount: num(log.rawAmount),
+        capitalCost: previousRow?.unitCost == null ? null : num(previousRow.quantity) * num(previousRow.unitCost),
+        remainingAmount: null,
+        source: log.invoiceId
+          ? invoiceById.get(log.invoiceId)?.displayName || "كشف حساب"
+          : "القائمة الحسابية",
+        sequence: Number(log.location) || 0,
+      });
+    });
+
+    customers.filter(customer => !customer.isDeleted).forEach(customer => {
+      if (!customer.createdAt) return;
+      customerEvents.push({
+        id: "customer-added-" + customer.id,
+        kind: "customerAdded",
+        timestamp: customer.createdAt,
+        person: customer.name || "عميل",
+        address: customer.address || "—",
+        product: "—",
+        quantity: null,
+        amount: null,
+        capitalCost: null,
+        remainingAmount: null,
+        source: "بيانات العملاء",
+        sequence: 0,
+      });
+    });
+
+    const ordered = [...saleEvents, ...paymentEvents, ...customerEvents]
       .filter(event => !!event.timestamp)
       .sort((a, b) => Date.parse(a.timestamp) - Date.parse(b.timestamp));
     const sequenceByDate = new Map<string, number>();
@@ -253,7 +363,7 @@ export default function ActivityLogView({ customers, products, invoices, payment
       sequenceByDate.set(date, sequence);
       return { ...event, sequence };
     }).reverse();
-  }, [customerById, invoiceById, invoices, payments, productById]);
+  }, [changeLogs, customerById, customers, invoiceById, invoices, payments, productById]);
 
   const filteredEvents = useMemo(() => {
     const personNeedle = filters.person.trim().toLocaleLowerCase();
@@ -269,8 +379,8 @@ export default function ActivityLogView({ customers, products, invoices, payment
       if (personNeedle && !event.person.toLocaleLowerCase().includes(personNeedle)) return false;
       if (addressNeedle && !event.address.toLocaleLowerCase().includes(addressNeedle)) return false;
       if (productNeedle && !event.product.toLocaleLowerCase().includes(productNeedle)) return false;
-      if (minimum !== null && Number.isFinite(minimum) && event.amount < minimum) return false;
-      if (maximum !== null && Number.isFinite(maximum) && event.amount > maximum) return false;
+      if (minimum !== null && Number.isFinite(minimum) && (event.amount === null || event.amount < minimum)) return false;
+      if (maximum !== null && Number.isFinite(maximum) && (event.amount === null || event.amount > maximum)) return false;
       return true;
     });
   }, [events, filters]);
@@ -297,13 +407,14 @@ export default function ActivityLogView({ customers, products, invoices, payment
   }, [filteredEvents, activeSortRules]);
 
   const dailyGroups = useMemo(() => {
-    const groups = new Map<string, { sales: LogEvent[]; payments: LogEvent[] }>();
+    const groups = new Map<string, { sales: LogEvent[]; payments: LogEvent[]; customers: LogEvent[] }>();
     sortedEvents.forEach(event => {
       const date = dayKey(event.timestamp);
-      if (!groups.has(date)) groups.set(date, { sales: [], payments: [] });
+      if (!groups.has(date)) groups.set(date, { sales: [], payments: [], customers: [] });
       const group = groups.get(date)!;
       if (event.kind === "sale") group.sales.push(event);
-      else group.payments.push(event);
+      else if (event.kind === "payment") group.payments.push(event);
+      else group.customers.push(event);
     });
     return Array.from(groups.entries())
       .sort(([dateA], [dateB]) => dateA.localeCompare(dateB))
@@ -311,8 +422,8 @@ export default function ActivityLogView({ customers, products, invoices, payment
         date,
         ...group,
         totalQuantity: group.sales.reduce((sum, event) => sum + (event.quantity ?? 0), 0),
-        totalSaleAmount: group.sales.reduce((sum, event) => sum + event.amount, 0),
-        totalPaymentAmount: group.payments.reduce((sum, event) => sum + event.amount, 0),
+        totalSaleAmount: group.sales.reduce((sum, event) => sum + (event.amount ?? 0), 0),
+        totalPaymentAmount: group.payments.reduce((sum, event) => sum + (event.amount ?? 0), 0),
         totalCapitalCost: group.sales.reduce((sum, event) => sum + (event.capitalCost ?? 0), 0),
         hasMissingCapitalCost: group.sales.some(event => event.capitalCost === null),
       }));
@@ -376,9 +487,12 @@ export default function ActivityLogView({ customers, products, invoices, payment
   };
   const renderTable = (kind: EventKind, rows: LogEvent[]) => {
     const isSale = kind === "sale";
-    const columns = visibleColumnOrder.filter(column =>
-      isSale ? column !== "remaining" : column !== "product" && column !== "quantity"
-    );
+    const isPayment = kind === "payment";
+    const columns = visibleColumnOrder.filter(column => {
+      if (isSale) return column !== "remaining";
+      if (isPayment) return column !== "product" && column !== "quantity";
+      return column !== "product" && column !== "quantity" && column !== "amount" && column !== "remaining";
+    });
     const signature = (event: LogEvent) => JSON.stringify(separatorRules.map(rule => activitySortValue(event, rule.key)));
     return (
       <div className="overflow-x-auto overscroll-x-contain" style={{ WebkitOverflowScrolling: "touch", touchAction: "pan-x pan-y" }}>
@@ -386,7 +500,7 @@ export default function ActivityLogView({ customers, products, invoices, payment
           <thead>
             {separatorRules.length === 0 && <tr>{columns.map(column => (
               <th key={column} className={headClass}>
-                {column === "amount" && !isSale ? "المبلغ المسدد" : activityColumns.find(item => item.id === column)?.label}
+                {column === "amount" && isPayment ? "المبلغ المسدد" : activityColumns.find(item => item.id === column)?.label}
               </th>
             ))}</tr>}
           </thead>
@@ -402,7 +516,7 @@ export default function ActivityLogView({ customers, products, invoices, payment
                 {showSeparator && <tr className="bg-blue-200">
                   {columns.map(column => (
                     <th key={column} className={headClass}>
-                      {column === "amount" && !isSale ? "المبلغ المسدد" : activityColumns.find(item => item.id === column)?.label}
+                      {column === "amount" && isPayment ? "المبلغ المسدد" : activityColumns.find(item => item.id === column)?.label}
                     </th>
                   ))}
                 </tr>}
@@ -412,7 +526,7 @@ export default function ActivityLogView({ customers, products, invoices, payment
               </React.Fragment>;
             }) : (
               <tr><td colSpan={Math.max(1, columns.length)} className="border border-slate-300 bg-slate-50 px-3 py-5 text-center text-xs text-slate-500">
-                لا توجد حركات {isSale ? "بيع" : "تسديد"} مطابقة لشروط التصفية في هذا التاريخ.
+                لا توجد حركات {kindLabels[kind]} مطابقة لشروط التصفية في هذا التاريخ.
               </td></tr>
             )}
           </tbody>
@@ -421,8 +535,8 @@ export default function ActivityLogView({ customers, products, invoices, payment
     );
   };
 
-  const saleTotal = filteredEvents.filter(event => event.kind === "sale").reduce((sum, event) => sum + event.amount, 0);
-  const paymentTotal = filteredEvents.filter(event => event.kind === "payment").reduce((sum, event) => sum + event.amount, 0);
+  const saleTotal = filteredEvents.filter(event => event.kind === "sale").reduce((sum, event) => sum + (event.amount ?? 0), 0);
+  const paymentTotal = filteredEvents.filter(event => event.kind === "payment").reduce((sum, event) => sum + (event.amount ?? 0), 0);
   const activeFilterCount = Object.values(filters).filter(value => value !== "" && value !== "all").length;
   const setTextFilter = (key: "person" | "address" | "product" | "from" | "to" | "amountMin" | "amountMax", value: string) =>
     setFilters(old => ({ ...old, [key]: value }));
@@ -444,7 +558,7 @@ export default function ActivityLogView({ customers, products, invoices, payment
           <span className="flex h-11 w-11 items-center justify-center rounded-xl bg-blue-100 text-blue-700"><Activity className="h-5 w-5" /></span>
           <div>
             <h2 className="font-extrabold text-slate-900">سجل الحركات</h2>
-            <p className="mt-1 text-xs text-slate-500">عرض حركات البيع والتسديد مرتبة حسب التاريخ.</p>
+            <p className="mt-1 text-xs text-slate-500">عرض المبيعات والتسديدات والعملاء الجدد حسب يوم تسجيل كل حركة.</p>
           </div>
         </div>
         <div className="flex flex-wrap gap-2 text-xs font-bold">
@@ -468,7 +582,7 @@ export default function ActivityLogView({ customers, products, invoices, payment
           <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-3">
             <label className="space-y-1 text-xs font-semibold text-slate-600">نوع الحركة
               <select value={filters.kind} onChange={event => setFilters(old => ({ ...old, kind: event.target.value as ActivityFilters["kind"] }))} className="w-full rounded-lg border border-slate-300 bg-white p-2.5 text-sm text-slate-800">
-                <option value="all">كل الحركات</option><option value="sale">بيع</option><option value="payment">تسديد</option>
+                <option value="all">كل الحركات</option><option value="sale">بيع</option><option value="payment">تسديد</option><option value="customerAdded">إضافة عميل جديد</option>
               </select>
             </label>
             <label className="space-y-1 text-xs font-semibold text-slate-600">اسم العميل
@@ -620,11 +734,13 @@ export default function ActivityLogView({ customers, products, invoices, payment
                     </button>
                     <span className="rounded-full bg-blue-100 px-3 py-1 text-blue-900">بيع</span>
                     <span className="rounded-full bg-emerald-100 px-3 py-1 text-emerald-900">تسديد</span>
+                    <span className="rounded-full bg-violet-100 px-3 py-1 text-violet-900">عميل جديد</span>
                   </span>
                   <span className="flex flex-wrap items-center gap-2 text-[11px] sm:text-xs">
-                    <span className="rounded-full bg-white/80 px-2.5 py-1 text-slate-700">الحركات: {(group.sales.length + group.payments.length).toLocaleString("en-US")}</span>
+                    <span className="rounded-full bg-white/80 px-2.5 py-1 text-slate-700">الحركات: {(group.sales.length + group.payments.length + group.customers.length).toLocaleString("en-US")}</span>
                     <span className="rounded-full bg-blue-100 px-2.5 py-1 text-blue-900">بيع: {group.sales.length.toLocaleString("en-US")}</span>
                     <span className="rounded-full bg-emerald-100 px-2.5 py-1 text-emerald-900">تسديد: {group.payments.length.toLocaleString("en-US")}</span>
+                    <span className="rounded-full bg-violet-100 px-2.5 py-1 text-violet-900">عملاء جدد: {group.customers.length.toLocaleString("en-US")}</span>
                   </span>
                 </div>
 
@@ -644,6 +760,10 @@ export default function ActivityLogView({ customers, products, invoices, payment
                 </div>
                 {renderTable("payment", group.payments)}
               </section>
+              <section className="overflow-hidden border border-slate-300">
+                <div className="border-b border-slate-200 bg-violet-50 px-2 py-2 text-center text-[11px] font-semibold text-violet-800 sm:text-xs">العملاء المضافون في هذا اليوم</div>
+                {renderTable("customerAdded", group.customers)}
+              </section>
             </div>}
               </section>
             </React.Fragment>
@@ -651,7 +771,7 @@ export default function ActivityLogView({ customers, products, invoices, payment
         })}
         {!dailyGroups.length && (
           <div className="rounded-xl border border-slate-200 bg-white px-4 py-12 text-center text-sm text-slate-500">
-            لا توجد حركات بيع أو تسديد مسجلة.
+            لا توجد حركات بيع أو تسديد أو عملاء جدد مسجلة.
           </div>
         )}
       </div>
