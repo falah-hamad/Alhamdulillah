@@ -112,7 +112,6 @@ type TabType =
   | "backup_sync"
   | "sessions"
   | "privacy"
-  | "misc"
   | "help"
   | "about"
   | "danger_zone";
@@ -2621,12 +2620,12 @@ export default function AccountManagerModal({
               </div>
             )}
 
-            {/* إعدادات متنوعة: وضع الهاتف والآيباد */}
-            {activeTab === "misc" && (
+            {/* وضع التابلت والهاتف ضمن الإعدادات العامة */}
+            {activeTab === "section_settings" && (
               <div className="space-y-5">
                 <div>
-                  <h3 className="text-sm font-bold text-slate-900">إعدادات متنوعة</h3>
-                  <p className="text-xs text-slate-500 mt-1">وضع الهاتف والآيباد — اختر حجم العرض المناسب لهذا الجهاز فقط.</p>
+                  <h3 className="text-sm font-bold text-slate-900">وضع التابلت والهاتف</h3>
+                  <p className="text-xs text-slate-500 mt-1">اختر طريقة عرض التطبيق المناسبة على هذا الجهاز.</p>
                 </div>
                 <div className="rounded-xl border border-slate-200 bg-slate-50 p-4 space-y-4">
                   <div className="flex items-center gap-2">
