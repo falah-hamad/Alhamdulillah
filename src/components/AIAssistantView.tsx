@@ -1345,12 +1345,12 @@ export default function AIAssistantView({
 
           {/* Typing Indicator while generating */}
           {isLoading && (
-            <div className="flex gap-3 items-start animate-in fade-in duration-200">
+            <div dir="ltr" className="flex flex-row gap-2.5 sm:gap-3.5 items-start animate-in fade-in duration-200">
               <div className="w-8 h-8 sm:w-9 sm:h-9 rounded-2xl bg-blue-600 text-white flex items-center justify-center shrink-0 shadow-xs">
                 <Bot className="w-4 h-4 animate-bounce" />
               </div>
 
-              <div className="bg-white assistant-dark:bg-slate-800 border border-slate-200 assistant-dark:border-slate-700 p-3.5 rounded-2xl rounded-bl-xs shadow-xs space-y-2">
+              <div dir="rtl" className="bg-white assistant-dark:bg-slate-800 border border-slate-200 assistant-dark:border-slate-700 p-3.5 rounded-2xl rounded-bl-xs shadow-xs space-y-2">
                 <div className="flex items-center gap-2 text-xs text-slate-600 assistant-dark:text-slate-300">
                   <span className="w-2 h-2 rounded-full bg-blue-600 animate-ping" />
                   <span>المساعد يفحص السجلات ويحلل البيانات...</span>
