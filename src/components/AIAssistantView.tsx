@@ -1460,7 +1460,7 @@ export default function AIAssistantView({
               }}
               placeholder="اكتب استفسارك هنا... (أو اكتب @ لاختيار عميل محدد)"
               rows={1}
-              className="flex-1 max-h-32 min-h-[42px] min-w-0 overflow-y-auto py-2 px-1 text-base sm:text-sm bg-transparent border-0 focus:outline-hidden text-slate-900 assistant-dark:text-white placeholder:text-slate-400 resize-none leading-relaxed"
+              className="ai-chat-input flex-1 max-h-32 min-h-[42px] min-w-0 overflow-y-auto py-2 px-1 text-base sm:text-sm bg-transparent border-0 focus:outline-hidden text-slate-900 assistant-dark:text-white placeholder:text-slate-400 resize-none leading-relaxed"
             />
 
             {/* Stop or Send Action Button */}

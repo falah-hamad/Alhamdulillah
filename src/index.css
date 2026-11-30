@@ -575,3 +575,14 @@ button, [role="button"] { line-height: 1.35; }
   }
 }
 
+
+
+/* Keep Chrome on Android from auto-zooming and panning the assistant when its composer receives focus. */
+@media screen and (max-width: 600px) {
+  .app-content textarea.ai-chat-input,
+  .app-content textarea.ai-chat-input:focus {
+    font-size: 16px !important;
+    -webkit-text-size-adjust: 100%;
+    transform: none !important;
+  }
+}
