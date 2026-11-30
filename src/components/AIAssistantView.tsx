@@ -1573,3 +1573,11 @@ export default function AIAssistantView({
               <div className="my-1 border-t border-slate-100 assistant-dark:border-slate-800" />
               <button type="button" onClick={(e) => { e.stopPropagation(); if (window.confirm("هل أنت متأكد من حذف هذه المحادثة؟ لا يمكن التراجع عن الحذف.")) void handleDeleteConversation(conv.id); }} className="w-full flex items-center gap-2 rounded-lg px-2.5 py-2 text-right text-red-600 hover:bg-red-50 assistant-dark:hover:bg-red-950/30">
                 <Trash2 className="w-3.5 h-3.5" /> حذف المحادثة
+              </button>
+            </div>
+          </details>
+        )}
+      </div>
+    );
+  }
+}
