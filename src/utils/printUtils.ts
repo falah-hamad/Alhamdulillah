@@ -1068,10 +1068,10 @@ export async function exportElementToPDF(
     : elementOrId;
   if (!element) throw new Error("العنصر المطلوب تصديره غير موجود");
 
-  const requestedName = (options.filename || options.title || "Alhamdulillah")
+  const requestedName = (options.filename || options.title || "Master")
     .trim()
     .replace(/\.pdf$/i, "");
-  const title = requestedName || "Alhamdulillah";
+  const title = requestedName || "Master";
 
   // Same entry point for both platforms. printElement routes web downloads to
   // the server-side PDF renderer and leaves Android on its existing native path.

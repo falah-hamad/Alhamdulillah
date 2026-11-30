@@ -508,7 +508,7 @@ export default function AuthModal({ onSuccess, onClose, initialMode = 'login' }:
               <BookOpen className="w-7 h-7 text-white" />
             )}
           </div>
-          <h2 className="text-xl font-black tracking-tight">دفتر الديون المحاسبي</h2>
+          <h2 className="text-xl font-black tracking-tight">نظام ماستر المحاسبي</h2>
           <p className="text-xs text-blue-100 mt-1">
             {mode === 'forgot' 
               ? 'استعادة وتعيين كلمة المرور عبر Firebase Authentication'

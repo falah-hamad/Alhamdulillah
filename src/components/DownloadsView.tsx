@@ -110,7 +110,7 @@ export default function DownloadsView() {
       const shared = await shareStoredFile(file);
       if (!shared) {
         await downloadStoredFile(file);
-        window.alert("المشاركة المباشرة غير مدعومة هنا؛ تم حفظ نسخة داخل مجلد Downloads/Alhamdulillah لتشاركها من مدير الملفات.");
+        window.alert("المشاركة المباشرة غير مدعومة هنا؛ تم حفظ نسخة في مجلد التنزيلات على جهازك لتشاركها من مدير الملفات.");
       }
     } catch (e) {
       if (e instanceof Error && e.name === "AbortError") return;
@@ -173,7 +173,7 @@ export default function DownloadsView() {
           </select>
         </div>
         <p className="mt-2 text-xs leading-5 text-slate-500">
-          تنزيل ملفات أندرويد من هذه الصفحة يحفظها داخل مجلد Downloads/Alhamdulillah. أما إعادة التسمية والمهملات فتخص النسخة المسجلة داخل التطبيق.
+          تنزيل ملفات أندرويد من هذه الصفحة يحفظها داخل مجلد التنزيلات على جهازك. أما إعادة التسمية والمهملات فتخص النسخة المسجلة داخل التطبيق.
         </p>
       </div>
 

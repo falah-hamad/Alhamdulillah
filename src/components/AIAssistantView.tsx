@@ -638,7 +638,7 @@ export default function AIAssistantView({
     const heading = document.createElement("div");
     heading.style.cssText = "display:flex;justify-content:space-between;gap:12px;align-items:center;margin-bottom:12px;padding-bottom:8px;border-bottom:1px solid #e2e8f0;font-size:12px;color:#64748b";
     const sender = document.createElement("strong");
-    sender.textContent = msg.sender === "ai" ? "مساعد الحمدلله" : "رسالتك";
+    sender.textContent = msg.sender === "ai" ? "مساعد ماستر" : "رسالتك";
     const time = document.createElement("span");
     time.textContent = msg.timestamp;
     heading.append(sender, time);
@@ -675,7 +675,7 @@ export default function AIAssistantView({
       printable.style.position = "fixed";
       printable.style.left = "-10000px";
       printable.style.top = "0";
-      await exportElementToPDF(printable, { filename: `رسالة_${msg.id}`, title: `رسالة من مساعد الحمدلله - ${msg.sender === "ai" ? "المساعد" : "أنت"}` });
+      await exportElementToPDF(printable, { filename: `رسالة_${msg.id}`, title: `رسالة من مساعد ماستر - ${msg.sender === "ai" ? "المساعد" : "أنت"}` });
       setNotice("تم تصدير الرسالة المحددة إلى PDF");
     } catch (error) {
       console.error("Message PDF export failed:", error);
@@ -695,7 +695,7 @@ export default function AIAssistantView({
       printable.style.top = "0";
       document.body.appendChild(printable);
       const { printElement } = await import("../utils/printUtils");
-      await printElement(printable, { title: `رسالة من مساعد الحمدلله - ${msg.sender === "ai" ? "المساعد" : "أنت"}` });
+      await printElement(printable, { title: `رسالة من مساعد ماستر - ${msg.sender === "ai" ? "المساعد" : "أنت"}` });
     } catch (error) {
       console.error("Message print failed:", error);
       setNotice("تعذرت طباعة هذه الرسالة");
@@ -707,7 +707,7 @@ export default function AIAssistantView({
   const handleShareMessage = async (text: string) => {
     try {
       if (navigator.share) {
-        await navigator.share({ title: "رسالة من مساعد الحمدلله", text });
+        await navigator.share({ title: "رسالة من مساعد ماستر", text });
       } else {
         await handleCopy("share", text);
         setNotice("المشاركة غير مدعومة هنا؛ تم نسخ النص لتتمكن من مشاركته");

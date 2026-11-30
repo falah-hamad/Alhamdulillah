@@ -1814,7 +1814,7 @@ export function useAccountingData() {
     const backupName = name || `نسخة سحابية ${new Date().toLocaleDateString("ar-SA")}`;
     const payload = {
       meta: {
-        appName: "دفتر الديون المحاسبي",
+        appName: "نظام ماستر المحاسبي",
         exportDate: timestamp,
         userId: currentUser.uid,
         userEmail: currentUser.email,

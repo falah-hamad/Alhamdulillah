@@ -654,7 +654,7 @@ export async function setupForegroundNotificationListener(
     try {
       const listener = await PushNotifications.addListener("pushNotificationReceived", (notification) => {
         onNotificationReceived(notification);
-        const title = notification.title || "دفتر الديون المحاسبي";
+        const title = notification.title || "نظام ماستر المحاسبي";
         const body = notification.body || "إشعار جديد";
 
         // Display real Android status bar & heads-up popup banner notification in foreground
@@ -687,7 +687,7 @@ export async function setupForegroundNotificationListener(
   try {
     const unsubscribe = onMessage(messaging, (payload) => {
       onNotificationReceived(payload);
-      const title = payload.notification?.title || payload.data?.title || "دفتر الديون المحاسبي";
+      const title = payload.notification?.title || payload.data?.title || "نظام ماستر المحاسبي";
       const body = payload.notification?.body || payload.data?.body || "إشعار جديد";
 
       const pushId = payload.data?.notificationId || payload.data?.operationId || payload.data?.id;

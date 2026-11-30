@@ -20,7 +20,7 @@ const onboardingSlides: OnboardingSlide[] = [
   {
     id: "welcome",
     icon: <Smartphone className="w-8 h-8 text-blue-600" />,
-    title: "دفتر الديون المحاسبي",
+    title: "نظام ماستر المحاسبي",
     body: "مرحباً بك! هذا التطبيق يساعدك على إدارة العملاء والديون والمبيعات الآجلة مع مزامنة Firebase.",
   },
   {

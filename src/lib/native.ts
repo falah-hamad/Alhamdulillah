@@ -386,7 +386,7 @@ export async function showNativeLocalNotification(
       notifications: [
         {
           id: numericId,
-          title: title || 'دفتر الديون المحاسبي',
+          title: title || 'نظام ماستر المحاسبي',
           body: body || 'إشعار محاسبي جديد',
           channelId: 'accounting_alerts',
           smallIcon: 'ic_stat_notification',

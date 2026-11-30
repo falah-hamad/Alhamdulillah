@@ -481,7 +481,7 @@ export default function App() {
       const timestamp = new Date().toISOString();
       const backupData = {
         meta: {
-          appName: "نظام إدارة المحل والدفاتر المحاسبية",
+          appName: "نظام ماستر المحاسبي",
           exportDate: timestamp,
           userEmail: currentUser?.email,
           userId: currentUser?.uid,

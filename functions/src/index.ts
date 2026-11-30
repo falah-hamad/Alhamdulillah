@@ -1094,7 +1094,7 @@ export const generatePdfFromHtml = functions.runWith({
 
     return {
       success: true,
-      fileName: String(data?.title || "Alhamdulillah").replace(/[^\p{L}\p{N}_ -]+/gu, "_").slice(0, 140).trim() + ".pdf",
+      fileName: String(data?.title || "Master").replace(/[^\p{L}\p{N}_ -]+/gu, "_").slice(0, 140).trim() + ".pdf",
       base64: Buffer.from(pdfBytes).toString("base64"),
     };
   } catch (error: any) {

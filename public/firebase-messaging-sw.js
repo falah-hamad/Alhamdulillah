@@ -17,7 +17,7 @@ const messaging = firebase.messaging();
 // Handle background push messages when website is closed or in background
 messaging.onBackgroundMessage((payload) => {
   console.log('[firebase-messaging-sw.js] Received background message:', payload);
-  const notificationTitle = payload.notification?.title || payload.data?.title || 'دفتر الديون المحاسبي';
+  const notificationTitle = payload.notification?.title || payload.data?.title || 'نظام ماستر المحاسبي';
   const notificationBody = payload.notification?.body || payload.data?.body || 'تنبيه محاسبي جديد';
 
   const notificationOptions = {

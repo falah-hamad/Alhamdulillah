@@ -192,7 +192,7 @@ export default function SettingsView({
 
       const backupData = {
         meta: {
-          appName: "نظام دفتر الديون والمبيعات الآجلة",
+          appName: "نظام ماستر المحاسبي",
           appVersion: "2.1.0",
           exportDate: timestamp,
           locale: "ar",

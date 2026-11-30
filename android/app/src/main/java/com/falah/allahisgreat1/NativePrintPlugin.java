@@ -55,10 +55,10 @@ public class NativePrintPlugin extends Plugin {
             JSObject response = new JSObject();
             response.put("uri", uri.toString());
             response.put("fileName", safeName);
-            Toast.makeText(getContext(), "تم حفظ الملف داخل التنزيلات/Alhamdulillah", Toast.LENGTH_SHORT).show();
+            Toast.makeText(getContext(), "تم حفظ الملف داخل مجلد التنزيلات", Toast.LENGTH_SHORT).show();
             call.resolve(response);
         } catch (Exception e) {
-            call.reject("تعذر حفظ الملف داخل مجلد Alhamdulillah: " +
+            call.reject("تعذر حفظ الملف داخل مجلد التنزيلات: " +
                 (e.getMessage() == null ? e.getClass().getSimpleName() : e.getMessage()), e);
         }
     }
@@ -77,7 +77,7 @@ public class NativePrintPlugin extends Plugin {
             values.put(MediaStore.MediaColumns.RELATIVE_PATH, Environment.DIRECTORY_DOWNLOADS + "/Alhamdulillah");
             values.put(MediaStore.MediaColumns.IS_PENDING, 1);
             Uri uri = getContext().getContentResolver().insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values);
-            if (uri == null) throw new java.io.IOException("تعذر إنشاء الملف داخل التنزيلات/Alhamdulillah");
+            if (uri == null) throw new java.io.IOException("تعذر إنشاء الملف داخل مجلد التنزيلات");
             try (OutputStream output = getContext().getContentResolver().openOutputStream(uri, "w")) {
                 if (output == null) throw new java.io.IOException("تعذر فتح الملف للكتابة");
                 output.write(bytes);
@@ -95,7 +95,7 @@ public class NativePrintPlugin extends Plugin {
         File downloads = getContext().getExternalFilesDir(Environment.DIRECTORY_DOWNLOADS);
         if (downloads == null) throw new java.io.IOException("مجلد التنزيلات غير متاح");
         File appFolder = new File(downloads, "Alhamdulillah");
-        if (!appFolder.exists() && !appFolder.mkdirs()) throw new java.io.IOException("تعذر إنشاء مجلد Alhamdulillah");
+        if (!appFolder.exists() && !appFolder.mkdirs()) throw new java.io.IOException("تعذر إنشاء مجلد التطبيق");
         File outputFile = new File(appFolder, fileName);
         try (OutputStream output = new FileOutputStream(outputFile)) {
             output.write(bytes);
@@ -111,7 +111,7 @@ public class NativePrintPlugin extends Plugin {
     @PluginMethod
     public void savePdfBase64(PluginCall call) {
         String encoded = call.getString("base64");
-        String requestedName = call.getString("fileName", "Alhamdulillah.pdf");
+        String requestedName = call.getString("fileName", "Master.pdf");
         if (encoded == null || encoded.trim().isEmpty()) {
             call.reject("بيانات ملف PDF فارغة");
             return;
@@ -125,9 +125,9 @@ public class NativePrintPlugin extends Plugin {
                 return;
             }
 
-            String fileName = requestedName == null ? "Alhamdulillah.pdf" : requestedName.trim();
+            String fileName = requestedName == null ? "Master.pdf" : requestedName.trim();
             fileName = fileName.replaceAll("[\\\\/:*?<>|\\\"]", "_");
-            if (fileName.isEmpty()) fileName = "Alhamdulillah.pdf";
+            if (fileName.isEmpty()) fileName = "Master.pdf";
             if (!fileName.toLowerCase(java.util.Locale.ROOT).endsWith(".pdf")) fileName += ".pdf";
 
             Uri savedUri;
@@ -154,7 +154,7 @@ public class NativePrintPlugin extends Plugin {
                 File downloads = getContext().getExternalFilesDir(Environment.DIRECTORY_DOWNLOADS);
                 if (downloads == null) throw new java.io.IOException("مجلد التنزيلات غير متاح");
                 File appFolder = new File(downloads, "Alhamdulillah");
-                if (!appFolder.exists() && !appFolder.mkdirs()) throw new java.io.IOException("تعذر إنشاء مجلد Alhamdulillah");
+                if (!appFolder.exists() && !appFolder.mkdirs()) throw new java.io.IOException("تعذر إنشاء مجلد التطبيق");
                 File outputFile = new File(appFolder, fileName);
                 try (OutputStream output = new FileOutputStream(outputFile)) {
                     output.write(pdfBytes);
@@ -191,10 +191,10 @@ public class NativePrintPlugin extends Plugin {
             JSObject response = new JSObject();
             response.put("uri", uri.toString());
             response.put("fileName", fileName);
-            Toast.makeText(getContext(), "تم حفظ الملف داخل التنزيلات/Alhamdulillah", Toast.LENGTH_SHORT).show();
+            Toast.makeText(getContext(), "تم حفظ الملف داخل مجلد التنزيلات", Toast.LENGTH_SHORT).show();
             call.resolve(response);
         } catch (Exception e) {
-            call.reject("تعذر حفظ الملف داخل مجلد Alhamdulillah: " +
+            call.reject("تعذر حفظ الملف داخل مجلد التنزيلات: " +
                 (e.getMessage() == null ? e.getClass().getSimpleName() : e.getMessage()), e);
         }
     }
@@ -206,7 +206,7 @@ public class NativePrintPlugin extends Plugin {
     @PluginMethod
     public void openPdfWithChooser(PluginCall call) {
         String encoded = call.getString("base64");
-        String requestedName = call.getString("fileName", "Alhamdulillah.pdf");
+        String requestedName = call.getString("fileName", "Master.pdf");
         if (encoded == null || encoded.trim().isEmpty()) {
             call.reject("بيانات ملف PDF فارغة");
             return;
@@ -218,9 +218,9 @@ public class NativePrintPlugin extends Plugin {
                 call.reject("الملف ليس PDF صالحًا");
                 return;
             }
-            String fileName = requestedName == null ? "Alhamdulillah.pdf" : requestedName.trim();
+            String fileName = requestedName == null ? "Master.pdf" : requestedName.trim();
             fileName = fileName.replaceAll("[\\\\/:*?<>|\\\"]", "_");
-            if (fileName.isEmpty()) fileName = "Alhamdulillah.pdf";
+            if (fileName.isEmpty()) fileName = "Master.pdf";
             if (!fileName.toLowerCase(java.util.Locale.ROOT).endsWith(".pdf")) fileName += ".pdf";
 
             File openDir = new File(getContext().getCacheDir(), "pdf-open");
@@ -266,7 +266,7 @@ public class NativePrintPlugin extends Plugin {
     @PluginMethod
     public void printHtml(PluginCall call) {
         String html = call.getString("html");
-        String title = call.getString("title", "Alhamdulillah");
+        String title = call.getString("title", "Master");
 
         if (html == null || html.trim().isEmpty()) {
             call.reject("لا يوجد محتوى للطباعة");
@@ -420,7 +420,7 @@ public class NativePrintPlugin extends Plugin {
     @PluginMethod
     public void downloadHtmlPdf(PluginCall call) {
         String html = call.getString("html");
-        String title = call.getString("title", "Alhamdulillah");
+        String title = call.getString("title", "Master");
         if (html == null || html.trim().isEmpty()) {
             call.reject("لا يوجد محتوى لإنشاء ملف PDF");
             return;
@@ -438,9 +438,9 @@ public class NativePrintPlugin extends Plugin {
                         java.io.File tempPdf = null;
                         PrintDocumentAdapter adapter = null;
                         try {
-                            String safeTitle = title == null ? "Alhamdulillah" : title.trim();
+                            String safeTitle = title == null ? "Master" : title.trim();
                             safeTitle = safeTitle.replaceAll("[\\\\/:*?<>|\\\"]", "_");
-                            if (safeTitle.isEmpty()) safeTitle = "Alhamdulillah";
+                            if (safeTitle.isEmpty()) safeTitle = "Master";
                             if (safeTitle.toLowerCase(java.util.Locale.ROOT).endsWith(".pdf")) {
                                 safeTitle = safeTitle.substring(0, safeTitle.length() - 4);
                             }

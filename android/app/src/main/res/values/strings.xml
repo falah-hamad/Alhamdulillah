@@ -1,7 +1,7 @@
 <?xml version='1.0' encoding='utf-8'?>
 <resources>
-    <string name="app_name">دفتر الديون المحاسبي</string>
-    <string name="title_activity_main">دفتر الديون المحاسبي</string>
+    <string name="app_name">نظام ماستر المحاسبي</string>
+    <string name="title_activity_main">نظام ماستر المحاسبي</string>
     <string name="package_name">com.falah.allahisgreat1</string>
     <string name="custom_url_scheme">com.falah.allahisgreat1</string>
 </resources>

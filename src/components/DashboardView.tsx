@@ -83,7 +83,7 @@ export default function DashboardView({
       <div className="bg-gradient-to-l from-blue-950 to-slate-900 text-white rounded-xl p-4 sm:p-6 shadow-sm border border-blue-900/50 min-w-0">
         <div className="max-w-3xl">
           <h1 className="text-xl sm:text-2xl font-bold tracking-tight mb-2">
-            مرحباً بك في نظام {settings.companyName || "دفتر الديون المحاسبي"}
+            مرحباً بك في نظام {settings.companyName || "نظام ماستر المحاسبي"}
           </h1>
           <p className="text-slate-300 text-xs sm:text-sm leading-relaxed">
             لوحة تحكم ذكية وشاملة تمنحك رقابة تامة على ديون العملاء، حركة المبيعات، ومخزون البضائع في مكان واحد، مع إمكانيات طباعة وتصدير فورية.

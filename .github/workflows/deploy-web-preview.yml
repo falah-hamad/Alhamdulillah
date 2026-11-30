@@ -1,5 +1,5 @@
 # Retry the preview deployment from the latest branch revision.
-name: Deploy Alhamdulillah Web Preview
+name: Deploy Master Accounting Web Preview
 
 on:
   push:
