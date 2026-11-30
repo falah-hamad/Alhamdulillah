@@ -574,3 +574,12 @@ button, [role="button"] { line-height: 1.35; }
     -webkit-overflow-scrolling: touch;
   }
 }
+
+/* Keep the AI composer legible on mobile so focusing it does not trigger input auto-zoom.
+   This leaves the user's manual page zoom enabled. */
+@media screen and (max-width: 600px) {
+  .app-content textarea.ai-chat-input,
+  .app-content textarea.ai-chat-input:focus {
+    font-size: 16px !important;
+  }
+}
