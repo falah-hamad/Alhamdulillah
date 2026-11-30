@@ -142,7 +142,7 @@ export default function Sidebar({
                   }
                   setSidebarOpen(false); // Close sidebar on mobile
                 }}
-                className={`w-full min-h-[46px] flex items-center gap-3 px-4 sm:px-5 py-2.5 text-[clamp(0.9rem,1vw,1rem)] leading-5 font-semibold transition-all border-r-4 ${
+                className={`w-full min-h-[46px] flex items-center gap-3 px-4 sm:px-5 py-2.5 text-[17px] md:text-[clamp(0.9rem,1vw,1rem)] leading-5 font-semibold transition-all border-r-4 ${
                   isActive
                     ? "bg-blue-50/80 text-blue-700 border-blue-600 font-bold"
                     : "text-slate-600 hover:text-slate-900 hover:bg-slate-50 border-transparent"
