@@ -196,6 +196,7 @@ export default function App() {
     return () => { void handle?.remove(); };
   }, []);
   const [sidebarOpen, setSidebarOpen] = useState(false);
+  const appShellRef = useRef<HTMLDivElement>(null);
   const [isAccountModalOpen, setIsAccountModalOpen] = useState(false);
   const [isAuthModalOpen, setIsAuthModalOpen] = useState(false);
   const [isNotificationCenterOpen, setIsNotificationCenterOpen] = useState(false);
@@ -207,6 +208,55 @@ export default function App() {
   const [nativeUnlockError, setNativeUnlockError] = useState<string | null>(null);
   const [showFirstLaunchOnboarding, setShowFirstLaunchOnboarding] = useState(false);
   const [showCoachMarks, setShowCoachMarks] = useState(false);
+
+  // Keep the AI assistant anchored to the visible mobile viewport while the keyboard opens.
+  // Android Chrome can pan the document to reveal a focused textarea; sizing the fixed shell
+  // from VisualViewport lets the composer rise with the keyboard without zooming or moving the page.
+  useEffect(() => {
+    if (currentTab !== "ai" || !window.matchMedia("(max-width: 900px)").matches) return;
+    const shell = appShellRef.current;
+    if (!shell) return;
+
+    const visualViewport = window.visualViewport;
+    const previousHtmlOverflow = document.documentElement.style.overflow;
+    const previousBodyOverflow = document.body.style.overflow;
+    document.documentElement.style.overflow = "hidden";
+    document.body.style.overflow = "hidden";
+
+    const syncToVisibleViewport = () => {
+      const visibleHeight = visualViewport?.height ?? window.innerHeight;
+      const visibleTop = visualViewport?.offsetTop ?? 0;
+      Object.assign(shell.style, {
+        position: "fixed",
+        insetInline: "0",
+        top: String(visibleTop) + "px",
+        bottom: "auto",
+        height: String(visibleHeight) + "px",
+        minHeight: String(visibleHeight) + "px",
+        maxHeight: String(visibleHeight) + "px",
+      });
+    };
+
+    syncToVisibleViewport();
+    visualViewport?.addEventListener("resize", syncToVisibleViewport);
+    visualViewport?.addEventListener("scroll", syncToVisibleViewport);
+    window.addEventListener("resize", syncToVisibleViewport);
+
+    return () => {
+      visualViewport?.removeEventListener("resize", syncToVisibleViewport);
+      visualViewport?.removeEventListener("scroll", syncToVisibleViewport);
+      window.removeEventListener("resize", syncToVisibleViewport);
+      document.documentElement.style.overflow = previousHtmlOverflow;
+      document.body.style.overflow = previousBodyOverflow;
+      shell.style.position = "";
+      shell.style.insetInline = "";
+      shell.style.top = "";
+      shell.style.bottom = "";
+      shell.style.height = "";
+      shell.style.minHeight = "";
+      shell.style.maxHeight = "";
+    };
+  }, [currentTab]);
 
   const isNativeBiometricLockEnabled = Boolean(currentUser && extendedProfile.twoFactorEnabled && isNativeAndroid());
 
@@ -663,7 +713,7 @@ export default function App() {
   }
 
   return (
-    <div className={`app-shell ${currentTab === "ai" ? "h-[100dvh] overflow-hidden" : "min-h-[100dvh]"} w-full min-w-0 flex bg-slate-50 text-slate-800 font-sans antialiased overflow-x-hidden`}>
+    <div ref={appShellRef} className={`app-shell ${currentTab === "ai" ? "h-[100dvh] overflow-hidden" : "min-h-[100dvh]"} w-full min-w-0 flex bg-slate-50 text-slate-800 font-sans antialiased overflow-x-hidden`}>
       {showCoachMarks && (
         <FirstUseCoachMarks
           currentTab={currentTab}
