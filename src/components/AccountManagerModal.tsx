@@ -290,7 +290,21 @@ export default function AccountManagerModal({
       return 390;
     }
   });
-  const applyViewportMode = (mode: "fixed" | "auto" | "flexible", width = viewportWidth) => {
+  const [draftViewportMode, setDraftViewportMode] = useState(viewportMode);
+  const [draftViewportWidth, setDraftViewportWidth] = useState(viewportWidth);
+  const hasViewportChanges = draftViewportMode !== viewportMode
+    || (draftViewportMode === "fixed" && draftViewportWidth !== viewportWidth);
+  const selectViewportMode = (mode: "fixed" | "auto" | "flexible") => {
+    setDraftViewportMode(mode);
+    if (mode === "auto") {
+      setDraftViewportWidth(Math.max(300, Math.min(1100, Math.round(window.screen?.width || window.innerWidth || 390))));
+    }
+  };
+  const cancelViewportChanges = () => {
+    setDraftViewportMode(viewportMode);
+    setDraftViewportWidth(viewportWidth);
+  };
+  const applyViewportMode = (mode: "fixed" | "auto" | "flexible", width = draftViewportWidth) => {
     const safeWidth = Math.max(300, Math.min(1100, Math.round(width)));
     const autoWidth = Math.max(300, Math.min(1100, Math.round(window.screen?.width || window.innerWidth || 390)));
     const selectedWidth = mode === "auto" ? autoWidth : safeWidth;
@@ -313,7 +327,6 @@ export default function AccountManagerModal({
         : `تم حفظ عرض الواجهة: ${selectedWidth}px`);
     window.setTimeout(() => window.location.reload(), 250);
   };
-  const applyViewportWidth = (width: number) => applyViewportMode("fixed", width);
   const [feedbackMsg, setFeedbackMsg] = useState<{ type: "success" | "error"; text: string } | null>(null);
   const [saving, setSaving] = useState(false);
   const [savingGeneralSettings, setSavingGeneralSettings] = useState(false);
@@ -2644,9 +2657,9 @@ export default function AccountManagerModal({
                       <button
                         key={option.mode}
                         type="button"
-                        onClick={() => applyViewportMode(option.mode)}
+                        onClick={() => selectViewportMode(option.mode)}
                         className={`rounded-lg border p-3 text-right transition-colors ${
-                          viewportMode === option.mode
+                          draftViewportMode === option.mode
                             ? "border-blue-600 bg-blue-50 text-blue-800 ring-1 ring-blue-200"
                             : "border-slate-200 bg-white text-slate-600 hover:bg-slate-100"
                         }`}
@@ -2656,11 +2669,11 @@ export default function AccountManagerModal({
                       </button>
                     ))}
                   </div>
-                  {viewportMode === "fixed" && (
+                  {draftViewportMode === "fixed" && (
                     <div className="space-y-2">
                       <div className="flex items-center justify-between gap-3 text-xs">
                         <label htmlFor="account-viewport-width" className="font-bold text-slate-700">العرض اليدوي</label>
-                        <span className="font-extrabold text-blue-700 tabular-nums">{viewportWidth}px</span>
+                        <span className="font-extrabold text-blue-700 tabular-nums">{draftViewportWidth}px</span>
                       </div>
                       <input
                         id="account-viewport-width"
@@ -2668,27 +2681,43 @@ export default function AccountManagerModal({
                         min={300}
                         max={1100}
                         step={1}
-                        value={viewportWidth}
-                        onChange={(event) => setViewportWidth(Number(event.target.value))}
-                        onPointerUp={(event) => applyViewportWidth(Number(event.currentTarget.value))}
-                        onKeyUp={(event) => applyViewportWidth(Number(event.currentTarget.value))}
+                        value={draftViewportWidth}
+                        onChange={(event) => setDraftViewportWidth(Number(event.target.value))}
                         className="w-full accent-blue-600 cursor-pointer"
                       />
                       <div className="flex justify-between text-[10px] text-slate-400"><span>300px</span><span>1100px</span></div>
                       <div className="grid grid-cols-4 gap-2">
                         {[300, 390, 600, 800, 1100].map((width) => (
-                          <button key={width} type="button" onClick={() => applyViewportWidth(width)} className="rounded-lg border border-slate-200 bg-white px-2 py-2 text-[10px] font-bold text-slate-600 hover:bg-slate-100">{width}px</button>
+                          <button key={width} type="button" onClick={() => { setDraftViewportMode("fixed"); setDraftViewportWidth(width); }} className="rounded-lg border border-slate-200 bg-white px-2 py-2 text-[10px] font-bold text-slate-600 hover:bg-slate-100">{width}px</button>
                         ))}
                       </div>
                       <p className="text-[11px] text-amber-700">ملاحظة: العرض اليدوي قد يجعل المحتوى أصغر إذا اخترت رقماً أكبر من عرض شاشة جهازك. إذا أردت أن تبقى الكتابة والأزرار بحجمها الطبيعي، اختر الوضع المرن أولاً.</p>
                     </div>
                   )}
-                  {viewportMode === "auto" && (
+                  {draftViewportMode === "auto" && (
                     <p className="text-xs text-slate-600">العرض المختار حالياً: <strong>{viewportWidth}px</strong>. يعاد حسابه عند اختيار الوضع التلقائي من هذا الجهاز.</p>
                   )}
-                  {viewportMode === "flexible" && (
+                  {draftViewportMode === "flexible" && (
                     <p className="text-xs text-emerald-700">مفعّل: يستخدم عرض الشاشة الحقيقي (device-width) بدلاً من فرض رقم px.</p>
                   )}
+                  <div className="flex flex-wrap justify-end gap-2 border-t border-slate-200 pt-4">
+                    <button
+                      type="button"
+                      disabled={!hasViewportChanges}
+                      onClick={cancelViewportChanges}
+                      className="rounded-lg border border-slate-300 bg-white px-4 py-2 text-xs font-bold text-slate-700 hover:bg-slate-100 disabled:cursor-not-allowed disabled:opacity-40"
+                    >
+                      إلغاء
+                    </button>
+                    <button
+                      type="button"
+                      disabled={!hasViewportChanges}
+                      onClick={() => applyViewportMode(draftViewportMode, draftViewportWidth)}
+                      className="rounded-lg bg-blue-600 px-4 py-2 text-xs font-bold text-white hover:bg-blue-700 disabled:cursor-not-allowed disabled:opacity-40"
+                    >
+                      حفظ التغييرات
+                    </button>
+                  </div>
                 </div>
               </div>
             )}
