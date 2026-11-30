@@ -864,7 +864,7 @@ export default function AIAssistantView({
     <div
       style={{ ...fontStyle, "--ai-assistant-accent": assistantAccent[0], "--ai-assistant-accent-hover": assistantAccent[1] } as React.CSSProperties}
       data-ai-theme={isAssistantDark ? "dark" : "light"}
-      className="ai-assistant-theme flex h-full min-h-0 w-full min-w-0 max-w-full bg-slate-100 assistant-dark:bg-slate-950 text-slate-900 assistant-dark:text-slate-100 overflow-hidden relative"
+      className="ai-assistant-theme flex h-[calc(100dvh-4rem)] min-h-0 w-full min-w-0 max-w-full bg-slate-100 assistant-dark:bg-slate-950 text-slate-900 assistant-dark:text-slate-100 overflow-hidden relative"
     >
       {/* =========================================================================
           1. CONVERSATION HISTORY SIDEBAR / DRAWER
@@ -1460,7 +1460,7 @@ export default function AIAssistantView({
               }}
               placeholder="اكتب استفسارك هنا... (أو اكتب @ لاختيار عميل محدد)"
               rows={1}
-              className="ai-chat-input flex-1 max-h-32 min-h-[42px] min-w-0 overflow-y-auto py-2 px-1 text-base sm:text-sm bg-transparent border-0 focus:outline-hidden text-slate-900 assistant-dark:text-white placeholder:text-slate-400 resize-none leading-relaxed"
+              className="ai-chat-input flex-1 max-h-32 min-h-[42px] min-w-0 overflow-y-auto py-2 px-1 text-sm bg-transparent border-0 focus:outline-hidden text-slate-900 assistant-dark:text-white placeholder:text-slate-400 resize-none leading-relaxed"
             />
 
             {/* Stop or Send Action Button */}
