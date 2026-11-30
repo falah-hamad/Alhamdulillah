@@ -2,7 +2,7 @@ import type { CapacitorConfig } from '@capacitor/cli';
 
 const config: CapacitorConfig = {
   appId: 'com.falah.allahisgreat1',
-  appName: 'دفتر الديون المحاسبي',
+  appName: 'نظام ماستر المحاسبي',
   webDir: 'dist',
   server: {
     androidScheme: 'https',

@@ -1,6 +1,6 @@
 workflows:
   android-debug:
-    name: Alhamdulillah Android APK
+    name: Master Accounting Android APK
     max_build_duration: 120
     instance_type: mac_mini_m2
 

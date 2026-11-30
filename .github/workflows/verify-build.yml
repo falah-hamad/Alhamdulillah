@@ -1,4 +1,4 @@
-name: Verify Alhamdulillah build
+name: Verify Master Accounting build
 
 on:
   push:
