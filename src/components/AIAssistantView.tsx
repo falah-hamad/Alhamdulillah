@@ -191,6 +191,13 @@ export default function AIAssistantView({
   const inputRef = useRef<HTMLTextAreaElement>(null);
   const chatContainerRef = useRef<HTMLDivElement>(null);
 
+  useEffect(() => {
+    const textarea = inputRef.current;
+    if (!textarea) return;
+    textarea.style.height = "auto";
+    textarea.style.height = `${Math.min(textarea.scrollHeight, 128)}px`;
+  }, [inputQuery]);
+
   // Active Customer & Accounting Stats
   const activeCustomers = useMemo(() => customers.filter((c) => !c.isDeleted), [customers]);
   const activeInvoices = useMemo(() => invoices.filter((i) => !i.isDeleted), [invoices]);
@@ -1401,7 +1408,30 @@ export default function AIAssistantView({
             />
           )}
 
-          <div className="relative flex items-end gap-2 bg-slate-50 assistant-dark:bg-slate-800/80 border border-slate-200 assistant-dark:border-slate-700 rounded-2xl p-1.5 focus-within:ring-2 focus-within:ring-blue-500 focus-within:border-transparent transition-all">
+          <div className="relative flex flex-col gap-1.5 bg-slate-50 assistant-dark:bg-slate-800/80 border border-slate-200 assistant-dark:border-slate-700 rounded-2xl p-2 focus-within:ring-2 focus-within:ring-blue-500 focus-within:border-transparent transition-all">
+            {replyContext && (
+              <div
+                title={replyContext.text}
+                className="flex h-9 min-h-9 w-full min-w-0 items-center justify-between gap-2 overflow-hidden rounded-lg border border-blue-200/80 assistant-dark:border-blue-900/80 bg-blue-50/70 assistant-dark:bg-blue-950/25 px-2.5"
+              >
+                <div className="flex min-w-0 flex-1 items-center gap-2 overflow-hidden">
+                  {replyContext.mode === "quote"
+                    ? <Quote className="h-3.5 w-3.5 shrink-0 text-blue-600 assistant-dark:text-blue-400" />
+                    : <Reply className="h-3.5 w-3.5 shrink-0 text-blue-600 assistant-dark:text-blue-400" />}
+                  <span className="shrink-0 text-[11px] font-bold text-blue-700 assistant-dark:text-blue-300">
+                    {replyContext.mode === "quote" ? "اقتباس" : "رد"} · {replyContext.sender === "ai" ? "المساعد" : "أنت"}
+                  </span>
+                  <span dir="auto" className="min-w-0 truncate text-[11px] text-slate-600 assistant-dark:text-slate-300">
+                    {replyContext.text}
+                  </span>
+                </div>
+                <button type="button" onClick={() => setReplyContext(null)} title="إلغاء الاقتباس أو الرد" aria-label="إلغاء الاقتباس أو الرد" className="shrink-0 rounded-md p-1 text-slate-500 hover:bg-blue-100 assistant-dark:hover:bg-blue-900/50">
+                  <X className="h-3.5 w-3.5" />
+                </button>
+              </div>
+            )}
+
+            <div className="flex min-w-0 items-end gap-2">
             {/* Mention button */}
             <button
               type="button"
@@ -1414,22 +1444,6 @@ export default function AIAssistantView({
             >
               <AtSign className="w-4 h-4" />
             </button>
-
-            {replyContext && (
-            <div className="mb-2 flex items-start gap-2 rounded-xl border border-blue-200 assistant-dark:border-blue-900 bg-blue-50/80 assistant-dark:bg-blue-950/30 p-2.5">
-              <div className="min-w-0 flex-1">
-                <div className="flex items-center gap-1 text-[11px] font-bold text-blue-700 assistant-dark:text-blue-300">
-                  {replyContext.mode === "quote" ? <Quote className="w-3.5 h-3.5" /> : <Reply className="w-3.5 h-3.5" />}
-                  <span>{replyContext.mode === "quote" ? "اقتباس من رسالة" : "الرد على رسالة"}</span>
-                  <span>· {replyContext.sender === "ai" ? "المساعد" : "أنت"}</span>
-                </div>
-                <p className="mt-1 text-xs text-slate-700 assistant-dark:text-slate-200 whitespace-pre-wrap break-words line-clamp-3">{replyContext.text}</p>
-              </div>
-              <button type="button" onClick={() => setReplyContext(null)} title="إلغاء الاقتباس أو الرد" aria-label="إلغاء الاقتباس أو الرد" className="p-1 rounded-lg hover:bg-blue-100 assistant-dark:hover:bg-blue-900/50 text-slate-500">
-                <X className="w-4 h-4" />
-              </button>
-            </div>
-          )}
 
           {/* Input Textarea */}
             <textarea
@@ -1444,7 +1458,7 @@ export default function AIAssistantView({
               }}
               placeholder="اكتب استفسارك هنا... (أو اكتب @ لاختيار عميل محدد)"
               rows={1}
-              className="flex-1 max-h-32 min-h-[38px] py-2 px-1 text-sm bg-transparent border-0 focus:outline-hidden text-slate-900 assistant-dark:text-white placeholder:text-slate-400 resize-none leading-relaxed"
+              className="flex-1 max-h-32 min-h-[42px] min-w-0 overflow-y-auto py-2 px-1 text-sm bg-transparent border-0 focus:outline-hidden text-slate-900 assistant-dark:text-white placeholder:text-slate-400 resize-none leading-relaxed"
             />
 
             {/* Stop or Send Action Button */}
@@ -1468,6 +1482,7 @@ export default function AIAssistantView({
                 <Send className="w-4 h-4" />
               </button>
             )}
+            </div>
           </div>
         </div>
 
@@ -1558,11 +1573,3 @@ export default function AIAssistantView({
               <div className="my-1 border-t border-slate-100 assistant-dark:border-slate-800" />
               <button type="button" onClick={(e) => { e.stopPropagation(); if (window.confirm("هل أنت متأكد من حذف هذه المحادثة؟ لا يمكن التراجع عن الحذف.")) void handleDeleteConversation(conv.id); }} className="w-full flex items-center gap-2 rounded-lg px-2.5 py-2 text-right text-red-600 hover:bg-red-50 assistant-dark:hover:bg-red-950/30">
                 <Trash2 className="w-3.5 h-3.5" /> حذف المحادثة
-              </button>
-            </div>
-          </details>
-        )}
-      </div>
-    );
-  }
-}
