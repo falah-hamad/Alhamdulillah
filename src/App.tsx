@@ -1074,7 +1074,7 @@ export default function App() {
             />
           )}
 
-          {currentTab === "activityLog" && <ActivityLogView customers={activeCustomers} folders={folders} products={products} invoices={activeInvoices} payments={activePayments} suppliers={suppliers} currency={settings.currency} />}
+          {currentTab === "activityLog" && <ActivityLogView customers={activeCustomers} folders={folders} products={products} invoices={activeInvoices} payments={activePayments} changeLogs={changeLogs} suppliers={suppliers} currency={settings.currency} />}
 
           {currentTab === "stats" && (
             <StatsView
