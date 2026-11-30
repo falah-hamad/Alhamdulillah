@@ -864,7 +864,7 @@ export default function AIAssistantView({
     <div
       style={{ ...fontStyle, "--ai-assistant-accent": assistantAccent[0], "--ai-assistant-accent-hover": assistantAccent[1] } as React.CSSProperties}
       data-ai-theme={isAssistantDark ? "dark" : "light"}
-      className="ai-assistant-theme flex h-[calc(100dvh-4rem)] min-h-0 w-full min-w-0 max-w-full bg-slate-100 assistant-dark:bg-slate-950 text-slate-900 assistant-dark:text-slate-100 overflow-hidden relative"
+      className="ai-assistant-theme flex h-full min-h-0 w-full min-w-0 max-w-full bg-slate-100 assistant-dark:bg-slate-950 text-slate-900 assistant-dark:text-slate-100 overflow-hidden relative"
     >
       {/* =========================================================================
           1. CONVERSATION HISTORY SIDEBAR / DRAWER
@@ -1124,6 +1124,7 @@ export default function AIAssistantView({
             return (
               <div
                 key={msg.id}
+                dir="ltr"
                 className={`flex gap-2.5 sm:gap-3.5 ${isUser ? "flex-row-reverse" : "flex-row"} items-start group`}
               >
                 {/* Avatar */}
@@ -1141,6 +1142,7 @@ export default function AIAssistantView({
                 <div className={`max-w-[85%] sm:max-w-[78%] flex flex-col ${isUser ? "items-end" : "items-start"}`}>
                   <div
                     data-message-card={msg.id}
+                    dir="rtl"
                     className={`p-3.5 sm:p-4 shadow-xs ${aiSettings.bubbleShape} ${
                       chatStyle === "soft" ? "ring-1 ring-violet-200 assistant-dark:ring-violet-900 shadow-md" : chatStyle === "midnight" ? (isUser ? "bg-slate-700 text-white border border-slate-600" : "bg-slate-900 text-slate-100 border border-slate-700") : chatStyle === "mint" ? (isUser ? "bg-emerald-600 text-white border border-emerald-500" : "bg-emerald-50 assistant-dark:bg-emerald-950/40 border border-emerald-200 assistant-dark:border-emerald-800 text-slate-900 assistant-dark:text-emerald-50") : ""
                     } ${
@@ -1458,7 +1460,7 @@ export default function AIAssistantView({
               }}
               placeholder="اكتب استفسارك هنا... (أو اكتب @ لاختيار عميل محدد)"
               rows={1}
-              className="flex-1 max-h-32 min-h-[42px] min-w-0 overflow-y-auto py-2 px-1 text-sm bg-transparent border-0 focus:outline-hidden text-slate-900 assistant-dark:text-white placeholder:text-slate-400 resize-none leading-relaxed"
+              className="flex-1 max-h-32 min-h-[42px] min-w-0 overflow-y-auto py-2 px-1 text-base sm:text-sm bg-transparent border-0 focus:outline-hidden text-slate-900 assistant-dark:text-white placeholder:text-slate-400 resize-none leading-relaxed"
             />
 
             {/* Stop or Send Action Button */}
