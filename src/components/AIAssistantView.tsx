@@ -1,4 +1,4 @@
-import React, { useState, useRef, useEffect, useMemo, useCallback } from "react";
+import React, { useState, useRef, useEffect, useLayoutEffect, useMemo, useCallback } from "react";
 import {
   Sparkles,
   Send,
@@ -187,7 +187,7 @@ export default function AIAssistantView({
 
   // Abort controller ref for stop button
   const abortControllerRef = useRef<AbortController | null>(null);
-  const messagesEndRef = useRef<HTMLDivElement>(null);
+  const displayedConversation = useRef<string | null>(null);
   const inputRef = useRef<HTMLTextAreaElement>(null);
   const chatContainerRef = useRef<HTMLDivElement>(null);
 
@@ -300,14 +300,14 @@ export default function AIAssistantView({
     return activeConversation?.messages || [];
   }, [activeConversation]);
 
-  // Auto scroll to bottom
-  const scrollToBottom = () => {
-    messagesEndRef.current?.scrollIntoView({ behavior: "smooth" });
-  };
-
-  useEffect(() => {
-    scrollToBottom();
-  }, [messages, isLoading]);
+  useLayoutEffect(() => {
+    const panel = chatContainerRef.current;
+    const id = activeConversation?.id;
+    if (!panel || !id) return;
+    const opening = displayedConversation.current !== id;
+    displayedConversation.current = id;
+    panel.scrollTo({ top: panel.scrollHeight, behavior: opening ? "instant" : "smooth" });
+  }, [activeConversation?.id, messages, isLoading]);
 
   // Create New Chat Button
   const handleCreateNewChat = () => {
@@ -1365,7 +1365,6 @@ export default function AIAssistantView({
             </div>
           )}
 
-          <div ref={messagesEndRef} />
         </div>
 
         {notice && (
