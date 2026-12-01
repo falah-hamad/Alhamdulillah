@@ -344,6 +344,8 @@ export default function AccountManagerModal({
   const [companyAddress, setCompanyAddress] = useState(storeSettings.companyAddress || "");
   const [companyDescription, setCompanyDescription] = useState(storeSettings.companyDescription || "");
   const [currency, setCurrency] = useState(storeSettings.currency || "د.ع");
+  const [businessCountry, setBusinessCountry] = useState(storeSettings.businessCountry || "IQ");
+  const [businessType, setBusinessType] = useState(storeSettings.businessType || "general_trade");
   const [signaturePlaceholder, setSignaturePlaceholder] = useState(storeSettings.signaturePlaceholder || "");
   const [logoUploading, setLogoUploading] = useState(false);
   const logoInputRef = useRef<HTMLInputElement>(null);
@@ -356,6 +358,8 @@ export default function AccountManagerModal({
     setCompanyAddress(storeSettings.companyAddress || "");
     setCompanyDescription(storeSettings.companyDescription || "");
     setCurrency(storeSettings.currency || "د.ع");
+    setBusinessCountry(storeSettings.businessCountry || "IQ");
+    setBusinessType(storeSettings.businessType || "general_trade");
     setSignaturePlaceholder(storeSettings.signaturePlaceholder || "");
     setMainSectionsFontSizeDraft(storeSettings.mainSectionsFontSize ?? 17);
   }, [storeSettings]);
@@ -571,6 +575,8 @@ export default function AccountManagerModal({
         companyAddress: companyAddress.trim(),
         companyDescription: companyDescription.trim(),
         currency: currency.trim(),
+        businessCountry,
+        businessType,
         signaturePlaceholder: signaturePlaceholder.trim(),
       }));
       showStoreSettingsToast("تم حفظ هوية المؤسسة والعملة بنجاح.");
@@ -1731,6 +1737,48 @@ export default function AccountManagerModal({
                 <div>
                   <label className="text-xs font-bold text-slate-700 block mb-1">العنوان والمقر الرئيسي</label>
                   <input value={companyAddress} onChange={(e) => setCompanyAddress(e.target.value)} className="w-full px-3 py-2 text-xs border border-slate-300 rounded-lg" />
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                  <div>
+                    <label className="text-xs font-bold text-slate-700 block mb-1">بلد النشاط</label>
+                    <select value={businessCountry} onChange={(e) => setBusinessCountry(e.target.value)} className="w-full px-3 py-2 text-xs border border-slate-300 rounded-lg bg-white">
+                      <option value="IQ">العراق</option>
+                      <option value="SA">السعودية</option>
+                      <option value="JO">الأردن</option>
+                      <option value="KW">الكويت</option>
+                      <option value="AE">الإمارات</option>
+                      <option value="QA">قطر</option>
+                      <option value="BH">البحرين</option>
+                      <option value="OM">عُمان</option>
+                      <option value="YE">اليمن</option>
+                      <option value="EG">مصر</option>
+                      <option value="SY">سوريا</option>
+                      <option value="LB">لبنان</option>
+                      <option value="PS">فلسطين</option>
+                      <option value="SD">السودان</option>
+                      <option value="LY">ليبيا</option>
+                      <option value="TN">تونس</option>
+                      <option value="DZ">الجزائر</option>
+                      <option value="MA">المغرب</option>
+                      <option value="MR">موريتانيا</option>
+                      <option value="SO">الصومال</option>
+                      <option value="DJ">جيبوتي</option>
+                      <option value="KM">جزر القمر</option>
+                    </select>
+                  </div>
+                  <div>
+                    <label className="text-xs font-bold text-slate-700 block mb-1">مجال النشاط</label>
+                    <select value={businessType} onChange={(e) => setBusinessType(e.target.value as typeof businessType)} className="w-full px-3 py-2 text-xs border border-slate-300 rounded-lg bg-white">
+                      <option value="general_trade">تجارة عامة</option>
+                      <option value="pharmacy">صيدلية</option>
+                      <option value="clothing">ملابس وأزياء</option>
+                      <option value="perfumes">عطورات</option>
+                      <option value="furniture">أثاث</option>
+                      <option value="mobile_electronics">موبايلات وإلكترونيات</option>
+                    </select>
+                  </div>
+                  <p className="sm:col-span-2 text-[11px] text-slate-500">هذا الاختيار يحفظ بلد ومجال مؤسستك. تبقى بياناتك الحالية كما هي، وتُضاف خصائص المجال لاحقًا على مراحل.</p>
                 </div>
 
                 <div>
