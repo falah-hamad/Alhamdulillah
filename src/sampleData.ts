@@ -269,6 +269,8 @@ export const defaultSettings: SystemSettings = {
   companyAddress: "بغداد - شارع الرشيد",
   companyDescription: "",
   currency: "د.ع",
+  businessCountry: "IQ",
+  businessType: "general_trade",
   logoUrl: "",
   signaturePlaceholder: "المدير المالي / المحاسب المسؤول",
 };
