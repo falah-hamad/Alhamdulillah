@@ -276,6 +276,14 @@ export interface Payment {
 
 export type Folder = CustomerFolder;
 
+export type BusinessType =
+  | "general_trade"
+  | "pharmacy"
+  | "clothing"
+  | "perfumes"
+  | "furniture"
+  | "mobile_electronics";
+
 export interface SystemSettings {
   userId?: string;
   mainSectionsFontSize?: number;
@@ -284,6 +292,10 @@ export interface SystemSettings {
   companyAddress: string;
   companyDescription?: string;
   currency: string;
+  /** Country selected for this business profile (ISO 3166-1 alpha-2). */
+  businessCountry?: string;
+  /** Primary industry profile selected for this business. */
+  businessType?: BusinessType;
   logoUrl?: string;
   stampUrl?: string;
   signaturePlaceholder?: string;
