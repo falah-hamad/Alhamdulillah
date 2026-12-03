@@ -1,27 +1,43 @@
-import React, { useState } from "react";
+import React, { useEffect, useMemo, useState } from "react";
 import {
-  Home,
-  BookOpen,
-  Users,
-  Package,
-  Truck,
-  DollarSign,
-  BarChart3,
   Activity,
-  Settings,
-  Menu,
-  X,
-  Building2,
-  FolderTree,
-  LogOut,
-  Cloud,
   AlertTriangle,
-  Sparkles,
+  BarChart3,
+  BookOpen,
+  Building2,
+  ChevronDown,
+  Cloud,
   Download,
+  DollarSign,
+  Home,
+  LogOut,
+  Package,
+  Settings,
+  Sparkles,
+  Star,
   StickyNote,
+  Truck,
+  Users,
+  Bell,
+  X,
+  type LucideIcon,
 } from "lucide-react";
 import { SystemSettings } from "../types";
 import { useAuth } from "../contexts/AuthContext";
+
+interface SidebarEntry {
+  id: string;
+  label: string;
+  icon: LucideIcon;
+  action?: "notifications" | "backups";
+}
+
+interface SidebarGroup {
+  id: string;
+  label: string;
+  icon: LucideIcon;
+  entries: SidebarEntry[];
+}
 
 interface SidebarProps {
   currentTab: string;
@@ -32,6 +48,97 @@ interface SidebarProps {
   overdueInvoicesCount?: number;
   onOpenAccountModal?: () => void;
   onOpenAuthModal?: () => void;
+  onOpenNotifications?: () => void;
+  onOpenBackupSettings?: () => void;
+}
+
+const FAVORITES_STORAGE_KEY = "master-sidebar-favorites-v1";
+const EXPANDED_STORAGE_KEY = "master-sidebar-expanded-v1";
+
+const sidebarGroups: SidebarGroup[] = [
+  {
+    id: "home",
+    label: "الرئيسية",
+    icon: Home,
+    entries: [
+      { id: "home", label: "لوحة التحكم وملخص اليوم", icon: Home },
+      { id: "notifications", label: "مركز التنبيهات", icon: Bell, action: "notifications" },
+    ],
+  },
+  {
+    id: "customers",
+    label: "العملاء والحسابات الآجلة",
+    icon: Users,
+    entries: [
+      { id: "customers", label: "بيانات العملاء", icon: Users },
+      { id: "ledger", label: "سجل الديون وكشوف الحساب", icon: BookOpen },
+      { id: "payments", label: "التسديدات والتحصيلات", icon: DollarSign },
+      { id: "overdue", label: "المتأخرون", icon: AlertTriangle },
+    ],
+  },
+  {
+    id: "inventory",
+    label: "المخزون والبضائع",
+    icon: Package,
+    entries: [{ id: "products", label: "قائمة البضائع والتصنيفات", icon: Package }],
+  },
+  {
+    id: "suppliers",
+    label: "الموردون",
+    icon: Truck,
+    entries: [{ id: "suppliers", label: "قائمة الموردين وحساباتهم", icon: Truck }],
+  },
+  {
+    id: "reports",
+    label: "الإحصائيات والتقارير",
+    icon: BarChart3,
+    entries: [{ id: "stats", label: "الإحصائيات", icon: BarChart3 }],
+  },
+  {
+    id: "activity",
+    label: "سجل الحركات",
+    icon: Activity,
+    entries: [{ id: "activityLog", label: "سجل الحركات", icon: Activity }],
+  },
+  {
+    id: "assistant",
+    label: "المساعد الذكي",
+    icon: Sparkles,
+    entries: [{ id: "ai", label: "المساعد الذكي", icon: Sparkles }],
+  },
+  {
+    id: "downloads",
+    label: "التنزيلات والنسخ الاحتياطية",
+    icon: Download,
+    entries: [
+      { id: "downloads", label: "الملفات المنزّلة", icon: Download },
+      { id: "backups", label: "النسخ الاحتياطي والمزامنة", icon: Cloud, action: "backups" },
+    ],
+  },
+  {
+    id: "notes",
+    label: "سجل الملاحظات",
+    icon: StickyNote,
+    entries: [{ id: "notes", label: "سجل الملاحظات", icon: StickyNote }],
+  },
+  {
+    id: "settings",
+    label: "الإعدادات والمؤسسة",
+    icon: Settings,
+    entries: [{ id: "settings", label: "الإعدادات وبيانات المؤسسة", icon: Settings }],
+  },
+];
+
+const allEntries = sidebarGroups.flatMap((group) => group.entries);
+
+function readStoredList(key: string, fallback: string[] = []): string[] {
+  try {
+    const stored = window.localStorage.getItem(key);
+    const parsed = stored ? JSON.parse(stored) : fallback;
+    return Array.isArray(parsed) ? parsed.filter((value): value is string => typeof value === "string") : fallback;
+  } catch {
+    return fallback;
+  }
 }
 
 export default function Sidebar({
@@ -43,10 +150,34 @@ export default function Sidebar({
   overdueInvoicesCount = 0,
   onOpenAccountModal,
   onOpenAuthModal,
+  onOpenNotifications,
+  onOpenBackupSettings,
 }: SidebarProps) {
   const { currentUser, logout } = useAuth();
   const [showLogoutConfirm, setShowLogoutConfirm] = useState(false);
   const [isLoggingOut, setIsLoggingOut] = useState(false);
+  const [favoriteIds, setFavoriteIds] = useState<string[]>(() => readStoredList(FAVORITES_STORAGE_KEY));
+  const [expandedGroups, setExpandedGroups] = useState<string[]>(() => readStoredList(EXPANDED_STORAGE_KEY, ["home"]));
+
+  useEffect(() => {
+    window.localStorage.setItem(FAVORITES_STORAGE_KEY, JSON.stringify(favoriteIds));
+  }, [favoriteIds]);
+
+  useEffect(() => {
+    window.localStorage.setItem(EXPANDED_STORAGE_KEY, JSON.stringify(expandedGroups));
+  }, [expandedGroups]);
+
+  useEffect(() => {
+    const activeGroup = sidebarGroups.find((group) => group.entries.some((entry) => entry.id === currentTab));
+    if (activeGroup) {
+      setExpandedGroups((current) => current.includes(activeGroup.id) ? current : [...current, activeGroup.id]);
+    }
+  }, [currentTab]);
+
+  const favoriteEntries = useMemo(
+    () => allEntries.filter((entry) => favoriteIds.includes(entry.id)),
+    [favoriteIds],
+  );
 
   const handleConfirmLogout = async () => {
     try {
@@ -61,219 +192,165 @@ export default function Sidebar({
     }
   };
 
-  const menuItems = [
-    { id: "home", label: "الرئيسية", icon: Home },
-    { id: "ai", label: "المساعد الذكي (AI)", icon: Sparkles, badge: "جديد" },
-    { id: "ledger", label: "سجل الديون", icon: BookOpen },
-    { id: "overdue", label: "المتأخرين", icon: AlertTriangle },
-    { id: "customers", label: "بيانات العملاء", icon: Users },
-    { id: "products", label: "البضائع", icon: Package },
-    { id: "suppliers", label: "الموردون", icon: Truck },
-    { id: "payments", label: "الدفعات", icon: DollarSign },
-    { id: "stats", label: "الإحصائيات", icon: BarChart3 },
-    { id: "activityLog", label: "سجل الحركات", icon: Activity },
-    { id: "downloads", label: "التنزيلات", icon: Download },
-    { id: "notes", label: "سجل الملاحظات", icon: StickyNote },
-    { id: "settings", label: "الإعدادات", icon: Settings },
-  ];
+  const toggleGroup = (groupId: string) => {
+    setExpandedGroups((current) => current.includes(groupId)
+      ? current.filter((id) => id !== groupId)
+      : [...current, groupId]);
+  };
 
-  const userName = currentUser?.displayName || currentUser?.phoneNumber || currentUser?.email?.split('@')[0] || "المحاسب المعتمد";
+  const toggleFavorite = (entryId: string) => {
+    setFavoriteIds((current) => current.includes(entryId)
+      ? current.filter((id) => id !== entryId)
+      : [...current, entryId]);
+  };
+
+  const openEntry = (entry: SidebarEntry) => {
+    if (entry.action === "notifications") onOpenNotifications?.();
+    else if (entry.action === "backups") {
+      if (currentUser) onOpenBackupSettings?.();
+      else setCurrentTab("settings");
+    }
+    else if (entry.id === "settings" && currentUser) onOpenAccountModal?.();
+    else setCurrentTab(entry.id);
+    setSidebarOpen(false);
+  };
+
+  const renderEntry = (entry: SidebarEntry, nested = false) => {
+    const Icon = entry.icon;
+    const isActive = currentTab === entry.id && entry.action !== "notifications";
+    const isFavorite = favoriteIds.includes(entry.id);
+
+    return (
+      <div key={entry.id} className="group/entry flex items-stretch px-2">
+        <button
+          type="button"
+          id={`sidebar-tab-${entry.id}`}
+          onClick={() => openEntry(entry)}
+          aria-current={isActive ? "page" : undefined}
+          className={`flex min-h-[42px] min-w-0 flex-1 items-center gap-2.5 rounded-lg px-3 text-right leading-5 font-semibold transition-colors ${
+            isActive ? "bg-blue-50 text-blue-700" : "text-slate-600 hover:bg-slate-50 hover:text-slate-900"
+          } ${nested ? "mr-2" : ""}`}
+          style={{ fontSize: `${Math.max(13, (settings.mainSectionsFontSize ?? 17) - (nested ? 1 : 0))}px` }}
+        >
+          <Icon className={`h-[18px] w-[18px] shrink-0 ${isActive ? "text-blue-600" : "text-slate-500"}`} strokeWidth={2.1} />
+          <span className="min-w-0 flex-1 truncate">{entry.label}</span>
+          {entry.id === "overdue" && overdueInvoicesCount > 0 && (
+            <span className="rounded-full bg-rose-600 px-2 py-0.5 text-xs font-bold text-white">{overdueInvoicesCount}</span>
+          )}
+        </button>
+        <button
+          type="button"
+          onClick={() => toggleFavorite(entry.id)}
+          aria-label={isFavorite ? `إزالة ${entry.label} من المفضلة` : `إضافة ${entry.label} إلى المفضلة`}
+          aria-pressed={isFavorite}
+          title={isFavorite ? "إزالة من المفضلة" : "إضافة إلى المفضلة"}
+          className={`mr-1 flex w-8 shrink-0 items-center justify-center rounded-lg transition-colors ${isFavorite ? "text-amber-500" : "text-slate-300 hover:text-amber-500"}`}
+        >
+          <Star className="h-4 w-4" fill={isFavorite ? "currentColor" : "none"} />
+        </button>
+      </div>
+    );
+  };
+
+  const userName = currentUser?.displayName || currentUser?.phoneNumber || currentUser?.email?.split("@")[0] || "المحاسب المعتمد";
   const userInitial = userName.charAt(0).toUpperCase();
 
   return (
     <>
-      {/* Mobile Backdrop */}
       {sidebarOpen && (
-        <div
-          className="fixed inset-0 bg-slate-900/40 backdrop-blur-sm z-40 lg:hidden transition-opacity duration-300 no-print"
-          onClick={() => setSidebarOpen(false)}
-        />
+        <div className="fixed inset-0 z-40 bg-slate-900/40 backdrop-blur-sm transition-opacity duration-300 lg:hidden no-print" onClick={() => setSidebarOpen(false)} />
       )}
 
-      {/* Sidebar Container */}
       <aside
-        className={`app-sidebar fixed inset-y-0 right-0 z-40 w-[min(86vw,22rem)] bg-white text-slate-700 flex flex-col border-l border-slate-200 shadow-sm transition-transform duration-300 lg:static lg:w-[clamp(18rem,24vw,21rem)] lg:translate-x-0 ${
-          sidebarOpen ? "translate-x-0" : "translate-x-full lg:translate-x-0"
-        } no-print`}
+        className={`app-sidebar fixed inset-y-0 right-0 z-40 flex w-[min(86vw,22rem)] flex-col border-l border-slate-200 bg-white text-slate-700 shadow-sm transition-transform duration-300 lg:static lg:w-[clamp(18rem,24vw,21rem)] lg:translate-x-0 ${sidebarOpen ? "translate-x-0" : "translate-x-full lg:translate-x-0"} no-print`}
       >
-        {/* Header / Logo */}
-        <div className="min-h-16 flex items-center justify-between px-4 sm:px-5 border-b border-slate-100 bg-white">
-          <div className="flex items-center gap-3 min-w-0">
-            <div className="p-2.5 bg-blue-600 rounded-xl text-white shadow-sm shrink-0">
-              <Building2 className="w-[18px] h-[18px]" strokeWidth={2.25} />
-            </div>
+        <div className="flex min-h-16 items-center justify-between border-b border-slate-100 bg-white px-4 sm:px-5">
+          <div className="flex min-w-0 items-center gap-3">
+            <div className="shrink-0 rounded-xl bg-blue-600 p-2.5 text-white shadow-sm"><Building2 className="h-[18px] w-[18px]" strokeWidth={2.25} /></div>
             <div className="flex min-w-0 flex-col">
-              <span className="font-bold text-[clamp(0.9rem,1.05vw,1rem)] tracking-tight text-slate-900 line-clamp-1">
-                {settings.companyName || "المحاسب المحترف"}
-              </span>
-              <span className="text-[clamp(0.7rem,0.78vw,0.78rem)] text-blue-600 font-bold flex items-center gap-1">
-                <Cloud className="w-3.5 h-3.5 text-emerald-500 inline shrink-0" />
-                <span>سحابي ومزامن (Firestore)</span>
-              </span>
+              <span className="line-clamp-1 text-[clamp(0.9rem,1.05vw,1rem)] font-bold tracking-tight text-slate-900">{settings.companyName || "نظام ماستر المحاسبي"}</span>
+              <span className="flex items-center gap-1 text-[clamp(0.7rem,0.78vw,0.78rem)] font-bold text-blue-600"><Cloud className="inline h-3.5 w-3.5 shrink-0 text-emerald-500" /><span>سحابي ومزامن (Firestore)</span></span>
             </div>
           </div>
-          <button
-            onClick={() => setSidebarOpen(false)}
-            className="lg:hidden p-1.5 rounded-lg text-slate-400 hover:text-slate-600 hover:bg-slate-100 transition-colors"
-          >
-            <X className="w-5 h-5" />
-          </button>
+          <button type="button" onClick={() => setSidebarOpen(false)} aria-label="إغلاق القائمة" className="rounded-lg p-1.5 text-slate-400 transition-colors hover:bg-slate-100 hover:text-slate-600 lg:hidden"><X className="h-5 w-5" /></button>
         </div>
 
-        {/* Menu Items */}
-        <nav className="flex-1 min-h-0 overflow-y-auto overscroll-contain py-3 sm:py-4 space-y-1">
-          <div className="px-4 sm:px-5 mb-2 text-[clamp(0.72rem,0.85vw,0.82rem)] font-bold text-slate-500 uppercase tracking-wider">
-            القائمة العامة
-          </div>
-          {menuItems.map((item) => {
-            const Icon = item.icon;
-            const isActive = currentTab === item.id;
+        <nav aria-label="القائمة الجانبية الرئيسية" className="flex-1 min-h-0 space-y-1 overflow-y-auto overscroll-contain py-3 sm:py-4">
+          {favoriteEntries.length > 0 && (
+            <section aria-label="المفضلة" className="mb-2">
+              <div className="flex items-center gap-2 px-4 py-2 text-sm font-extrabold text-amber-700"><Star className="h-4 w-4" fill="currentColor" />المفضلة</div>
+              {favoriteEntries.map((entry) => renderEntry(entry))}
+            </section>
+          )}
+
+          {sidebarGroups.map((group) => {
+            const GroupIcon = group.icon;
+            const visibleEntries = group.entries.filter((entry) => !favoriteIds.includes(entry.id));
+            if (visibleEntries.length === 0) return null;
+            const expanded = expandedGroups.includes(group.id);
+            const hasActiveEntry = group.entries.some((entry) => entry.id === currentTab);
             return (
-              <button
-                key={item.id}
-                id={`sidebar-tab-${item.id}`}
-                onClick={() => {
-                  // Signed-in users open the unified account-management experience from Settings.
-                  // Guests keep access to the existing local/system settings screen.
-                  if (item.id === "settings" && currentUser) {
-                    onOpenAccountModal?.();
-                  } else {
-                    setCurrentTab(item.id);
-                  }
-                  setSidebarOpen(false); // Close sidebar on mobile
-                }}
-                className={`w-full min-h-[46px] flex items-center gap-3 px-4 sm:px-5 py-2.5 leading-5 font-semibold transition-all border-r-4 ${
-                  isActive
-                    ? "bg-blue-50/80 text-blue-700 border-blue-600 font-bold"
-                    : "text-slate-600 hover:text-slate-900 hover:bg-slate-50 border-transparent"
-                }`}
-                style={{ fontSize: `${settings.mainSectionsFontSize ?? 17}px` }}
-              >
-                <Icon className={`w-[18px] h-[18px] shrink-0 ${isActive ? "text-blue-600" : "text-slate-500"}`} strokeWidth={2.2} />
-                <div className="flex items-center justify-between flex-1">
-                  <span>{item.label}</span>
-                  {(item as any).badge && (
-                    <span className="px-2 py-0.5 text-[clamp(0.68rem,0.76vw,0.75rem)] font-bold rounded-full bg-gradient-to-r from-blue-600 to-indigo-600 text-white shadow-xs">
-                      {(item as any).badge}
-                    </span>
-                  )}
-                  {(item.id === "home" || item.id === "overdue") && overdueInvoicesCount > 0 && (
-                    <span className="px-2 py-0.5 text-[clamp(0.7rem,0.8vw,0.78rem)] font-bold rounded-full bg-rose-600 text-white animate-pulse">
-                      {overdueInvoicesCount}
-                    </span>
-                  )}
-                </div>
-              </button>
+              <section key={group.id} className="px-2">
+                <button
+                  type="button"
+                  onClick={() => toggleGroup(group.id)}
+                  aria-expanded={expanded}
+                  aria-controls={`sidebar-group-${group.id}`}
+                  className={`flex min-h-[44px] w-full items-center gap-2.5 rounded-xl px-3 text-right text-sm font-extrabold transition-colors ${hasActiveEntry ? "text-blue-700" : "text-slate-700 hover:bg-slate-50"}`}
+                >
+                  <GroupIcon className={`h-[18px] w-[18px] shrink-0 ${hasActiveEntry ? "text-blue-600" : "text-slate-500"}`} strokeWidth={2.1} />
+                  <span className="min-w-0 flex-1 truncate">{group.label}</span>
+                  {group.id === "customers" && overdueInvoicesCount > 0 && <span className="rounded-full bg-rose-100 px-2 py-0.5 text-xs font-bold text-rose-700">{overdueInvoicesCount}</span>}
+                  <ChevronDown className={`h-4 w-4 shrink-0 text-slate-400 transition-transform ${expanded ? "rotate-180" : ""}`} />
+                </button>
+                {expanded && (
+                  <div id={`sidebar-group-${group.id}`} className="mt-1 space-y-1 border-r border-slate-100 pr-1">
+                    {visibleEntries.map((entry) => renderEntry(entry, true))}
+                  </div>
+                )}
+              </section>
             );
           })}
         </nav>
 
-        {/* User Account & Logout Footer */}
-        <div className="p-3 sm:p-4 border-t border-slate-100 bg-slate-50 text-right space-y-2 shrink-0">
+        <div className="shrink-0 space-y-2 border-t border-slate-100 bg-slate-50 p-3 text-right sm:p-4">
           {currentUser ? (
             <>
               <div className="flex items-center justify-between gap-2">
-                <button
-                  type="button"
-                  onClick={() => onOpenAccountModal?.()}
-                  id="sidebar-btn-profile"
-                  title="إدارة الحساب والملف الشخصي والأمان"
-                  className="flex items-center gap-2.5 min-w-0 flex-1 p-1 -m-1 rounded-lg hover:bg-slate-200/60 transition-colors text-right cursor-pointer group"
-                >
-                  <div className="w-9 h-9 rounded-full bg-blue-600 text-white flex items-center justify-center font-bold text-sm shrink-0 shadow-sm overflow-hidden group-hover:ring-2 group-hover:ring-blue-400">
-                    {currentUser?.photoURL ? (
-                      <img
-                        src={currentUser.photoURL}
-                        alt="avatar"
-                        className="w-full h-full object-cover"
-                        referrerPolicy="no-referrer"
-                      />
-                    ) : (
-                      userInitial
-                    )}
+                <button type="button" onClick={() => onOpenAccountModal?.()} id="sidebar-btn-profile" title="إدارة الحساب والملف الشخصي والأمان" className="group flex min-w-0 flex-1 cursor-pointer items-center gap-2.5 rounded-lg p-1 -m-1 text-right transition-colors hover:bg-slate-200/60">
+                  <div className="flex h-9 w-9 shrink-0 items-center justify-center overflow-hidden rounded-full bg-blue-600 text-sm font-bold text-white shadow-sm group-hover:ring-2 group-hover:ring-blue-400">
+                    {currentUser.photoURL ? <img src={currentUser.photoURL} alt="الصورة الشخصية" className="h-full w-full object-cover" referrerPolicy="no-referrer" /> : userInitial}
                   </div>
                   <div className="min-w-0">
-                    <div className="text-[clamp(0.82rem,0.9vw,0.9rem)] font-bold text-slate-800 leading-tight truncate group-hover:text-blue-700">
-                      {userName}
-                    </div>
-                    <div className="text-[clamp(0.7rem,0.76vw,0.76rem)] text-emerald-700 font-bold flex items-center gap-1 mt-0.5">
-                      <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-ping" />
-                      <span>متصل ومزامن</span>
-                    </div>
+                    <div className="truncate text-[clamp(0.82rem,0.9vw,0.9rem)] font-bold leading-tight text-slate-800 group-hover:text-blue-700">{userName}</div>
+                    <div className="mt-0.5 flex items-center gap-1 text-[clamp(0.7rem,0.76vw,0.76rem)] font-bold text-emerald-700"><span className="h-1.5 w-1.5 animate-ping rounded-full bg-emerald-500" /><span>متصل ومزامن</span></div>
                   </div>
                 </button>
-
-                <button
-                  onClick={() => setShowLogoutConfirm(true)}
-                  id="sidebar-btn-logout"
-                  title="تسجيل الخروج من الحساب"
-                  className="p-1.5 text-slate-400 hover:text-rose-600 hover:bg-rose-50 rounded-lg transition-colors cursor-pointer shrink-0"
-                >
-                  <LogOut className="w-[18px] h-[18px]" strokeWidth={2.2} />
-                </button>
+                <button type="button" onClick={() => setShowLogoutConfirm(true)} id="sidebar-btn-logout" title="تسجيل الخروج من الحساب" aria-label="تسجيل الخروج" className="shrink-0 cursor-pointer rounded-lg p-1.5 text-slate-400 transition-colors hover:bg-rose-50 hover:text-rose-600"><LogOut className="h-[18px] w-[18px]" strokeWidth={2.2} /></button>
               </div>
-
-              {(currentUser?.email || currentUser?.phoneNumber) && (
-                <div className="text-[clamp(0.72rem,0.78vw,0.8rem)] text-slate-500 font-mono truncate px-1" dir="ltr">
-                  {currentUser.phoneNumber || currentUser.email}
-                </div>
-              )}
+              {(currentUser.email || currentUser.phoneNumber) && <div className="truncate px-1 font-mono text-[clamp(0.72rem,0.78vw,0.8rem)] text-slate-500" dir="ltr">{currentUser.phoneNumber || currentUser.email}</div>}
             </>
           ) : (
             <div className="space-y-1.5">
-              <button
-                type="button"
-                onClick={() => onOpenAuthModal?.()}
-                id="sidebar-btn-login"
-                className="w-full py-2 px-2.5 bg-blue-600 hover:bg-blue-700 text-white rounded-xl text-xs font-bold transition-all shadow-xs flex items-center justify-center gap-2 cursor-pointer"
-              >
-                <Cloud className="w-3.5 h-3.5" />
-                <span>تسجيل الدخول / ربط السحابة</span>
-              </button>
-              <p className="text-[10px] text-slate-400 text-center font-medium">
-                الوضع المحلي مفعل (الحفظ بذاكرة المتصفح)
-              </p>
+              <button type="button" onClick={() => onOpenAuthModal?.()} id="sidebar-btn-login" className="flex w-full cursor-pointer items-center justify-center gap-2 rounded-xl bg-blue-600 px-2.5 py-2 text-xs font-bold text-white shadow-sm transition-all hover:bg-blue-700"><Cloud className="h-3.5 w-3.5" /><span>تسجيل الدخول / ربط السحابة</span></button>
+              <p className="text-center text-[10px] font-medium text-slate-400">الوضع المحلي مفعل (الحفظ بذاكرة المتصفح)</p>
             </div>
           )}
         </div>
       </aside>
 
-      {/* Confirmation Dialog for Logout */}
       {showLogoutConfirm && (
-        <div className="fixed inset-0 z-70 flex items-center justify-center p-4 bg-slate-950/70 backdrop-blur-xs font-sans" dir="rtl">
-          <div className="bg-white w-full max-w-sm rounded-2xl shadow-2xl border border-slate-200 p-6 space-y-4 animate-in fade-in zoom-in-95 duration-150">
-            <div className="w-12 h-12 rounded-2xl bg-amber-100 text-amber-600 flex items-center justify-center mx-auto">
-              <LogOut className="w-6 h-6" />
-            </div>
-
-            <div className="text-center space-y-1.5">
+        <div className="fixed inset-0 z-[70] flex items-center justify-center bg-slate-950/70 p-4 font-sans backdrop-blur-xs" dir="rtl">
+          <div className="w-full max-w-sm space-y-4 rounded-2xl border border-slate-200 bg-white p-6 shadow-2xl">
+            <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-2xl bg-amber-100 text-amber-600"><LogOut className="h-6 w-6" /></div>
+            <div className="space-y-1.5 text-center">
               <h3 className="text-base font-bold text-slate-900">تسجيل الخروج</h3>
-              <p className="text-xs text-slate-600 font-medium">
-                هل أنت متأكد من رغبتك في تسجيل الخروج؟
-              </p>
-              <div className="p-3 bg-emerald-50 rounded-xl border border-emerald-200 text-[11px] text-emerald-800 leading-relaxed font-bold">
-                ✓ جميع بياناتك وفواتيرك المحاسبية محفوظة ومؤمنة تماماً في السحابة، ويمكنك العودة إليها في أي وقت بمجرد تسجيل الدخول مجدداً.
-              </div>
+              <p className="text-xs font-medium text-slate-600">هل أنت متأكد من رغبتك في تسجيل الخروج؟</p>
+              <div className="rounded-xl border border-emerald-200 bg-emerald-50 p-3 text-[11px] font-bold leading-relaxed text-emerald-800">✓ جميع بياناتك وفواتيرك المحاسبية محفوظة ومؤمنة في السحابة، ويمكنك العودة إليها عند تسجيل الدخول مجدداً.</div>
             </div>
-
             <div className="flex items-center gap-2.5 pt-2">
-              <button
-                type="button"
-                onClick={() => setShowLogoutConfirm(false)}
-                disabled={isLoggingOut}
-                className="flex-1 py-2.5 bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-bold rounded-xl transition-colors cursor-pointer disabled:opacity-50"
-              >
-                إلغاء
-              </button>
-              <button
-                type="button"
-                onClick={handleConfirmLogout}
-                disabled={isLoggingOut}
-                id="sidebar-btn-confirm-logout"
-                className="flex-1 py-2.5 bg-rose-600 hover:bg-rose-700 text-white text-xs font-bold rounded-xl transition-colors cursor-pointer shadow-xs disabled:opacity-50"
-              >
-                {isLoggingOut ? "جاري الخروج..." : "تأكيد الخروج"}
-              </button>
+              <button type="button" onClick={handleConfirmLogout} disabled={isLoggingOut} id="sidebar-btn-confirm-logout" className="flex-1 cursor-pointer rounded-xl bg-rose-600 px-4 py-2.5 text-xs font-bold text-white transition-colors hover:bg-rose-700 disabled:opacity-60">{isLoggingOut ? "جاري تسجيل الخروج..." : "نعم، تسجيل الخروج"}</button>
+              <button type="button" onClick={() => setShowLogoutConfirm(false)} disabled={isLoggingOut} className="flex-1 cursor-pointer rounded-xl border border-slate-200 bg-slate-100 px-4 py-2.5 text-xs font-bold text-slate-700 transition-colors hover:bg-slate-200 disabled:opacity-60">إلغاء</button>
             </div>
           </div>
         </div>

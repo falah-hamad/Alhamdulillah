@@ -197,6 +197,7 @@ export default function App() {
   }, []);
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [isAccountModalOpen, setIsAccountModalOpen] = useState(false);
+  const [accountModalInitialTab, setAccountModalInitialTab] = useState<string | null>(null);
   const [isAuthModalOpen, setIsAuthModalOpen] = useState(false);
   const [isNotificationCenterOpen, setIsNotificationCenterOpen] = useState(false);
   const [notificationsList, setNotificationsList] = useState<AppNotification[]>([]);
@@ -685,8 +686,16 @@ export default function App() {
         sidebarOpen={sidebarOpen}
         setSidebarOpen={setSidebarOpen}
         overdueInvoicesCount={overdueDebtorsCount}
-        onOpenAccountModal={() => setIsAccountModalOpen(true)}
+        onOpenAccountModal={() => {
+          setAccountModalInitialTab(null);
+          setIsAccountModalOpen(true);
+        }}
         onOpenAuthModal={() => setIsAuthModalOpen(true)}
+        onOpenNotifications={() => setIsNotificationCenterOpen(true)}
+        onOpenBackupSettings={() => {
+          setAccountModalInitialTab("backup_sync");
+          setIsAccountModalOpen(true);
+        }}
       />
 
       {showLedgerLeaveDialog && ledgerLeaveGuard?.dirty && (
@@ -1115,7 +1124,11 @@ export default function App() {
         {/* User Account Manager Modal */}
         <AccountManagerModal
           isOpen={isAccountModalOpen}
-          onClose={() => setIsAccountModalOpen(false)}
+          onClose={() => {
+            setIsAccountModalOpen(false);
+            setAccountModalInitialTab(null);
+          }}
+          initialTab={accountModalInitialTab ?? undefined}
           storeSettings={settings}
           updateSettings={updateSettings}
           onNavigateToSettings={() => setCurrentTab("settings")}

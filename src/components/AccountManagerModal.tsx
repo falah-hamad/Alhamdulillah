@@ -70,6 +70,7 @@ import { fetchUserAISettings, persistAISettings, fetchUserConversations, removeC
 interface AccountManagerModalProps {
   isOpen: boolean;
   onClose: () => void;
+  initialTab?: string;
   storeSettings: SystemSettings;
   updateSettings: (settings: SystemSettings) => void;
   onNavigateToSettings?: () => void;
@@ -190,6 +191,7 @@ const PRESET_AVATARS = [
 export default function AccountManagerModal({
   isOpen,
   onClose,
+  initialTab,
   storeSettings,
   updateSettings,
   onNavigateToSettings,
@@ -222,6 +224,9 @@ export default function AccountManagerModal({
   const [accountBranchesOpen, setAccountBranchesOpen] = useState(false);
   const [activeAccountGroup, setActiveAccountGroup] = useState<string | null>(null);
   const [assistantBranchesOpen, setAssistantBranchesOpen] = useState(false);
+  useEffect(() => {
+    if (isOpen && initialTab) setActiveTab(initialTab as TabType);
+  }, [isOpen, initialTab]);
   useEffect(() => {
     const handleOpenSettingsTab = (event: Event) => {
       const tab = (event as CustomEvent<string>).detail;
