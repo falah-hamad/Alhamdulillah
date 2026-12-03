@@ -63,31 +63,42 @@ const sidebarGroups: SidebarGroup[] = [
     icon: Home,
     entries: [
       { id: "home", label: "لوحة التحكم وملخص اليوم", icon: Home },
-      { id: "notifications", label: "مركز التنبيهات", icon: Bell, action: "notifications" },
+      { id: "notifications", label: "التنبيهات", icon: Bell, action: "notifications" },
     ],
+  },
+  // Sales currently uses the existing debt ledger for invoices and credit sales.
+  // The remaining sales workflows stay out of navigation until they have real screens.
+  {
+    id: "sales",
+    label: "المبيعات",
+    icon: DollarSign,
+    entries: [
+      { id: "ledger", label: "فواتير البيع والبيع الآجل", icon: BookOpen },
+    ],
+  },
+  // Product management already includes category management, stock movement,
+  // low-stock thresholds, and the inventory trash actions.
+  {
+    id: "inventory",
+    label: "المخزون والبضائع",
+    icon: Package,
+    entries: [{ id: "products", label: "قائمة البضائع والتصنيفات والمخزون", icon: Package }],
   },
   {
     id: "customers",
-    label: "العملاء والحسابات الآجلة",
+    label: "العملاء",
     icon: Users,
     entries: [
       { id: "customers", label: "بيانات العملاء", icon: Users },
-      { id: "ledger", label: "سجل الديون وكشوف الحساب", icon: BookOpen },
       { id: "payments", label: "التسديدات والتحصيلات", icon: DollarSign },
       { id: "overdue", label: "المتأخرون", icon: AlertTriangle },
     ],
   },
   {
-    id: "inventory",
-    label: "المخزون والبضائع",
-    icon: Package,
-    entries: [{ id: "products", label: "قائمة البضائع والتصنيفات", icon: Package }],
-  },
-  {
     id: "suppliers",
     label: "الموردون",
     icon: Truck,
-    entries: [{ id: "suppliers", label: "قائمة الموردين وحساباتهم", icon: Truck }],
+    entries: [{ id: "suppliers", label: "قائمة الموردين وكشوف حسابهم", icon: Truck }],
   },
   {
     id: "finance",
@@ -97,7 +108,7 @@ const sidebarGroups: SidebarGroup[] = [
   },
   {
     id: "reports",
-    label: "الإحصائيات والتقارير",
+    label: "التقارير",
     icon: BarChart3,
     entries: [{ id: "stats", label: "الإحصائيات", icon: BarChart3 }],
   },
@@ -118,8 +129,8 @@ const sidebarGroups: SidebarGroup[] = [
     label: "التنزيلات والنسخ الاحتياطية",
     icon: Download,
     entries: [
-      { id: "downloads", label: "الملفات المنزّلة", icon: Download },
-      { id: "backups", label: "النسخ الاحتياطي والمزامنة", icon: Cloud, action: "backups" },
+      { id: "downloads", label: "الملفات والتقارير المنزّلة", icon: Download },
+      { id: "backups", label: "النسخ الاحتياطية والمزامنة", icon: Cloud, action: "backups" },
     ],
   },
   {
@@ -130,13 +141,16 @@ const sidebarGroups: SidebarGroup[] = [
   },
   {
     id: "settings",
-    label: "الإعدادات والمؤسسة",
+    label: "الإعدادات",
     icon: Settings,
-    entries: [{ id: "settings", label: "الإعدادات وبيانات المؤسسة", icon: Settings }],
+    entries: [{ id: "settings", label: "إعدادات النظام وبيانات المؤسسة", icon: Settings }],
   },
 ];
 
-const allEntries = sidebarGroups.flatMap((group) => group.entries);
+// Empty groups are intentionally omitted: they represent workflows that do not
+// yet exist in this build and must not look like working destinations.
+const visibleSidebarGroups = sidebarGroups.filter((group) => group.entries.length > 0);
+const allEntries = visibleSidebarGroups.flatMap((group) => group.entries);
 
 function readStoredList(key: string, fallback: string[] = []): string[] {
   try {
@@ -175,7 +189,7 @@ export default function Sidebar({
   }, [expandedGroups]);
 
   useEffect(() => {
-    const activeGroup = sidebarGroups.find((group) => group.entries.some((entry) => entry.id === currentTab));
+    const activeGroup = visibleSidebarGroups.find((group) => group.entries.some((entry) => entry.id === currentTab));
     if (activeGroup) {
       setExpandedGroups((current) => current.includes(activeGroup.id) ? current : [...current, activeGroup.id]);
     }
@@ -217,7 +231,6 @@ export default function Sidebar({
       if (currentUser) onOpenBackupSettings?.();
       else setCurrentTab("settings");
     }
-    else if (entry.id === "settings" && currentUser) onOpenAccountModal?.();
     else setCurrentTab(entry.id);
     setSidebarOpen(false);
   };
@@ -290,7 +303,7 @@ export default function Sidebar({
             </section>
           )}
 
-          {sidebarGroups.map((group) => {
+          {visibleSidebarGroups.map((group) => {
             const GroupIcon = group.icon;
             const visibleEntries = group.entries.filter((entry) => !favoriteIds.includes(entry.id));
             if (visibleEntries.length === 0) return null;
