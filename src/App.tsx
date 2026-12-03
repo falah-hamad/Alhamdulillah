@@ -54,6 +54,7 @@ import OverdueDebtorsView from "./components/OverdueDebtorsView";
 import { deriveLedgerPayments, getCustomerLedgerTotals } from "./lib/debtLedgerSources";
 import AIAssistantView from "./components/AIAssistantView";
 import { formatThousands } from "./utils/numberFormatting";
+import GeneralLedgerView from "./components/GeneralLedgerView";
 
 
 
@@ -765,6 +766,7 @@ export default function App() {
                 {currentTab === "products" && "جرد البضائع والمستودع"}
                 {currentTab === "suppliers" && "حسابات الموردين والمشتريات"}
                 {currentTab === "payments" && "سجل المقبوضات والدفعات"}
+                {currentTab === "finance" && "الحسابات والمالية"}
                 {currentTab === "stats" && "التقارير البيانية والإحصائيات"}
                 {currentTab === "activityLog" && "سجل الحركات"}
                 {currentTab === "downloads" && "التنزيلات"}
@@ -1084,6 +1086,8 @@ export default function App() {
           )}
 
           {currentTab === "activityLog" && <ActivityLogView customers={activeCustomers} folders={folders} products={products} invoices={activeInvoices} payments={activePayments} changeLogs={changeLogs} suppliers={suppliers} currency={settings.currency} />}
+
+          {currentTab === "finance" && <GeneralLedgerView currency={settings.currency} />}
 
           {currentTab === "stats" && (
             <StatsView

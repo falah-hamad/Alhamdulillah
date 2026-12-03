@@ -13,6 +13,7 @@ import {
   LogOut,
   Package,
   Settings,
+  Scale,
   Sparkles,
   Star,
   StickyNote,
@@ -87,6 +88,12 @@ const sidebarGroups: SidebarGroup[] = [
     label: "الموردون",
     icon: Truck,
     entries: [{ id: "suppliers", label: "قائمة الموردين وحساباتهم", icon: Truck }],
+  },
+  {
+    id: "finance",
+    label: "الحسابات والمالية",
+    icon: Scale,
+    entries: [{ id: "finance", label: "دليل الحسابات والتقارير", icon: Scale }],
   },
   {
     id: "reports",
