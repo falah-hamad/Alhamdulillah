@@ -72,9 +72,7 @@ const sidebarGroups: SidebarGroup[] = [
     id: "sales",
     label: "المبيعات",
     icon: DollarSign,
-    entries: [
-      { id: "ledger", label: "فواتير البيع والبيع الآجل", icon: BookOpen },
-    ],
+    entries: [{ id: "invoices", label: "فواتير البيع والمبيعات الآجلة", icon: BookOpen }],
   },
   // Product management already includes category management, stock movement,
   // low-stock thresholds, and the inventory trash actions.
@@ -90,6 +88,7 @@ const sidebarGroups: SidebarGroup[] = [
     icon: Users,
     entries: [
       { id: "customers", label: "بيانات العملاء", icon: Users },
+      { id: "ledger", label: "الحسابات وكشوف الحساب", icon: BookOpen },
       { id: "payments", label: "التسديدات والتحصيلات", icon: DollarSign },
       { id: "overdue", label: "المتأخرون", icon: AlertTriangle },
     ],

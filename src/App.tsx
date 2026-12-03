@@ -42,6 +42,7 @@ import { saveDownloadAnchorToDevice, trackDownloadAnchor } from "./lib/downloads
 import Sidebar from "./components/Sidebar";
 import DashboardView from "./components/DashboardView";
 import LedgerView from "./components/LedgerView";
+import InvoicesView from "./components/InvoicesView";
 import CustomersView from "./components/CustomersView";
 import ProductsView from "./components/ProductsView";
 import SuppliersView from "./components/SuppliersView";
@@ -759,7 +760,8 @@ export default function App() {
                 {currentTab === "home" && "لوحة تحكم الرئيسية"}
                 {currentTab === "ai" && "المساعد المالي والمحاسبي الذكي (AI)"}
 
-                {currentTab === "ledger" && "فواتير البيع والبيع الآجل وكشوف الحساب"}
+                {currentTab === "invoices" && "فواتير البيع والمبيعات الآجلة"}
+                {currentTab === "ledger" && "الحسابات وكشوف الحساب"}
                 {currentTab === "overdue" && "قسم الزبائن المتأخرين عن السداد"}
                 {currentTab === "folders" && "مدير المجلدات والملفات (File Manager)"}
                 {currentTab === "customers" && "بيانات العملاء"}
@@ -942,6 +944,15 @@ export default function App() {
                 setLedgerTargetCustomerId(customerId);
                 setLedgerTargetInvoiceId(null);
               }}
+            />
+          )}
+
+          {currentTab === "invoices" && (
+            <InvoicesView
+              invoices={activeInvoices}
+              settings={settings}
+              deleteInvoice={deleteInvoice}
+              onSelectInvoiceForLedger={handleSelectInvoiceForLedger}
             />
           )}
 
