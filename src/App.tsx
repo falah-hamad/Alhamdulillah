@@ -56,6 +56,9 @@ import { deriveLedgerPayments, getCustomerLedgerTotals } from "./lib/debtLedgerS
 import AIAssistantView from "./components/AIAssistantView";
 import { formatThousands } from "./utils/numberFormatting";
 import PurchaseWorkflowView, { PURCHASE_PAGES, type PurchasePage } from "./components/PurchaseWorkflowView";
+import AgingReportView from "./components/AgingReportView";
+import { AGING_PAGES, agingPageEnabled, type AgingPage } from "./lib/agingReports";
+import { LEGACY_ENABLED_MODULES } from "./lib/businessSetup";
 import StoreTasksView from "./components/StoreTasksView";
 import WorkspaceOverview from "./components/WorkspaceOverview";
 import { financePage, FINANCE_PAGES, WORKSPACE_PAGES, type WorkspacePage } from "./lib/workspaceNavigation";
@@ -129,6 +132,10 @@ export default function App() {
   const operationRoutes = operationalRoutes(settings);
   const finance = financePage(currentTab);
   const purchasePage = Object.hasOwn(PURCHASE_PAGES, currentTab) ? currentTab as PurchasePage : undefined;
+  const [initialLedgerMode, setInitialLedgerMode] = useState<"vertical" | "accounting">("vertical");
+  const [purchaseTarget, setPurchaseTarget] = useState<{ supplierId: string; orderId: string }>();
+  const agingPage = Object.hasOwn(AGING_PAGES, currentTab) ? currentTab as AgingPage : undefined;
+  const allowAging = agingPage && agingPageEnabled(agingPage, settings.businessSetup?.enabledModules ?? LEGACY_ENABLED_MODULES);
   const workspace = Object.hasOwn(WORKSPACE_PAGES, currentTab) ? currentTab as WorkspacePage : undefined;
   const enabled = (module: "inventory" | "suppliers" | "finance") => settings.businessSetup?.enabledModules?.includes(module) ?? true;
   const workspaceAllowed = workspace === "today" || (workspace === "stock-movements" ? enabled("inventory") : enabled("suppliers"));
@@ -137,6 +144,7 @@ export default function App() {
   useEffect(() => {
     if ((Object.hasOwn(OPERATION_TITLES, currentTab) && !selectedOperation)
       || (purchasePage && (!enabled("inventory") || !enabled("suppliers")))
+      || (agingPage && !allowAging)
       || (workspace && !workspaceAllowed)
       || (productLanding && !enabled("inventory"))
       || (finance && !enabled("finance"))) setCurrentTabRaw("settings");
@@ -159,7 +167,7 @@ export default function App() {
   }, []);
   guardedNavigationRef.current = requestLedgerNavigation;
   const setCurrentTab = useCallback((next: React.SetStateAction<string>) => {
-    const action = () => setCurrentTabRaw(next);
+    const action = () => { setInitialLedgerMode("vertical"); setPurchaseTarget(undefined); setCurrentTabRaw(next); };
     if (typeof next === "string" && next === currentTab) return;
     requestLedgerNavigation(action);
   }, [currentTab, requestLedgerNavigation]);
@@ -815,6 +823,7 @@ export default function App() {
                 {currentTab === "payments" && "سجل المقبوضات والدفعات"}
                 {finance?.[1]}
                 {workspace && WORKSPACE_PAGES[workspace]}
+                {agingPage && AGING_PAGES[agingPage].title}
                 {currentTab === "tasks" && "المهام"}
                 {purchasePage && PURCHASE_PAGES[purchasePage][1]}
                 {productLanding === "categories" && "تصنيفات البضائع"}
@@ -1088,6 +1097,7 @@ export default function App() {
               restoreCustomer={restoreCustomer}
               permanentDeleteCustomer={permanentDeleteCustomer}
               onOpenNewCustomerModal={handleOpenNewCustomerDashboard}
+              initialLedgerMode={initialLedgerMode}
               targetCustomerId={ledgerTargetCustomerId}
               targetInvoiceId={ledgerTargetInvoiceId}
               selectionStorageScope={currentUser?.uid || (isGuest ? "guest" : "local")}
@@ -1135,8 +1145,27 @@ export default function App() {
 
           {currentTab === "tasks" && <StoreTasksView key={currentUser?.uid ?? "guest"} uid={currentUser?.uid} />}
           {purchasePage && enabled("inventory") && enabled("suppliers") && (
-            <PurchaseWorkflowView key={purchasePage} page={purchasePage} suppliers={suppliers} products={products} currency={settings.currency} save={savePurchaseAction} />
+            <PurchaseWorkflowView initialInvoice={purchasePage === "purchase-invoices" ? purchaseTarget : undefined} key={purchasePage} page={purchasePage} suppliers={suppliers} products={products} currency={settings.currency} save={savePurchaseAction} />
           )}
+          {agingPage && allowAging && <AgingReportView key={agingPage} page={agingPage} customers={activeCustomers} invoices={activeInvoices}
+            suppliers={suppliers} currency={settings.currency} syncing={isCloudSyncing} onOpenLegacy={() => setCurrentTab("suppliers")}
+            onOpen={row => {
+              if (agingPage === "payable-aging" && row.documentId) {
+                const orderId = row.documentId;
+                requestLedgerNavigation(() => {
+                  setPurchaseTarget({ supplierId: row.partyId, orderId });
+                  setCurrentTabRaw("purchase-invoices");
+                });
+              } else {
+                requestLedgerNavigation(() => {
+                  setCustomerDataTableReturnRequested(false);
+                  setLedgerTargetCustomerId(row.partyId);
+                  setLedgerTargetInvoiceId(row.documentId ?? null);
+                  setInitialLedgerMode(row.documentId ? "vertical" : "accounting");
+                  setCurrentTabRaw("ledger");
+                });
+              }
+            }} />}
           {workspace && workspaceAllowed && <WorkspaceOverview key={workspace} mode={workspace} invoices={activeInvoices} payments={activePayments} products={products} suppliers={suppliers} currency={settings.currency} />}
 
           {(currentTab === "products" || (productLanding && enabled("inventory"))) && (
@@ -1371,6 +1400,7 @@ interface LedgerWrapperProps {
   permanentDeleteFolder?: any;
   onOpenNewCustomerModal: any;
   targetCustomerId: string | null;
+  initialLedgerMode?: "vertical" | "accounting";
   targetInvoiceId: string | null;
   selectionStorageScope: string;
   onReturnToCustomerDataTable?: () => void;
@@ -1412,6 +1442,7 @@ function LedgerWrapper({
   permanentDeleteCustomer,
   onOpenNewCustomerModal,
   targetCustomerId,
+  initialLedgerMode,
   targetInvoiceId,
   selectionStorageScope,
   onReturnToCustomerDataTable,
@@ -1470,6 +1501,7 @@ function LedgerWrapper({
 
   return (
     <LedgerViewIntercepted
+      initialLedgerMode={initialLedgerMode}
       customers={customers}
       products={products}
       invoices={invoices}

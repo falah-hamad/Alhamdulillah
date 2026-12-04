@@ -29,19 +29,22 @@ const canAct = (order: PurchaseOrder, mode: typeof PURCHASE_PAGES[PurchasePage][
   : mode === "return" ? order.lines.some(l => l.received > l.returned)
   : mode === "payment" ? Boolean(order.invoice && purchaseTotals(order).remaining > 0) : false;
 
-export default function PurchaseWorkflowView({ page, suppliers, products, currency, save }: {
+export default function PurchaseWorkflowView({ page, suppliers, products, currency, save, initialInvoice }: {
   key?: string; page: PurchasePage; suppliers: Supplier[]; products: Product[]; currency: string;
+  initialInvoice?: { supplierId: string; orderId: string };
   save: (supplierId: string, action: PurchaseAction) => Promise<void>;
 }) {
   const [mode, title] = PURCHASE_PAGES[page];
   const availableSuppliers = suppliers.filter(s => !s.isDeleted);
-  const [supplierId, setSupplierId] = useState("");
+  const [supplierId, setSupplierId] = useState(initialInvoice?.supplierId ?? "");
+  const [focusInvoice, setFocusInvoice] = useState(initialInvoice?.orderId ?? "");
   const [orderId, setOrderId] = useState("");
   const [productId, setProductId] = useState("");
   const [quantity, setQuantity] = useState("1");
   const [unitCost, setUnitCost] = useState("");
   const [lines, setLines] = useState<Extract<PurchaseAction, { type: "create" }>["lines"]>([]);
   const [reference, setReference] = useState("");
+  const [dueDate, setDueDate] = useState("");
   const [amount, setAmount] = useState("");
   const [quantities, setQuantities] = useState<Record<string, string>>({});
   const [busy, setBusy] = useState(false);
@@ -50,7 +53,7 @@ export default function PurchaseWorkflowView({ page, suppliers, products, curren
   const supplier = availableSuppliers.find(s => s.id === supplierId);
   const orders = supplier?.purchaseOrders ?? [];
   const order = orders.find(o => o.id === orderId);
-  const visibleOrders = orders.filter(o => mode === "create" || canAct(o, mode) || (mode === "invoice" ? o.invoice : o.events.some(e => e.type === mode)));
+  const visibleOrders = orders.filter(o => focusInvoice ? o.id === focusInvoice && o.invoice : mode === "create" || canAct(o, mode) || (mode === "invoice" ? o.invoice : o.events.some(e => e.type === mode)));
   const currentPage = Math.min(pageIndex, Math.max(0, Math.ceil(visibleOrders.length / 20) - 1));
   const money = (n: number) => `${formatThousands(n)} ${currency}`;
   const addLine = () => {
@@ -70,21 +73,21 @@ export default function PurchaseWorkflowView({ page, suppliers, products, curren
     else {
       if (!order || !canAct(order, mode)) { setMessage("اختر طلباً صالحاً لهذه العملية."); return; }
       const common = { orderId: order.id, at, eventId: id(mode), reference };
-      action = mode === "invoice" ? { ...common, type: mode }
+      action = mode === "invoice" ? { ...common, type: mode, ...(dueDate ? { dueDate } : {}) }
         : mode === "payment" ? { ...common, type: mode, amount: Number(amount) }
         : { ...common, type: mode, quantities: Object.fromEntries(Object.entries<string>(quantities).filter(([, value]) => value.trim() && Number(value) !== 0).map(([key, value]) => [key, Number(value)])) };
     }
     setBusy(true); setMessage("");
     try {
       await save(supplier.id, action);
-      setReference(""); setLines([]); setAmount(""); setQuantities({}); setOrderId(""); setPageIndex(0);
+      setReference(""); setDueDate(""); setLines([]); setAmount(""); setQuantities({}); setOrderId(""); setPageIndex(0);
       setMessage("تم حفظ العملية.");
     } catch (cause) { setMessage(cause instanceof Error ? cause.message : "تعذّر الحفظ."); }
     finally { setBusy(false); }
   };
   return <div dir="rtl" className="space-y-4">
     <header className="rounded-xl bg-white p-4 shadow-sm"><h2 className="text-lg font-extrabold">{title}</h2><p className="mt-2 text-sm text-slate-600">{help[mode]}</p></header>
-    <form onSubmit={(e) => void submit(e)} className="space-y-3 rounded-xl bg-white p-4 shadow-sm">
+    {!focusInvoice && <form onSubmit={(e) => void submit(e)} className="space-y-3 rounded-xl bg-white p-4 shadow-sm">
       <label className="block text-sm font-bold">المورد<select required className={css} value={supplierId} disabled={busy} onChange={e => { setSupplierId(e.target.value); setOrderId(""); setQuantities({}); setLines([]); setPageIndex(0); }}>
         <option value="">{availableSuppliers.length ? "اختر المورد" : "أضف مورداً من قائمة الموردين أولاً"}</option>
         {availableSuppliers.map(s => <option key={s.id} value={s.id}>{s.name}</option>)}</select></label>
@@ -109,17 +112,20 @@ export default function PurchaseWorkflowView({ page, suppliers, products, curren
         {mode === "payment" && order && <label className="block text-sm font-bold">المبلغ (المتبقي {money(purchaseTotals(order).remaining)})<input type="number" min="1" step="1" required className={css} value={amount} onChange={e => setAmount(e.target.value)} /></label>}
       </>}
       <label className="block text-sm font-bold">{mode === "create" ? "ملاحظة الطلب" : mode === "invoice" ? "رقم فاتورة المورد" : "مرجع أو بيان المستند"}<input className={css} maxLength={100} required={mode !== "create"} value={reference} disabled={busy} onChange={e => setReference(e.target.value)} /></label>
+      {mode === "invoice" && <label className="block text-sm font-bold">تاريخ الاستحقاق (اختياري)<input className={css} type="date" value={dueDate} disabled={busy} onChange={e => setDueDate(e.target.value)} /></label>}
       <button type="submit" className={btn} disabled={busy || !supplier || (mode === "create" ? !lines.length : !order)}>{busy ? "جارٍ الحفظ…" : "حفظ العملية"}</button>
       {message && <p role="status" className="rounded-lg bg-slate-50 p-3 text-sm">{message}</p>}
-    </form>
+    </form>}
     <section className="space-y-3">
-      <h3 className="font-extrabold">سجل العمليات</h3>
-      {!visibleOrders.length && <p className="rounded-lg bg-white p-4 text-sm text-slate-600">{supplier ? "ماكو عمليات مسجّلة لهذا المورد هنا." : "اختر المورد لعرض سجله."}</p>}
+      <h3 className="font-extrabold">{focusInvoice ? "تفاصيل فاتورة الشراء" : "سجل العمليات"}</h3>
+      {focusInvoice && <button type="button" className="min-h-11 rounded-lg border bg-white px-3 text-sm font-bold" onClick={() => setFocusInvoice("")}>عرض كل فواتير المورد</button>}
+      {!visibleOrders.length && <p className="rounded-lg bg-white p-4 text-sm text-slate-600">{focusInvoice ? "الفاتورة غير متاحة حالياً." : supplier ? "ماكو عمليات مسجّلة لهذا المورد هنا." : "اختر المورد لعرض سجله."}</p>}
       {visibleOrders.slice(currentPage * 20, (currentPage + 1) * 20).map(o => {
         const totals = purchaseTotals(o);
         return <article key={o.id} className="space-y-2 rounded-xl bg-white p-3 shadow-sm">
           <div className="flex flex-wrap justify-between gap-2"><b>طلب {o.id.slice(-8)}{o.invoice ? ` · فاتورة ${o.invoice.reference}` : ""}</b><span className="text-sm">{o.createdAt.slice(0,10)}</span></div>
           <p className="text-sm">قيمة الطلب: {money(totals.ordered)}{o.invoice ? ` · المفوتر بعد المرتجعات: ${money(totals.billed)} · المدفوع: ${money(totals.paid)} · المتبقي: ${money(totals.remaining)}` : ""}</p>
+          {o.invoice && <p className="text-sm">تاريخ الاستحقاق: <bdi>{o.invoice.dueDate || "غير محدد"}</bdi></p>}
           <ul className="text-sm">{o.lines.map(l => <li key={l.productId}>{l.name}: مطلوب {l.ordered}، مستلم {l.received}، مرتجع {l.returned} {l.unit}</li>)}</ul>
           {o.note && <p className="text-xs">{o.note}</p>}
           {o.events.length > 0 && <details className="text-sm"><summary className="font-bold">تفاصيل الحركات ({o.events.length})</summary><ul>{o.events.map(ev => <li className="py-1" key={ev.id}>{eventName[ev.type]} · {ev.at.slice(0,10)} · {ev.reference}{ev.amount == null ? "" : ` · ${money(ev.amount)}`}</li>)}</ul></details>}

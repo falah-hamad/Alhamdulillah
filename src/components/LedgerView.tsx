@@ -201,6 +201,7 @@ interface LedgerViewProps {
   selectedCustomerId?: string | null;
   setSelectedCustomerId?: (id: string | null) => void;
   selectedInvoiceId?: string | null;
+  initialLedgerMode?: "vertical" | "accounting";
   setSelectedInvoiceId?: (id: string | null) => void;
   onReturnToCustomerDataTable?: () => void;
   changeLogs?: CustomerChangeLogItem[];
@@ -245,6 +246,7 @@ export default function LedgerView({
   selectedCustomerId: propSelectedCustomerId,
   setSelectedCustomerId: propSetSelectedCustomerId,
   selectedInvoiceId: propSelectedInvoiceId,
+  initialLedgerMode = "vertical",
   setSelectedInvoiceId: propSetSelectedInvoiceId,
   onReturnToCustomerDataTable,
   changeLogs = [],
@@ -499,7 +501,7 @@ export default function LedgerView({
   const [payNotes, setPayNotes] = useState("");
 
   // Mode: "vertical" (traditional ledger sheet matching user photo) or "formal" (classic A4 invoice)
-  const [ledgerDisplayMode, setLedgerDisplayMode] = useState<"vertical" | "formal" | "accounting">("vertical");
+  const [ledgerDisplayMode, setLedgerDisplayMode] = useState<"vertical" | "formal" | "accounting">(initialLedgerMode);
   const accountingListManagementEnabled = supplierAccountingLists || accountEntityLabel === "الزبون";
   const accountingEntityName = accountEntityLabel === "المورد" ? "المورد" : "الزبون";
   useEffect(() => {
@@ -1666,7 +1668,7 @@ ${folderCustomers
         } else if (isCategoryScoped && selectedInvoiceId && custInvs.some(invoice => invoice.id === selectedInvoiceId)) {
           setSelectedInvoiceId(null);
         }
-      } else {
+      } else if (ledgerDisplayMode !== "accounting") {
         const newInv = addInvoice({
           invoiceNumber: `INV-${Date.now().toString().slice(-6)}`,
           displayName: "كشف الحساب 1",

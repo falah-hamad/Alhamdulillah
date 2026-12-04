@@ -29,6 +29,8 @@ export const NAVIGATION_ALIASES: Readonly<Record<string, string>> = {
   "stock-locations": "موقع بضاعة موقع الصنف رف خانة موقع التخزين shelf bin",
   "stock-replenishment": "نقص المخزون حد أدنى اعادة التوريد replenishment low stock",
   "wholesale-prices": "سعر جملة اسعار الجمله wholesale",
+  "receivable-aging": "أعمار الذمم المدينة ديون الزبائن استحقاق التحصيل accounts receivable ar aging",
+  "payable-aging": "أعمار الذمم الدائنة ديون الموردين المجهزين استحقاق الدفع accounts payable ap aging",
   "finance-ledger": "الأستاذ العام الدفتر العام general ledger",
   "finance-journals": "قيد محاسبي قيد يومي journal",
   "finance-trial": "ميزان trial balance",

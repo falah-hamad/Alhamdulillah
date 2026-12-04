@@ -43,6 +43,7 @@ import { canCreateCreditSale, operationalRoutes, OPERATION_TITLES, type Operatio
 import { normalizeNavigationSearch, recordNavigationVisit, searchNavigation } from "../lib/navigationSearch";
 import { PURCHASE_PAGES } from "./PurchaseWorkflowView";
 import { FINANCE_PAGES, WORKSPACE_PAGES } from "../lib/workspaceNavigation";
+import { AGING_PAGES, agingPageEnabled, type AgingPage } from "../lib/agingReports";
 import { LEGACY_ENABLED_MODULES } from "../lib/businessSetup";
 import { useAuth } from "../contexts/AuthContext";
 
@@ -166,7 +167,10 @@ const sidebarGroups: SidebarGroup[] = [
     id: "reports",
     label: "التقارير",
     icon: BarChart3,
-    entries: [{ id: "stats", label: "إحصائيات العملاء والديون", icon: BarChart3, module: "reports" }],
+    entries: [
+      { id: "stats", label: "إحصائيات العملاء والديون", icon: BarChart3, module: "reports" },
+      ...Object.entries(AGING_PAGES).map(([id, { title }]) => ({ id, label: title, icon: CalendarClock })),
+    ],
   },
   {
     id: "activity",
@@ -265,6 +269,7 @@ export default function Sidebar({
   const showCredit = canCreateCreditSale(settings) || hasExistingCredit;
   const isModuleEnabled = (entry: SidebarEntry) =>
     (!entry.module || enabledModules.includes(entry.module))
+    && (!Object.hasOwn(AGING_PAGES, entry.id) || agingPageEnabled(entry.id as AgingPage, enabledModules))
     && (!entry.feature || routes.includes(entry.feature))
     && (!entry.requiresInventory || enabledModules.includes("inventory"))
     && (!entry.requiresAccount || Boolean(currentUser))

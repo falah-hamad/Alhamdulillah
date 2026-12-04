@@ -1,3 +1,4 @@
+import { calendarDate } from "./calendarDate";
 import type { Product, Supplier } from "../types";
 
 export interface PurchaseLine {
@@ -8,14 +9,14 @@ export interface PurchaseEvent {
 }
 export interface PurchaseOrder {
   id: string; createdAt: string; note: string; lines: PurchaseLine[];
-  invoice?: { reference: string; at: string };
+  invoice?: { reference: string; at: string; dueDate?: string };
   events: PurchaseEvent[];
 }
 type Details = { eventId: string; at: string; reference: string };
 export type PurchaseAction =
   | { type: "create"; orderId: string; at: string; note: string; lines: Array<{ productId: string; ordered: number; unitCost: number }> }
   | ({ orderId: string; type: "receipt" | "return"; quantities: Record<string, number> } & Details)
-  | ({ orderId: string; type: "invoice" } & Details)
+  | ({ orderId: string; type: "invoice"; dueDate?: string } & Details)
   | ({ orderId: string; type: "payment"; amount: number } & Details);
 
 const qty = (n: number) => Math.round(n * 1000) / 1000;
@@ -56,7 +57,9 @@ export function applyPurchaseAction(supplier: Supplier, products: Product[], act
     if (prior.invoice) throw new Error("هذا الطلب مفوتر بالفعل.");
     if (!fullyReceived(prior) || receivedValue(prior) === 0) throw new Error("أكمل الاستلام قبل الفوترة. لازم يبقى مبلغ للفوترة بعد المرتجع.");
     if (orders.some(o => o.invoice?.reference.toLocaleLowerCase() === reference.toLocaleLowerCase())) throw new Error("رقم الفاتورة مسجل لهذا المورد من قبل.");
-    return changed({ ...prior, invoice: { reference, at: action.at } });
+    const dueDate = calendarDate(action.dueDate);
+    if (action.dueDate && !dueDate) throw new Error("تاريخ الاستحقاق غير صالح.");
+    return changed({ ...prior, invoice: { reference, at: action.at, ...(dueDate ? { dueDate } : {}) } });
   }
   const detail = { id: action.eventId, type: action.type, at: action.at, reference };
   if (action.type === "payment") {
