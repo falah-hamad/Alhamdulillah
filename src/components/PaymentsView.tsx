@@ -26,6 +26,7 @@ interface PaymentsViewProps {
   folders: CustomerFolder[];
   settings: SystemSettings;
   onOpenLedger: () => void;
+  onAddPayment?: (payment: Omit<Payment, "id" | "createdAt">) => Payment;
 }
 
 type PaymentBalance = { before: number; remaining: number };
@@ -239,7 +240,7 @@ function ReceiptShell({ children, settings, title }: { children: React.ReactNode
   );
 }
 
-export default function PaymentsView({ customers, invoices, payments, folders, settings, onOpenLedger }: PaymentsViewProps) {
+export default function PaymentsView({ customers, invoices, payments, folders, settings, onOpenLedger, onAddPayment }: PaymentsViewProps) {
   const [searchQuery, setSearchQuery] = useState("");
   const [selectedFolderId, setSelectedFolderId] = useState("all");
   const [showAllCustomers, setShowAllCustomers] = useState(false);
@@ -252,6 +253,27 @@ export default function PaymentsView({ customers, invoices, payments, folders, s
   const [selectedCustomerId, setSelectedCustomerId] = useState<string | null>(null);
   const [selectedPaymentId, setSelectedPaymentId] = useState<string | null>(null);
   const [showCombinedStatement, setShowCombinedStatement] = useState(false);
+  const [showNewReceipt, setShowNewReceipt] = useState(false);
+  const [receiptCustomerId, setReceiptCustomerId] = useState("");
+  const [receiptAmount, setReceiptAmount] = useState("");
+  const [receiptDate, setReceiptDate] = useState(localDateKey());
+  const [receiptMethod, setReceiptMethod] = useState("نقدي");
+  const [receiptNotes, setReceiptNotes] = useState("");
+  const [receiptError, setReceiptError] = useState("");
+
+  const submitReceipt = (event: React.FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    const customer = customers.find((item) => item.id === receiptCustomerId);
+    const amount = Number(receiptAmount);
+    if (!customer || !Number.isFinite(amount) || amount <= 0) { setReceiptError("اختر العميل وأدخل مبلغاً صحيحاً."); return; }
+    const remaining = getCustomerLedgerTotals(customer, invoices).remaining;
+    if (amount > remaining) { setReceiptError(`المبلغ يتجاوز المتبقي على العميل (${formatThousands(remaining)} ${settings.currency}).`); return; }
+    if (!onAddPayment) { setReceiptError("تسجيل سند القبض غير متاح حالياً."); return; }
+    const payment = onAddPayment({ customerId: customer.id, customerName: customer.name, amount, date: receiptDate, method: receiptMethod, notes: receiptNotes.trim() || undefined });
+    setSelectedCustomerId(customer.id);
+    setSelectedPaymentId(`ledger-accounting-${customer.id}-${payment.id}`);
+    setShowNewReceipt(false); setReceiptAmount(""); setReceiptNotes(""); setReceiptError("");
+  };
 
   const paymentDateKey = (payment: Payment) => {
     const timestamp = dateValue(payment.date || payment.createdAt);
@@ -434,8 +456,10 @@ export default function PaymentsView({ customers, invoices, payments, folders, s
               <h1 className="flex items-center gap-2 text-lg font-black text-slate-900"><Wallet className="h-5 w-5 text-emerald-700" /> التسديدات ووصولات القبض</h1>
               <p className="mt-1 text-xs text-slate-500">اختر اسم العميل لعرض وصولات تسديده أو طباعة كشف شامل. البيانات مستمدة من سجل الديون.</p>
             </div>
-            <button type="button" onClick={onOpenLedger} className="inline-flex items-center justify-center gap-2 rounded-xl bg-emerald-700 px-4 py-2.5 text-xs font-bold text-white hover:bg-emerald-800"><FileCheck className="h-4 w-4" /> فتح سجل الديون</button>
+            <div className="flex flex-wrap gap-2"><button type="button" onClick={() => { setShowNewReceipt((open) => !open); setReceiptError(""); }} className="inline-flex items-center justify-center gap-2 rounded-xl bg-blue-700 px-4 py-2.5 text-xs font-bold text-white hover:bg-blue-800"><ReceiptText className="h-4 w-4" /> سند قبض جديد</button><button type="button" onClick={onOpenLedger} className="inline-flex items-center justify-center gap-2 rounded-xl bg-emerald-700 px-4 py-2.5 text-xs font-bold text-white hover:bg-emerald-800"><FileCheck className="h-4 w-4" /> فتح سجل الديون</button></div>
           </header>
+
+          {showNewReceipt && <form onSubmit={submitReceipt} className="space-y-3 rounded-2xl border border-blue-200 bg-blue-50 p-4 shadow-sm"><div><h2 className="font-extrabold text-blue-950">تسجيل سند قبض وتحصيل</h2><p className="mt-1 text-xs text-blue-800">يسجل المقبوض في حساب العميل ويُنشئ وصلاً قابلاً للطباعة.</p></div><div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4"><label className="text-xs font-bold">العميل<select required className="mt-1 w-full rounded-xl border bg-white p-2.5" value={receiptCustomerId} onChange={(event) => setReceiptCustomerId(event.target.value)}><option value="">اختر العميل</option>{customers.map((customer) => <option key={customer.id} value={customer.id}>{customer.name} · المتبقي {formatThousands(getCustomerLedgerTotals(customer, invoices).remaining)}</option>)}</select></label><label className="text-xs font-bold">المبلغ<input required min="1" step="1" type="number" className="mt-1 w-full rounded-xl border bg-white p-2.5" value={receiptAmount} onChange={(event) => setReceiptAmount(event.target.value)} /></label><label className="text-xs font-bold">تاريخ القبض<input required type="date" className="mt-1 w-full rounded-xl border bg-white p-2.5" value={receiptDate} onChange={(event) => setReceiptDate(event.target.value)} /></label><label className="text-xs font-bold">طريقة القبض<select className="mt-1 w-full rounded-xl border bg-white p-2.5" value={receiptMethod} onChange={(event) => setReceiptMethod(event.target.value)}><option>نقدي</option><option>تحويل بنكي</option><option>بطاقة</option><option>شيك</option><option>أخرى</option></select></label></div><label className="block text-xs font-bold">ملاحظات<input className="mt-1 w-full rounded-xl border bg-white p-2.5" value={receiptNotes} onChange={(event) => setReceiptNotes(event.target.value)} placeholder="رقم الحوالة أو بيان مختصر" /></label>{receiptError && <p role="alert" className="text-sm font-bold text-rose-700">{receiptError}</p>}<div className="flex flex-wrap gap-2"><button className="rounded-xl bg-blue-700 px-5 py-2.5 text-sm font-bold text-white">حفظ وإصدار الوصل</button><button type="button" onClick={() => setShowNewReceipt(false)} className="rounded-xl border bg-white px-5 py-2.5 text-sm font-bold">إلغاء</button></div></form>}
 
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
             <div className="rounded-xl border border-slate-200 bg-white p-4"><p className="text-xs text-slate-500">إجمالي التسديدات المسجلة</p><p className="mt-1 text-lg font-black text-emerald-800">{formatThousands(totalReceived)} {settings.currency}</p></div>

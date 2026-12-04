@@ -660,6 +660,11 @@ export default function InvoicesView({
                   </table>
                 </div>
 
+                {previewInvoice.installments?.length ? <section className="mr-2.5 space-y-2 rounded-lg border border-blue-200 bg-blue-50 p-3">
+                  <h3 className="text-xs font-extrabold text-blue-950">جدول الأقساط ومواعيد الاستحقاق</h3>
+                  <table className="w-full border-collapse text-[11px]"><thead><tr className="bg-white text-slate-600"><th className="border p-2 text-right">القسط</th><th className="border p-2">تاريخ الاستحقاق</th><th className="border p-2">قيمة القسط</th><th className="border p-2">المسدد</th><th className="border p-2">الحالة</th></tr></thead><tbody>{previewInvoice.installments.map((installment, index) => <tr key={installment.id} className="bg-white"><td className="border p-2">{index + 1}</td><td className="border p-2 text-center" dir="ltr">{installment.dueDate}</td><td className="border p-2 text-center">{formatThousands(installment.amount)} {settings.currency}</td><td className="border p-2 text-center">{formatThousands(installment.paidAmount)} {settings.currency}</td><td className="border p-2 text-center">{installment.status === "paid" ? "مسدد" : installment.status === "partial" ? "مسدد جزئياً" : "مستحق"}</td></tr>)}</tbody></table>
+                </section> : null}
+
                 {/* Financial Summary */}
                 <div className="mr-2.5 pt-2 border-t border-slate-200 space-y-1.5 text-xs font-mono">
                   <div className="flex justify-between items-center py-1">

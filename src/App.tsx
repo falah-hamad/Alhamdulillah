@@ -971,6 +971,7 @@ export default function App() {
               settings={settings}
               onAddInvoice={addInvoice}
               onUpdateInvoice={updateInvoice}
+              onUpdateProduct={updateProduct}
               onOpenInvoice={handleSelectInvoiceForLedger}
             />
           )}
@@ -1112,6 +1113,7 @@ export default function App() {
               folders={folders}
               settings={settings}
               onOpenLedger={() => setCurrentTab("ledger")}
+              onAddPayment={addPayment}
             />
           )}
 

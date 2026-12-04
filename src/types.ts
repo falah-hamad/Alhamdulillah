@@ -231,6 +231,14 @@ export interface InvoiceItem {
   [key: string]: any; // To support custom columns!
 }
 
+export interface InvoiceInstallment {
+  id: string;
+  dueDate: string;
+  amount: number;
+  paidAmount: number;
+  status: "due" | "partial" | "paid";
+}
+
 export interface Invoice {
   id: string;
   userId?: string;
@@ -249,6 +257,12 @@ export interface Invoice {
   paidAmount: number;
   remainingAmount: number;
   dueDate?: string; // تاريخ استحقاق السداد (مثال: 2026-07-15)
+  /** Optional payment plan; each payment keeps an explicit due date and balance. */
+  installments?: InvoiceInstallment[];
+  initialPaymentMethod?: string;
+  /** Stock was already moved by an order fulfillment; do not deduct it again on invoicing. */
+  inventoryDeductedByOrder?: boolean;
+  sourceSalesOrderId?: string;
   notes?: string;
   employeeName?: string;
   signature?: string;

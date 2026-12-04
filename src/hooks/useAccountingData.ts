@@ -1096,7 +1096,7 @@ export function useAccountingData() {
           total: missingLedgerPayment,
           isPaymentRow: true,
           paidDate: invoice.date,
-          paidNote: "دفعة مقدمة مع الفاتورة",
+          paidNote: invoice.initialPaymentMethod ? `دفعة مقدمة · ${invoice.initialPaymentMethod}` : "دفعة مقدمة مع الفاتورة",
         }]
       : sourceItems;
     const newInvoice: Invoice = {
@@ -1118,38 +1118,40 @@ export function useAccountingData() {
     }
 
     // Update stock and record each linked sale in the product movement history.
-    const updatedProducts = [...products];
-    let productsChanged = false;
-    newInvoice.items.forEach((item) => {
-      if (!item.productId || item.isSeparator || item.isPaymentRow || item.isRemainingRow) return;
-      const prodIndex = updatedProducts.findIndex((p) => p.id === item.productId);
-      if (prodIndex < 0) return;
-      const product = updatedProducts[prodIndex];
-      const soldQuantity = Math.max(0, Number(item.quantity) || 0);
-      const movement: ProductStockMovement = {
-        id: `sale-${newInvoice.id}-${item.id}-${Date.now()}`,
-        type: "sale",
-        quantity: -soldQuantity,
-        createdAt: newInvoice.createdAt,
-        note: `بيع من الفاتورة رقم ${newInvoice.invoiceNumber || ""}`.trim(),
-        referenceId: newInvoice.id,
-        customerName: newInvoice.customerName,
-        unitCost: Number(product.purchasePrice) || 0,
-      };
-      updatedProducts[prodIndex] = {
-        ...product,
-        quantity: Math.max(0, (Number(product.quantity) || 0) - soldQuantity),
-        stockMovements: [movement, ...(product.stockMovements || [])].slice(0, 250),
-      };
-      productsChanged = true;
-    });
+    if (!newInvoice.inventoryDeductedByOrder) {
+      const updatedProducts = [...products];
+      let productsChanged = false;
+      newInvoice.items.forEach((item) => {
+        if (!item.productId || item.isSeparator || item.isPaymentRow || item.isRemainingRow) return;
+        const prodIndex = updatedProducts.findIndex((p) => p.id === item.productId);
+        if (prodIndex < 0) return;
+        const product = updatedProducts[prodIndex];
+        const soldQuantity = Math.max(0, Number(item.quantity) || 0);
+        const movement: ProductStockMovement = {
+          id: `sale-${newInvoice.id}-${item.id}-${Date.now()}`,
+          type: "sale",
+          quantity: -soldQuantity,
+          createdAt: newInvoice.createdAt,
+          note: `بيع من الفاتورة رقم ${newInvoice.invoiceNumber || ""}`.trim(),
+          referenceId: newInvoice.id,
+          customerName: newInvoice.customerName,
+          unitCost: Number(product.purchasePrice) || 0,
+        };
+        updatedProducts[prodIndex] = {
+          ...product,
+          quantity: Math.max(0, (Number(product.quantity) || 0) - soldQuantity),
+          stockMovements: [movement, ...(product.stockMovements || [])].slice(0, 250),
+        };
+        productsChanged = true;
+      });
 
-    if (productsChanged) {
-      setProducts(updatedProducts);
-      saveScopedStorage("products", updatedProducts);
-      if (currentUser) {
-        for (const p of updatedProducts) {
-          saveToFirestoreDoc("products", p.id, p).catch((e) => console.error(e));
+      if (productsChanged) {
+        setProducts(updatedProducts);
+        saveScopedStorage("products", updatedProducts);
+        if (currentUser) {
+          for (const p of updatedProducts) {
+            saveToFirestoreDoc("products", p.id, p).catch((e) => console.error(e));
+          }
         }
       }
     }
