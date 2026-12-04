@@ -1,3 +1,4 @@
+import type { PurchaseOrder } from "./lib/purchaseWorkflow";
 export interface CustomerFolder {
   id: string;
   userId?: string;
@@ -131,6 +132,8 @@ export interface Product {
   supplierPhone?: string;
   location?: string;
   minStock?: number;
+  wholesalePrice?: number | null;
+  reorderTarget?: number | null;
   unitName?: string;
   isFavorite?: boolean;
   lastViewedAt?: string;
@@ -189,6 +192,7 @@ export interface Supplier {
   notes?: string;
   createdAt: string;
   transactions: SupplierTransaction[];
+  purchaseOrders?: PurchaseOrder[];
   ledgerBackgroundColor?: string;
   /** Full debt-ledger notebook stored only on this supplier, separate from customer invoices/payments. */
   ledgerInvoices?: Invoice[];
@@ -240,6 +244,7 @@ export interface InvoiceInstallment {
 }
 
 export interface Invoice {
+  salePriceMode?: "retail" | "wholesale";
   id: string;
   userId?: string;
   invoiceNumber: string;
@@ -307,6 +312,12 @@ export type AppModule =
 export interface BusinessSetup {
   version: 1;
   completed?: boolean;
+  adaptiveOperations?: boolean;
+  templateIds?: string[];
+  customActivity?: string;
+  deliveryModes?: string[];
+  contactEmail?: string;
+  taxNumber?: string;
   businessTypes: string[];
   salesModes: string[];
   salesChannels: string[];
@@ -320,9 +331,13 @@ export interface BusinessSetup {
     region3?: string;
     postalCode?: string;
     registrationNumber?: string;
+    countryName?: string;
+    regionLabels?: { region1: string; region2: string; region3: string };
   };
   language?: string;
   dateFormat?: string;
+  numberStyle?: "western" | "arabic";
+  textDirection?: "rtl" | "ltr";
 }
 
 export interface SystemSettings {

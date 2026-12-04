@@ -45,11 +45,13 @@ import {
 } from "../lib/native";
 import { requestNotificationPermissionDetailed } from "../lib/notifications";
 import { resetFirstLaunchExperience } from "../lib/firstLaunch";
+import type { BusinessSetupFields, BusinessSetupSaveResult } from "../lib/businessSetup";
 import BusinessSetupPanel from "./BusinessSetupPanel";
 
 interface SettingsViewProps {
+  landing?: "business" | "backup";
   settings: SystemSettings;
-  updateSettings: (settings: SystemSettings) => void;
+  saveBusinessSetup: (fields: BusinessSetupFields) => Promise<BusinessSetupSaveResult>;
   resetToDefault: () => void;
   clearAllData: () => void;
   importData: (jsonData: string) => { success: boolean; error?: string };
@@ -68,7 +70,8 @@ interface SettingsViewProps {
 
 export default function SettingsView({
   settings,
-  updateSettings,
+  landing,
+  saveBusinessSetup,
   resetToDefault,
   clearAllData,
   importData,
@@ -84,6 +87,9 @@ export default function SettingsView({
   onDeleteCloudBackup,
 }: SettingsViewProps) {
   const { currentUser, logout, extendedProfile, updateUserProfile } = useAuth();
+  React.useEffect(() => {
+    if (landing) document.getElementById(landing === "business" ? "settings-business" : "settings-local-backup")?.scrollIntoView({ block: "start" });
+  }, [landing]);
   React.useEffect(() => {
     setLocalBiometricLock(extendedProfile.twoFactorEnabled ?? false);
     setLocalNotifDebts(extendedProfile.dueDebtAlerts ?? true);
@@ -354,7 +360,7 @@ export default function SettingsView({
         </p>
       </div>
 
-      <BusinessSetupPanel settings={settings} updateSettings={updateSettings} />
+      <div id="settings-business"><BusinessSetupPanel key={currentUser?.uid ?? "guest"} settings={settings} uid={currentUser?.uid} currencyLocked={Boolean(invoices.length || payments.length || products.length || suppliers.length)} saveBusinessSetup={saveBusinessSetup} /></div>
 
       {/* Action Messages alerts */}
       {message && (
@@ -567,7 +573,7 @@ export default function SettingsView({
       {/* 2. Data Backup and Portability */}
       {!currentUser && (
       <>
-      <div className="bg-white rounded-xl border border-slate-100 shadow-sm p-6 space-y-5">
+      <div id="settings-local-backup" className="bg-white rounded-xl border border-slate-100 shadow-sm p-6 space-y-5">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b border-slate-100 pb-3">
           <h2 className="text-sm font-bold text-slate-800 flex items-center gap-2">
             <Database className="w-4 h-4 text-blue-600" />

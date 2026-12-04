@@ -55,7 +55,13 @@ import OverdueDebtorsView from "./components/OverdueDebtorsView";
 import { deriveLedgerPayments, getCustomerLedgerTotals } from "./lib/debtLedgerSources";
 import AIAssistantView from "./components/AIAssistantView";
 import { formatThousands } from "./utils/numberFormatting";
+import PurchaseWorkflowView, { PURCHASE_PAGES, type PurchasePage } from "./components/PurchaseWorkflowView";
+import StoreTasksView from "./components/StoreTasksView";
+import WorkspaceOverview from "./components/WorkspaceOverview";
+import { financePage, FINANCE_PAGES, WORKSPACE_PAGES, type WorkspacePage } from "./lib/workspaceNavigation";
 import GeneralLedgerView from "./components/GeneralLedgerView";
+import ProductOperationsView from "./components/ProductOperationsView";
+import { operationalRoutes, OPERATION_TITLES } from "./lib/operationalModules";
 import SalesOperationsView from "./components/SalesOperationsView";
 
 
@@ -91,9 +97,11 @@ export default function App() {
     restoreAllTrash,
     addProduct,
     updateProduct,
+    saveProductOperations,
     deleteProduct,
     addSupplier,
     updateSupplier,
+    savePurchaseAction,
     deleteSupplier,
     addInvoice,
     updateInvoice,
@@ -101,6 +109,7 @@ export default function App() {
     addPayment,
     deletePayment,
     updateSettings,
+    saveBusinessSetup,
     changeLogs,
     cloudBackups,
     isCloudSyncing,
@@ -117,6 +126,21 @@ export default function App() {
   } = useAccountingData();
 
   const [currentTab, setCurrentTabRaw] = useState("home");
+  const operationRoutes = operationalRoutes(settings);
+  const finance = financePage(currentTab);
+  const purchasePage = Object.hasOwn(PURCHASE_PAGES, currentTab) ? currentTab as PurchasePage : undefined;
+  const workspace = Object.hasOwn(WORKSPACE_PAGES, currentTab) ? currentTab as WorkspacePage : undefined;
+  const enabled = (module: "inventory" | "suppliers" | "finance") => settings.businessSetup?.enabledModules?.includes(module) ?? true;
+  const workspaceAllowed = workspace === "today" || (workspace === "stock-movements" ? enabled("inventory") : enabled("suppliers"));
+  const productLanding = currentTab === "product-categories" ? "categories" : currentTab === "product-trash" ? "trash" : undefined;
+  const selectedOperation = operationRoutes.find((route) => route === currentTab);
+  useEffect(() => {
+    if ((Object.hasOwn(OPERATION_TITLES, currentTab) && !selectedOperation)
+      || (purchasePage && (!enabled("inventory") || !enabled("suppliers")))
+      || (workspace && !workspaceAllowed)
+      || (productLanding && !enabled("inventory"))
+      || (finance && !enabled("finance"))) setCurrentTabRaw("settings");
+  }, [currentTab, selectedOperation, settings.businessSetup]);
   type LedgerLeaveGuard = { source: string; dirty: boolean; label: string; save: () => Promise<boolean> | boolean; cancel: () => Promise<void> | void };
   const [ledgerLeaveGuard, setLedgerLeaveGuard] = useState<LedgerLeaveGuard | null>(null);
   const [showLedgerLeaveDialog, setShowLedgerLeaveDialog] = useState(false);
@@ -683,17 +707,26 @@ export default function App() {
       
       {/* Sidebar Component */}
       <Sidebar
+        key={currentUser?.uid ?? "guest"}
+        isOnline={isOnline}
+        isCloudSyncing={isCloudSyncing}
         currentTab={currentTab}
         setCurrentTab={setCurrentTab}
         settings={settings}
         sidebarOpen={sidebarOpen}
         setSidebarOpen={setSidebarOpen}
         overdueInvoicesCount={overdueDebtorsCount}
+        hasExistingCredit={activeInvoices.some((invoice) => Boolean(invoice.dueDate || invoice.installments?.length))}
         onOpenAccountModal={() => {
           setAccountModalInitialTab(null);
           setIsAccountModalOpen(true);
         }}
         onOpenAuthModal={() => setIsAuthModalOpen(true)}
+        onOpenAccountSection={(section) => {
+          if (!currentUser) return;
+          setAccountModalInitialTab(section);
+          setIsAccountModalOpen(true);
+        }}
         onOpenNotifications={() => setIsNotificationCenterOpen(true)}
         onOpenBackupSettings={() => {
           setAccountModalInitialTab("backup_sync");
@@ -748,6 +781,11 @@ export default function App() {
         <header className="app-topbar min-h-16 h-auto bg-white border-b border-slate-100 flex flex-wrap items-center justify-between gap-y-2 py-2 px-2 sm:px-6 shrink-0 no-print">
           <div className="flex items-center gap-3">
             <button
+              id="workspace-menu-toggle"
+              type="button"
+              aria-label="فتح القائمة الجانبية"
+              aria-expanded={sidebarOpen}
+              aria-controls="workspace-sidebar"
               onClick={() => setSidebarOpen(true)}
               className="lg:hidden p-2 rounded-lg text-slate-500 hover:text-slate-800 hover:bg-slate-100 transition-colors"
             >
@@ -772,9 +810,15 @@ export default function App() {
                 {currentTab === "folders" && "مدير المجلدات والملفات (File Manager)"}
                 {currentTab === "customers" && "بيانات العملاء"}
                 {currentTab === "products" && "جرد البضائع والمستودع"}
+                {selectedOperation && OPERATION_TITLES[selectedOperation]}
                 {currentTab === "suppliers" && "حسابات الموردين والمشتريات"}
                 {currentTab === "payments" && "سجل المقبوضات والدفعات"}
-                {currentTab === "finance" && "الحسابات والمالية"}
+                {finance?.[1]}
+                {workspace && WORKSPACE_PAGES[workspace]}
+                {currentTab === "tasks" && "المهام"}
+                {purchasePage && PURCHASE_PAGES[purchasePage][1]}
+                {productLanding === "categories" && "تصنيفات البضائع"}
+                {productLanding === "trash" && "محذوفات البضائع"}
                 {currentTab === "stats" && "التقارير البيانية والإحصائيات"}
                 {currentTab === "activityLog" && "سجل الحركات"}
                 {currentTab === "downloads" && "التنزيلات"}
@@ -918,6 +962,12 @@ export default function App() {
 
         {/* Dynamic Main Workspace Panels */}
         <main className="app-content flex-1 p-4 sm:p-6 max-w-7xl w-full mx-auto">
+          {currentTab === "home" && !settings.businessSetup?.completed && (
+            <button type="button" onClick={() => setCurrentTab("settings")} className="mb-4 flex w-full items-center gap-2 rounded-xl border border-blue-100 bg-white p-3 text-right text-sm font-bold text-blue-800">
+              <Building2 aria-hidden="true" className="h-5 w-5 shrink-0" />
+              إعداد نشاط المنشأة (اختياري)
+            </button>
+          )}
           {currentTab === "home" && (
             <DashboardView
               customers={activeCustomers}
@@ -964,6 +1014,7 @@ export default function App() {
 
           {["pos", "quotes", "orders", "returns", "installments"].includes(currentTab) && (
             <SalesOperationsView
+              key={currentTab}
               mode={currentTab as "pos" | "quotes" | "orders" | "returns" | "installments"}
               customers={activeCustomers}
               products={products}
@@ -1080,8 +1131,19 @@ export default function App() {
             />
           )}
 
-          {currentTab === "products" && (
+          {selectedOperation && <ProductOperationsView key={selectedOperation} mode={selectedOperation} products={products} currency={settings.currency} onSave={saveProductOperations} />}
+
+          {currentTab === "tasks" && <StoreTasksView key={currentUser?.uid ?? "guest"} uid={currentUser?.uid} />}
+          {purchasePage && enabled("inventory") && enabled("suppliers") && (
+            <PurchaseWorkflowView key={purchasePage} page={purchasePage} suppliers={suppliers} products={products} currency={settings.currency} save={savePurchaseAction} />
+          )}
+          {workspace && workspaceAllowed && <WorkspaceOverview key={workspace} mode={workspace} invoices={activeInvoices} payments={activePayments} products={products} suppliers={suppliers} currency={settings.currency} />}
+
+          {(currentTab === "products" || (productLanding && enabled("inventory"))) && (
             <ProductsView
+              key={currentTab}
+              landing={productLanding}
+              onCloseLanding={() => setCurrentTab("products")}
               products={products}
               invoices={invoices}
               customers={customers}
@@ -1119,7 +1181,10 @@ export default function App() {
 
           {currentTab === "activityLog" && <ActivityLogView customers={activeCustomers} folders={folders} products={products} invoices={activeInvoices} payments={activePayments} changeLogs={changeLogs} suppliers={suppliers} currency={settings.currency} />}
 
-          {currentTab === "finance" && <GeneralLedgerView currency={settings.currency} />}
+          {finance && enabled("finance") && <GeneralLedgerView currency={settings.currency} page={finance[0]} onNavigate={(target) => {
+            const route = Object.entries(FINANCE_PAGES).find(([, [id]]) => id === target)?.[0];
+            if (route) setCurrentTab(route);
+          }} />}
 
           {currentTab === "stats" && (
             <StatsView
@@ -1137,10 +1202,12 @@ export default function App() {
 
           {currentTab === "notes" && <NotesView />}
 
-          {currentTab === "settings" && (
+          {["settings", "business-setup", "backup-settings"].includes(currentTab) && (
             <SettingsView
+              landing={currentTab === "business-setup" ? "business" : currentTab === "backup-settings" ? "backup" : undefined}
+              folders={folders}
               settings={settings}
-              updateSettings={updateSettings}
+              saveBusinessSetup={saveBusinessSetup}
               resetToDefault={resetToDefault}
               clearAllData={clearAllData}
               importData={importData}

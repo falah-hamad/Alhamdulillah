@@ -19,6 +19,9 @@ import { formatThousands } from "../utils/numberFormatting";
 
 
 interface ProductsViewProps {
+  key?: string;
+  landing?: "categories" | "trash";
+  onCloseLanding?: () => void;
   products: Product[];
   invoices?: Invoice[];
   customers?: Customer[];
@@ -286,7 +289,7 @@ function ProductCategoryPickerDialog({
 }
 
 function ProductsViewContent({
-  products: rawProducts, invoices: rawInvoices = [], customers: rawCustomers = [], settings, addProduct, updateProduct, deleteProduct,
+  products: rawProducts, invoices: rawInvoices = [], customers: rawCustomers = [], settings, addProduct, updateProduct, deleteProduct, landing, onCloseLanding,
 }: ProductsViewProps) {
   // Protect this view from malformed legacy/cache records so one bad record cannot blank the page.
   const products: Product[] = Array.isArray(rawProducts)
@@ -463,8 +466,8 @@ function ProductsViewContent({
   const [movementType, setMovementType] = useState<"restock" | "return" | "damaged" | "adjustment">("restock");
   const [movementQty, setMovementQty] = useState("1");
   const [movementNote, setMovementNote] = useState("");
-  const [showTrash, setShowTrash] = useState(false);
-  const [showCategoryManager, setShowCategoryManager] = useState(false);
+  const [showTrash, setShowTrash] = useState(landing === "trash");
+  const [showCategoryManager, setShowCategoryManager] = useState(landing === "categories");
   const [categorySearch, setCategorySearch] = useState("");
   const [categoryFormOpen, setCategoryFormOpen] = useState(false);
   const [expandedCategoryPaths, setExpandedCategoryPaths] = useState<string[]>([]);
@@ -1631,7 +1634,7 @@ function ProductsViewContent({
         <section className="mx-auto flex h-[100dvh] w-full max-w-4xl flex-col overflow-hidden bg-slate-50">
           <header className="shrink-0 border-b border-slate-200 bg-white px-4 pb-3 pt-[max(env(safe-area-inset-top),12px)] shadow-sm sm:px-6">
             <div className="flex items-center gap-3">
-              <button type="button" onClick={() => { setShowCategoryManager(false); setCategoryFormOpen(false); setOpenCategoryMenuPath(null); }} aria-label="رجوع" className="rounded-xl border border-slate-200 p-2.5 text-slate-600 hover:bg-slate-50"><ChevronRight className="h-5 w-5"/></button>
+              <button type="button" onClick={() => { setShowCategoryManager(false); setCategoryFormOpen(false); setOpenCategoryMenuPath(null); if (landing === "categories") onCloseLanding?.(); }} aria-label="رجوع" className="rounded-xl border border-slate-200 p-2.5 text-slate-600 hover:bg-slate-50"><ChevronRight className="h-5 w-5"/></button>
               <div className="min-w-0 flex-1"><h2 className="truncate text-lg font-extrabold text-slate-900 sm:text-xl">إدارة التصنيفات</h2><p className="mt-0.5 text-xs text-slate-500">رتّب المحلات والرفوف والخانات والبضائع</p></div>
               <span className="rounded-full bg-emerald-50 px-3 py-1.5 text-xs font-bold text-emerald-800">{managerCategoryPaths.length} تصنيف</span>
             </div>
@@ -1719,7 +1722,7 @@ function ProductsViewContent({
         </section>
       </div>}
 
-      {showTrash && <div className="fixed inset-0 z-50 bg-slate-950/50 flex items-center justify-center p-3"><section dir="rtl" className="bg-white w-full max-w-2xl max-h-[90dvh] overflow-y-auto rounded-2xl p-5 space-y-4"><div className="flex items-center justify-between"><h3 className="font-bold text-lg">مهملات البضائع ({trashedProducts.length})</h3><button type="button" onClick={() => setShowTrash(false)} className="p-2 rounded-lg hover:bg-slate-100"><X className="w-5 h-5" /></button></div><p className="text-xs text-slate-500">الحذف هنا مؤقت. الاستعادة تعيد الصنف إلى القائمة، والحذف النهائي لا يمسح الفواتير التاريخية.</p>{trashedProducts.length === 0 ? <p className="text-sm text-slate-500 text-center py-8">المهملات فارغة.</p> : <div className="space-y-2">{trashedProducts.map(product => <div key={product.id} className="flex flex-wrap items-center justify-between gap-3 border rounded-lg p-3"><div className="flex items-center gap-3 min-w-0">{product.imageUrl ? <img src={product.imageUrl} alt="" className="w-12 h-12 object-cover rounded-lg" /> : <Package className="w-8 h-8 text-slate-300" />}<div className="min-w-0"><b>{product.name}</b><p className="text-xs text-slate-500">التصنيف: {product.originalCategory || product.category || "بدون تصنيف"} • حذف: {product.deletedAt ? new Date(product.deletedAt).toLocaleString("ar-IQ") : "غير معروف"}</p></div></div><div className="flex gap-2"><button type="button" onClick={() => restoreProduct(product)} className="px-3 py-2 border rounded-lg text-xs">استعادة</button><button type="button" onClick={() => { if (confirm(`حذف "${product.name}" نهائياً من قائمة البضائع؟ ستبقى تفاصيل الفواتير التاريخية كما هي.`)) deleteProduct(product.id); }} className="px-3 py-2 border border-rose-200 text-rose-700 rounded-lg text-xs">حذف نهائي</button></div></div>)}</div>}{trashedProducts.length > 0 && <button type="button" onClick={() => { if (confirm(`حذف ${trashedProducts.length} صنف نهائياً من قائمة البضائع؟ لا يمكن التراجع عن ذلك.`)) trashedProducts.forEach(p => deleteProduct(p.id)); }} className="w-full py-2.5 border border-rose-200 text-rose-700 rounded-lg text-sm">إفراغ المهملات نهائياً</button>}</section></div>}
+      {showTrash && <div className="fixed inset-0 z-50 bg-slate-950/50 flex items-center justify-center p-3"><section dir="rtl" className="bg-white w-full max-w-2xl max-h-[90dvh] overflow-y-auto rounded-2xl p-5 space-y-4"><div className="flex items-center justify-between"><h3 className="font-bold text-lg">مهملات البضائع ({trashedProducts.length})</h3><button type="button" onClick={() => { setShowTrash(false); if (landing === "trash") onCloseLanding?.(); }} className="p-2 rounded-lg hover:bg-slate-100"><X className="w-5 h-5" /></button></div><p className="text-xs text-slate-500">الحذف هنا مؤقت. الاستعادة تعيد الصنف إلى القائمة، والحذف النهائي لا يمسح الفواتير التاريخية.</p>{trashedProducts.length === 0 ? <p className="text-sm text-slate-500 text-center py-8">المهملات فارغة.</p> : <div className="space-y-2">{trashedProducts.map(product => <div key={product.id} className="flex flex-wrap items-center justify-between gap-3 border rounded-lg p-3"><div className="flex items-center gap-3 min-w-0">{product.imageUrl ? <img src={product.imageUrl} alt="" className="w-12 h-12 object-cover rounded-lg" /> : <Package className="w-8 h-8 text-slate-300" />}<div className="min-w-0"><b>{product.name}</b><p className="text-xs text-slate-500">التصنيف: {product.originalCategory || product.category || "بدون تصنيف"} • حذف: {product.deletedAt ? new Date(product.deletedAt).toLocaleString("ar-IQ") : "غير معروف"}</p></div></div><div className="flex gap-2"><button type="button" onClick={() => restoreProduct(product)} className="px-3 py-2 border rounded-lg text-xs">استعادة</button>{currentUser && <button type="button" onClick={() => { if (confirm(`حذف "${product.name}" نهائياً من قائمة البضائع؟ ستبقى تفاصيل الفواتير التاريخية كما هي.`)) deleteProduct(product.id); }} className="px-3 py-2 border border-rose-200 text-rose-700 rounded-lg text-xs">حذف نهائي</button>}</div></div>)}</div>}{currentUser && trashedProducts.length > 0 && <button type="button" onClick={() => { if (confirm(`حذف ${trashedProducts.length} صنف نهائياً من قائمة البضائع؟ لا يمكن التراجع عن ذلك.`)) trashedProducts.forEach(p => deleteProduct(p.id)); }} className="w-full py-2.5 border border-rose-200 text-rose-700 rounded-lg text-sm">إفراغ المهملات نهائياً</button>}</section></div>}
 
       {categoryTransfer && <div className="fixed inset-0 z-[70] bg-slate-950/55 flex items-center justify-center p-3"><section dir="rtl" className="w-full max-w-md space-y-4 rounded-2xl bg-white p-5 shadow-2xl">
         <div className="flex items-start justify-between gap-3"><div><h3 className="text-lg font-extrabold">{categoryTransfer.mode === "move" ? "نقل التصنيف" : "نسخ شجرة التصنيف"}</h3><p className="mt-1 text-xs text-slate-500">{categoryLabel(categoryTransfer.path)}</p></div><button type="button" onClick={() => setCategoryTransfer(null)} className="rounded-lg p-2 hover:bg-slate-100"><X className="h-5 w-5"/></button></div>

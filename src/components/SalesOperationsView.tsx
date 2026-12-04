@@ -4,6 +4,7 @@ import { ClipboardList, FileText, Plus, RotateCcw, ShoppingCart } from "lucide-r
 import { Customer, Invoice, InvoiceItem, Product, SystemSettings } from "../types";
 import { useAuth } from "../contexts/AuthContext";
 import { db } from "../lib/firebase";
+import { availablePriceModes, canCreateCreditSale, priceForSale, type SalePriceMode } from "../lib/operationalModules";
 import { getInvoiceLedgerTotals } from "../lib/debtLedgerSources";
 import { formatThousands } from "../utils/numberFormatting";
 import { exportElementToPDF, printElement } from "../utils/printUtils";
@@ -24,8 +25,10 @@ interface SalesRecord {
   amount: number;
   note?: string;
   items: InvoiceItem[];
+  salePriceMode?: SalePriceMode;
 }
 interface Props {
+  key?: string;
   mode: SalesOperation;
   customers: Customer[];
   products: Product[];
@@ -41,7 +44,7 @@ const titles: Record<SalesOperation, string> = {
   pos: "نقطة البيع السريعة", quotes: "عروض الأسعار", orders: "طلبات العملاء",
   returns: "مرتجعات المبيعات", installments: "البيع الآجل والأقساط",
 };
-const money = (n: number, currency: string) => `${formatThousands(Math.round(Number(n) || 0))} ${currency}`;
+const money = (n: number, currency: string) => `${formatThousands(Number(n) || 0, { maximumFractionDigits: 6 })} ${currency}`;
 const dayKey = () => {
   const d = new Date();
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
@@ -57,10 +60,11 @@ export default function SalesOperationsView({ mode, customers, products, invoice
   const [productId, setProductId] = useState("");
   const [quantity, setQuantity] = useState("1");
   const [unitPrice, setUnitPrice] = useState("");
+  const [requestedPriceMode, setPriceMode] = useState<SalePriceMode>("retail");
   const [paidAmount, setPaidAmount] = useState("0");
   const [discountAmount, setDiscountAmount] = useState("0");
   const [paymentMethod, setPaymentMethod] = useState("نقدي");
-  const [salePaymentMode, setSalePaymentMode] = useState<"cash" | "credit" | "installments">("cash");
+  const [requestedPaymentMode, setSalePaymentMode] = useState<"cash" | "credit" | "installments">("cash");
   const [installmentCount, setInstallmentCount] = useState("3");
   const [installmentFrequency, setInstallmentFrequency] = useState<"weekly" | "monthly">("monthly");
   const [posSearch, setPosSearch] = useState("");
@@ -83,13 +87,25 @@ export default function SalesOperationsView({ mode, customers, products, invoice
     const key = recordKey(uid);
     try { setRecords(JSON.parse(localStorage.getItem(key) || "[]")); } catch { setRecords([]); }
     if (!uid) return;
-    return onSnapshot(collection(db, "users", uid, "salesOperations"), (snapshot) => {
+    return onSnapshot(collection(db, "users", uid, "salesOperations"), { includeMetadataChanges: true }, (snapshot) => {
+      if (snapshot.metadata.hasPendingWrites) return;
       const rows = snapshot.docs.map((item) => item.data() as SalesRecord);
       setRecords(rows);
       localStorage.setItem(key, JSON.stringify(rows));
     }, (error) => console.error("Sales operation sync failed:", error));
   }, [uid]);
 
+  const priceModes = availablePriceModes(settings);
+  const priceMode = priceModes.includes(requestedPriceMode) ? requestedPriceMode : priceModes[0];
+  const creditEnabled = canCreateCreditSale(settings);
+  const salePaymentMode = creditEnabled ? requestedPaymentMode : "cash";
+  const switchPriceMode = (next: SalePriceMode) => {
+    if (cart.length || !priceModes.includes(next)) return;
+    setPriceMode(next);
+    const product = products.find((item) => item.id === productId);
+    const price = product ? priceForSale(product, next) : null;
+    setUnitPrice(price === null ? "" : String(price));
+  };
   const selectedCustomer = customers.find((customer) => customer.id === customerId);
   const selectedProduct = products.find((product) => product.id === productId);
   const total = cart.reduce((sum, item) => sum + (Number(item.total) || 0), 0);
@@ -103,22 +119,32 @@ export default function SalesOperationsView({ mode, customers, products, invoice
   const visiblePosProducts = useMemo(() => products.filter((product) => !product.isDeleted && product.quantity > 0 && (posCategory === "الكل" || product.category === posCategory) && (!posSearch.trim() || [product.name, product.category, product.barcode, product.supplierName].some((value) => value?.toLowerCase().includes(posSearch.trim().toLowerCase())))), [products, posCategory, posSearch]);
 
   const persist = async (record: SalesRecord) => {
+    // Sales documents contain only JSON data. Omit optional undefined values
+    // (such as an order's quote expiration date) before sending to Firestore.
+    if (uid) {
+      await setDoc(doc(db, "users", uid, "salesOperations", record.id), JSON.parse(JSON.stringify({ ...record, userId: uid })));
+      return;
+    }
     setRecords((current) => {
       const next = [record, ...current.filter((item) => item.id !== record.id)];
       localStorage.setItem(recordKey(uid), JSON.stringify(next));
       return next;
     });
-    if (uid) await setDoc(doc(db, "users", uid, "salesOperations", record.id), { ...record, userId: uid });
   };
-  const addProductLine = (product = selectedProduct, requestedQuantity = Number(quantity), requestedPrice = Number(unitPrice || selectedProduct?.salePrice)) => {
+  const addProductLine = (product = selectedProduct, requestedQuantity = Number(quantity), requestedPrice: number | null = unitPrice.trim() ? Number(unitPrice) : selectedProduct ? priceForSale(selectedProduct, priceMode) : null) => {
     const qty = requestedQuantity, price = requestedPrice;
-    if (!product || !Number.isFinite(qty) || qty <= 0 || !Number.isFinite(price) || price < 0) return;
+    if (!product || product.isDeleted || !Number.isFinite(qty) || qty <= 0) return;
+    if (price === null || !Number.isFinite(price) || price < 0) {
+      setMessage(priceMode === "wholesale" ? "لا يوجد سعر جملة لهذا الصنف. سجّل سعره من «أسعار الجملة» أو أدخل سعر الوحدة في العرض أو الطلب." : "أدخل سعراً صالحاً للصنف.");
+      return;
+    }
     if (qty > product.quantity) { setMessage(`المتوفر من ${product.name}: ${formatThousands(product.quantity)}`); return; }
-    const existing = cart.find((item) => item.productId === product.id);
+    const existing = cart.find((item) => item.productId === product.id && item.unitPrice === price);
     const nextQty = qty + (existing?.quantity || 0);
-    if (nextQty > product.quantity) { setMessage("الكمية المطلوبة تتجاوز المخزون المتوفر."); return; }
+    const totalQuantity = qty + cart.filter((item) => item.productId === product.id).reduce((sum, item) => sum + item.quantity, 0);
+    if (totalQuantity > product.quantity) { setMessage("الكمية المطلوبة تتجاوز المخزون المتوفر."); return; }
     const item: InvoiceItem = { id: `sale-item-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`, productId: product.id, details: product.name, quantity: qty, unitPrice: price, total: qty * price, unitCost: product.purchasePrice };
-    setCart(existing ? cart.map((line) => line.productId === item.productId ? { ...line, quantity: nextQty, total: nextQty * price, unitPrice: price } : line) : [...cart, item]);
+    setCart(existing ? cart.map((line) => line.id === existing.id ? { ...line, quantity: nextQty, total: nextQty * price, unitPrice: price } : line) : [...cart, item]);
     setProductId(""); setUnitPrice(""); setQuantity("1"); setMessage("");
   };
   const makeInvoice = (items: InvoiceItem[], amountPaid: number, customer: Customer, invoiceNote?: string, extra: Partial<Invoice> = {}) => {
@@ -128,6 +154,19 @@ export default function SalesOperationsView({ mode, customers, products, invoice
   const checkout = async (kind: "pos" | "quote" | "order") => {
     if (!selectedCustomer) { setMessage("اختر العميل أولاً."); return; }
     if (!cart.length) { setMessage("أضف صنفاً واحداً على الأقل."); return; }
+    if (kind === "pos") {
+      const requirements = new Map<string, number>();
+      cart.forEach((item) => {
+        if (item.productId) requirements.set(item.productId, (requirements.get(item.productId) || 0) + item.quantity);
+      });
+      for (const [id, qty] of requirements) {
+        const product = products.find((item) => item.id === id && !item.isDeleted);
+        if (!product || !Number.isFinite(product.quantity) || qty > product.quantity) {
+          setMessage(`المتوفر حالياً لا يكفي لإصدار الفاتورة: ${product?.name ?? "الصنف لم يعد متاحاً"}.`);
+          return;
+        }
+      }
+    }
     setBusy(true); setMessage("");
     try {
       if (kind === "pos") {
@@ -149,11 +188,11 @@ export default function SalesOperationsView({ mode, customers, products, invoice
         }
         const firstDueDate = installments?.[0]?.dueDate;
         if (salePaymentMode === "credit" && !creditDueDate) { setMessage("حدد تاريخ استحقاق البيع الآجل."); return; }
-        const invoice = makeInvoice(finalItems, paid, selectedCustomer, note, { initialPaymentMethod: paymentMethod, installments, dueDate: firstDueDate || (salePaymentMode === "credit" ? creditDueDate : undefined) });
+        const invoice = makeInvoice(finalItems, paid, selectedCustomer, note, { salePriceMode: priceMode, initialPaymentMethod: paymentMethod, installments, dueDate: firstDueDate || (salePaymentMode === "credit" ? creditDueDate : undefined) });
         setMessage(`تم تسجيل فاتورة البيع رقم ${invoice.invoiceNumber}.`);
         setCart([]); setPaidAmount("0"); setNote("");
       } else {
-        const record: SalesRecord = { id: `sale-${kind}-${Date.now()}`, kind, status: kind === "quote" ? "draft" : "open", customerId: selectedCustomer.id, customerName: selectedCustomer.name, createdAt: new Date().toISOString(), amount: netTotal, validUntil: kind === "quote" ? validUntil || undefined : undefined, note: note || undefined, items: finalItems };
+        const record: SalesRecord = { id: `sale-${kind}-${Date.now()}`, kind, status: kind === "quote" ? "draft" : "open", customerId: selectedCustomer.id, customerName: selectedCustomer.name, createdAt: new Date().toISOString(), amount: netTotal, salePriceMode: priceMode, validUntil: kind === "quote" ? validUntil || undefined : undefined, note: note || undefined, items: finalItems };
         await persist(record);
         setMessage(kind === "quote" ? "تم حفظ عرض السعر." : "تم حفظ طلب العميل.");
         setCart([]); setNote(""); setValidUntil("");
@@ -165,7 +204,7 @@ export default function SalesOperationsView({ mode, customers, products, invoice
     const customer = customers.find((item) => item.id === record.customerId);
     if (!customer) { setMessage("العميل المرتبط غير موجود."); return; }
     if (record.items.some((item) => { if (!item.productId) return false; const product = products.find((p) => p.id === item.productId); return !product || product.quantity < item.quantity; })) { setMessage("المخزون الحالي لا يكفي لتحويل هذا العرض أو الطلب إلى فاتورة."); return; }
-    const invoice = makeInvoice(record.items, 0, customer, record.note, { inventoryDeductedByOrder: record.status === "delivered", sourceSalesOrderId: record.status === "delivered" ? record.id : undefined });
+    const invoice = makeInvoice(record.items, 0, customer, record.note, { ...(record.salePriceMode ? { salePriceMode: record.salePriceMode } : {}), inventoryDeductedByOrder: record.status === "delivered", sourceSalesOrderId: record.status === "delivered" ? record.id : undefined });
     void persist({ ...record, status: "invoiced", invoiceId: invoice.id });
     setMessage(`تحول إلى فاتورة رقم ${invoice.invoiceNumber}.`);
   };
@@ -265,17 +304,21 @@ export default function SalesOperationsView({ mode, customers, products, invoice
       <div><h2 className="font-extrabold text-slate-900">{titles[mode]}</h2><p className="mt-1 text-xs text-slate-500">{mode === "pos" ? "أضف الأصناف إلى السلة، حدد طريقة التحصيل، ثم احفظ البيع في فاتورة العميل." : "كل مستند محفوظ مرتبط بالعميل والفاتورة والمخزون عند اعتماده."}</p></div>
     </header>
 
+    {(mode === "pos" || createMode) && priceModes.includes("wholesale") && <div className="rounded-xl border bg-white p-3">
+      <label className="flex flex-wrap items-center gap-2 text-sm font-bold">نوع التسعير<select aria-label="نوع التسعير" className="rounded-lg border px-3 py-2" value={priceMode} onChange={(e) => switchPriceMode(e.target.value === "wholesale" ? "wholesale" : "retail")} disabled={cart.length > 0 || priceModes.length === 1}>{priceModes.map((value) => <option key={value} value={value}>{value === "wholesale" ? "جملة" : "مفرد"}</option>)}</select></label>
+      {cart.length > 0 && priceModes.length > 1 && <p className="mt-1 text-xs text-slate-600">أفرغ السلة قبل تغيير نوع التسعير، حتى تبقى أسعار البنود الحالية ثابتة.</p>}
+    </div>}
     {mode === "pos" && <div className="grid items-start gap-4 xl:grid-cols-[minmax(0,1.45fr)_minmax(330px,0.85fr)]">
       <section className="space-y-3 rounded-2xl bg-white p-4 shadow-sm ring-1 ring-slate-100">
         <div className="grid gap-2 sm:grid-cols-[1fr_220px]"><input className={inputClass} value={posSearch} onChange={(event) => setPosSearch(event.target.value)} placeholder="ابحث باسم البضاعة أو الباركود أو المورد" aria-label="بحث البضاعة" /><select className={inputClass} value={posCategory} onChange={(event) => setPosCategory(event.target.value)} aria-label="تصفية حسب التصنيف">{productCategories.map((category) => <option key={category} value={category}>{category === "الكل" ? "كل التصنيفات" : category}</option>)}</select></div>
-        {visiblePosProducts.length ? <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-4">{visiblePosProducts.map((product) => <button key={product.id} onClick={() => addProductLine(product, 1, product.salePrice)} className="flex min-h-28 flex-col items-start justify-between rounded-xl border border-slate-200 bg-white p-3 text-right transition hover:border-blue-400 hover:bg-blue-50"><span className="line-clamp-2 text-sm font-bold text-slate-800">{product.name}</span><span className="mt-2 text-xs text-slate-500">متوفر {formatThousands(product.quantity)} {product.unitName || "قطعة"}</span><span className="mt-1 font-extrabold text-blue-800">{money(product.salePrice, settings.currency)}</span></button>)}</div> : <p className="rounded-xl bg-slate-50 p-8 text-center text-sm text-slate-500">لا توجد بضاعة مطابقة للبحث ومتوفرة بالمخزون.</p>}
+        {visiblePosProducts.length ? <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-4">{visiblePosProducts.map((product) => <button key={product.id} onClick={() => addProductLine(product, 1, priceForSale(product, priceMode))} className="flex min-h-28 flex-col items-start justify-between rounded-xl border border-slate-200 bg-white p-3 text-right transition hover:border-blue-400 hover:bg-blue-50"><span className="line-clamp-2 text-sm font-bold text-slate-800">{product.name}</span><span className="mt-2 text-xs text-slate-500">متوفر {formatThousands(product.quantity)} {product.unitName || "قطعة"}</span><span className="mt-1 font-extrabold text-blue-800">{priceForSale(product, priceMode) === null ? "السعر غير مسجّل" : money(priceForSale(product, priceMode)!, settings.currency)}</span></button>)}</div> : <p className="rounded-xl bg-slate-50 p-8 text-center text-sm text-slate-500">لا توجد بضاعة مطابقة للبحث ومتوفرة بالمخزون.</p>}
       </section>
       <section className="space-y-3 rounded-2xl bg-white p-4 shadow-sm ring-1 ring-slate-100">
         <label className="block text-sm font-bold">العميل<select className={`${inputClass} mt-1`} value={customerId} onChange={(event) => setCustomerId(event.target.value)}><option value="">اختر العميل لتسجيل البيع</option>{customers.map((customer) => <option key={customer.id} value={customer.id}>{customer.name} {customer.phone ? `· ${customer.phone}` : ""}</option>)}</select></label>
-        <div className="max-h-[38vh] divide-y overflow-y-auto rounded-xl border border-slate-200">{cart.filter((item) => !item.isDiscountRow).map((item) => { const product = products.find((entry) => entry.id === item.productId); return <div key={item.id} className="p-3"><div className="flex items-start justify-between gap-2"><div className="font-bold">{item.details}<div className="text-xs font-normal text-slate-500">{money(item.unitPrice, settings.currency)} للوحدة</div></div><button onClick={() => setCart(cart.filter((line) => line.id !== item.id))} className="text-xs font-bold text-rose-600">حذف</button></div><div className="mt-2 flex items-center justify-between"><div className="inline-flex items-center rounded-lg border"><button aria-label="زيادة الكمية" onClick={() => product && addProductLine(product, 1, item.unitPrice)} className="px-3 py-1.5 font-bold">+</button><input aria-label={`كمية ${item.details}`} type="number" min="0.01" max={product?.quantity} step="any" value={item.quantity} onChange={(event) => { const nextQuantity = Number(event.target.value); if (Number.isFinite(nextQuantity) && nextQuantity > 0 && nextQuantity <= (product?.quantity || 0)) setCart(cart.map((line) => line.id === item.id ? { ...line, quantity: nextQuantity, total: nextQuantity * line.unitPrice } : line)); }} className="w-16 border-0 bg-transparent text-center text-sm outline-none" /><button aria-label="تقليل الكمية" onClick={() => setCart(cart.map((line) => line.id === item.id ? { ...line, quantity: line.quantity - 1, total: (line.quantity - 1) * line.unitPrice } : line).filter((line) => line.id !== item.id || line.quantity > 0))} className="px-3 py-1.5 font-bold">−</button></div><b>{money(item.total, settings.currency)}</b></div></div>; })}{!cart.length && <p className="p-8 text-center text-sm text-slate-400">السلة فارغة. اختر صنفاً لإضافته.</p>}</div>
+        <div className="max-h-[38vh] divide-y overflow-y-auto rounded-xl border border-slate-200">{cart.filter((item) => !item.isDiscountRow).map((item) => { const product = products.find((entry) => entry.id === item.productId); return <div key={item.id} className="p-3"><div className="flex items-start justify-between gap-2"><div className="font-bold">{item.details}<div className="text-xs font-normal text-slate-500">{money(item.unitPrice, settings.currency)} للوحدة</div></div><button onClick={() => setCart(cart.filter((line) => line.id !== item.id))} className="text-xs font-bold text-rose-600">حذف</button></div><div className="mt-2 flex items-center justify-between"><div className="inline-flex items-center rounded-lg border"><button aria-label="زيادة الكمية" onClick={() => product && addProductLine(product, 1, item.unitPrice)} className="px-3 py-1.5 font-bold">+</button><input aria-label={`كمية ${item.details}`} type="number" min="0.01" max={product?.quantity} step="any" value={item.quantity} onChange={(event) => { const nextQuantity = Number(event.target.value); if (Number.isFinite(nextQuantity) && nextQuantity > 0 && nextQuantity + cart.filter((line) => line.id !== item.id && line.productId === item.productId).reduce((sum, line) => sum + line.quantity, 0) <= (product?.quantity || 0)) setCart(cart.map((line) => line.id === item.id ? { ...line, quantity: nextQuantity, total: nextQuantity * line.unitPrice } : line)); }} className="w-16 border-0 bg-transparent text-center text-sm outline-none" /><button aria-label="تقليل الكمية" onClick={() => setCart(cart.map((line) => line.id === item.id ? { ...line, quantity: line.quantity - 1, total: (line.quantity - 1) * line.unitPrice } : line).filter((line) => line.id !== item.id || line.quantity > 0))} className="px-3 py-1.5 font-bold">−</button></div><b>{money(item.total, settings.currency)}</b></div></div>; })}{!cart.length && <p className="p-8 text-center text-sm text-slate-400">السلة فارغة. اختر صنفاً لإضافته.</p>}</div>
         <label className="block text-xs font-bold text-slate-600">خصم على الفاتورة<input className={`${inputClass} mt-1`} type="number" min="0" max={total} step="1" value={discountAmount} onChange={(event) => setDiscountAmount(event.target.value)} /></label>
         <div className="space-y-1 rounded-xl bg-slate-50 p-3 text-sm"><div className="flex justify-between"><span>المجموع</span><span>{money(total, settings.currency)}</span></div><div className="flex justify-between"><span>الخصم</span><span className="text-rose-700">− {money(discount, settings.currency)}</span></div><div className="flex justify-between border-t pt-2 text-base font-extrabold"><span>الصافي</span><span>{money(netTotal, settings.currency)}</span></div></div>
-        <div className="grid grid-cols-3 gap-1 rounded-xl bg-slate-100 p-1 text-xs font-bold"><button onClick={() => { setSalePaymentMode("cash"); setPaidAmount(String(netTotal)); }} className={`rounded-lg p-2 ${salePaymentMode === "cash" ? "bg-white text-blue-700 shadow-sm" : "text-slate-600"}`}>نقدي</button><button onClick={() => { setSalePaymentMode("credit"); setPaidAmount("0"); }} className={`rounded-lg p-2 ${salePaymentMode === "credit" ? "bg-white text-blue-700 shadow-sm" : "text-slate-600"}`}>آجل</button><button onClick={() => { setSalePaymentMode("installments"); setPaidAmount("0"); }} className={`rounded-lg p-2 ${salePaymentMode === "installments" ? "bg-white text-blue-700 shadow-sm" : "text-slate-600"}`}>أقساط</button></div>
+        {creditEnabled && <div className="grid grid-cols-3 gap-1 rounded-xl bg-slate-100 p-1 text-xs font-bold"><button onClick={() => { setSalePaymentMode("cash"); setPaidAmount(String(netTotal)); }} className={`rounded-lg p-2 ${salePaymentMode === "cash" ? "bg-white text-blue-700 shadow-sm" : "text-slate-600"}`}>نقدي</button><button onClick={() => { setSalePaymentMode("credit"); setPaidAmount("0"); }} className={`rounded-lg p-2 ${salePaymentMode === "credit" ? "bg-white text-blue-700 shadow-sm" : "text-slate-600"}`}>آجل</button><button onClick={() => { setSalePaymentMode("installments"); setPaidAmount("0"); }} className={`rounded-lg p-2 ${salePaymentMode === "installments" ? "bg-white text-blue-700 shadow-sm" : "text-slate-600"}`}>أقساط</button></div>}
         {salePaymentMode !== "cash" && <label className="block text-sm font-bold">دفعة مقدمة<input className={`${inputClass} mt-1`} type="number" min="0" max={netTotal} step="1" value={paidAmount} onChange={(event) => setPaidAmount(event.target.value)} /></label>}
         {salePaymentMode === "credit" && <label className="block text-sm font-bold">تاريخ الاستحقاق<input className={`${inputClass} mt-1`} type="date" min={dayKey()} value={creditDueDate} onChange={(event) => setCreditDueDate(event.target.value)} /></label>}
         {salePaymentMode === "installments" && <div className="grid grid-cols-2 gap-2"><label className="text-sm font-bold">عدد الأقساط<input className={`${inputClass} mt-1`} type="number" min="2" max="36" value={installmentCount} onChange={(event) => setInstallmentCount(event.target.value)} /></label><label className="text-sm font-bold">الفاصل<select className={`${inputClass} mt-1`} value={installmentFrequency} onChange={(event) => setInstallmentFrequency(event.target.value as "weekly" | "monthly")}><option value="monthly">شهري</option><option value="weekly">أسبوعي</option></select></label></div>}
@@ -287,7 +330,7 @@ export default function SalesOperationsView({ mode, customers, products, invoice
     {createMode && <section className="space-y-4 rounded-2xl bg-white p-4 shadow-sm ring-1 ring-slate-100">
       <form onSubmit={createWorkflowDocument} className="space-y-4">
         <div className="grid gap-3 sm:grid-cols-3"><label className="text-sm font-bold">العميل<select required className={`${inputClass} mt-1`} value={customerId} onChange={(event) => setCustomerId(event.target.value)}><option value="">اختر العميل</option>{customers.map((customer) => <option key={customer.id} value={customer.id}>{customer.name}</option>)}</select></label>{mode === "quotes" && <label className="text-sm font-bold">صلاحية العرض حتى<input className={`${inputClass} mt-1`} type="date" min={dayKey()} value={validUntil} onChange={(event) => setValidUntil(event.target.value)} /></label>}<label className="text-sm font-bold">ملاحظات/شروط<textarea className={`${inputClass} mt-1`} rows={2} value={note} onChange={(event) => setNote(event.target.value)} /></label></div>
-        <div className="grid gap-2 sm:grid-cols-[2fr_1fr_1fr_auto]"><label className="text-sm font-bold">الصنف<select className={`${inputClass} mt-1`} value={productId} onChange={(event) => { setProductId(event.target.value); const product = products.find((item) => item.id === event.target.value); setUnitPrice(product ? String(product.salePrice) : ""); }}><option value="">اختر بضاعة</option>{products.filter((product) => product.quantity > 0).map((product) => <option key={product.id} value={product.id}>{product.name} · متوفر {product.quantity}</option>)}</select></label><label className="text-sm font-bold">الكمية<input className={`${inputClass} mt-1`} type="number" min="0.01" step="any" value={quantity} onChange={(event) => setQuantity(event.target.value)} /></label><label className="text-sm font-bold">سعر الوحدة<input className={`${inputClass} mt-1`} type="number" min="0" step="1" value={unitPrice} onChange={(event) => setUnitPrice(event.target.value)} /></label><button type="button" onClick={() => addProductLine()} className="mt-auto inline-flex items-center justify-center gap-1 rounded-xl border border-blue-200 px-4 py-2.5 font-bold text-blue-700"><Plus className="h-4 w-4" />إضافة للسطر</button></div>
+        <div className="grid gap-2 sm:grid-cols-[2fr_1fr_1fr_auto]"><label className="text-sm font-bold">الصنف<select className={`${inputClass} mt-1`} value={productId} onChange={(event) => { setProductId(event.target.value); const product = products.find((item) => item.id === event.target.value); const price = product ? priceForSale(product, priceMode) : null; setUnitPrice(price === null ? "" : String(price)); }}><option value="">اختر بضاعة</option>{products.filter((product) => !product.isDeleted && product.quantity > 0).map((product) => <option key={product.id} value={product.id}>{product.name} · متوفر {product.quantity}</option>)}</select></label><label className="text-sm font-bold">الكمية<input className={`${inputClass} mt-1`} type="number" min="0.01" step="any" value={quantity} onChange={(event) => setQuantity(event.target.value)} /></label><label className="text-sm font-bold">سعر الوحدة<input className={`${inputClass} mt-1`} type="number" min="0" step="any" value={unitPrice} onChange={(event) => setUnitPrice(event.target.value)} /></label><button type="button" onClick={() => addProductLine()} className="mt-auto inline-flex items-center justify-center gap-1 rounded-xl border border-blue-200 px-4 py-2.5 font-bold text-blue-700"><Plus className="h-4 w-4" />إضافة للسطر</button></div>
         {cart.length > 0 && <div className="divide-y rounded-xl border">{cart.map((item) => <div key={item.id} className="flex items-center justify-between gap-2 p-3 text-sm"><span>{item.details} · {item.quantity} × {money(item.unitPrice, settings.currency)}</span><span className="flex items-center gap-3 font-bold">{money(item.total, settings.currency)}<button type="button" onClick={() => setCart(cart.filter((line) => line.id !== item.id))} className="text-rose-600">حذف</button></span></div>)}<div className="p-3 text-left font-extrabold">الإجمالي: {money(total, settings.currency)}</div></div>}
         <button disabled={busy || !cart.length} className="w-full rounded-xl bg-blue-700 px-4 py-3 font-bold text-white disabled:opacity-50">{busy ? "جارٍ الحفظ…" : mode === "quotes" ? "حفظ عرض السعر كمسودة" : "إنشاء طلب العميل"}</button>
       </form>

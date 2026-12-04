@@ -15,6 +15,8 @@ import {
   Supplier,
 } from "../types";
 import { getCustomerLedgerTotals } from "../lib/debtLedgerSources";
+import { applyPurchaseAction, type PurchaseAction } from "../lib/purchaseWorkflow";
+import type { ProductOperationPatch } from "../lib/operationalModules";
 import { recordProductPriceChange } from "../lib/productPriceHistory";
 import { formatChangeLogDateTime } from "../utils/changeLogUtils";
 import {
@@ -35,6 +37,8 @@ import {
   collection,
   doc,
   setDoc,
+  updateDoc,
+  runTransaction,
   deleteDoc,
   onSnapshot,
   getDocs,
@@ -45,7 +49,7 @@ import {
   dispatchCustomerAddedNotification,
 } from "../lib/notifications";
 import { formatThousands } from "../utils/numberFormatting";
-import { normalizeSystemSettings } from "../lib/businessSetup";
+import { normalizeSystemSettings, pickBusinessSetupFields, prepareBusinessSetupSave, type BusinessSetupFields, type BusinessSetupSaveResult } from "../lib/businessSetup";
 
 
 // Generate collision-resistant IDs; Date.now() alone can collide during bulk imports.
@@ -166,7 +170,7 @@ export function useAccountingData() {
           setInvoices(JSON.parse(guestInvoices));
           setPayments(guestPayments ? JSON.parse(guestPayments) : []);
           setChangeLogs(guestChangeLogs ? JSON.parse(guestChangeLogs) : []);
-          setSettings(guestSettings ? normalizeSystemSettings(JSON.parse(guestSettings)) : defaultSettings);
+
         } else {
           setFolders([]);
           setCustomers([]);
@@ -175,8 +179,9 @@ export function useAccountingData() {
           setInvoices([]);
           setPayments([]);
           setChangeLogs([]);
-          setSettings(defaultSettings);
         }
+        // The setup can be saved before the first customer, product or invoice.
+        if (guestSettings) setSettings(normalizeSystemSettings(JSON.parse(guestSettings)));
       } catch (e) {
         console.error("Error loading guest accounting data:", e);
       } finally {
@@ -1016,6 +1021,32 @@ export function useAccountingData() {
     }
   };
 
+  const saveProductOperations = async (id: string, patch: ProductOperationPatch): Promise<"local" | "synced" | "pending"> => {
+    const uid = currentUser?.uid;
+    const product = latestState.current.products.find((entry) => entry.id === id && !entry.isDeleted);
+    if (!product) throw new Error("الصنف غير متاح.");
+    if (!uid) {
+      const next = latestState.current.products.map((entry) => entry.id === id ? { ...entry, ...patch } : entry);
+      localStorage.setItem(getScopedKey("products", null), JSON.stringify(next));
+      latestState.current.products = next;
+      setProducts(next);
+      return "local";
+    }
+    // Update just the edited fields. A simultaneous sale must not lose its stock movement.
+    const write = updateDoc(doc(db, "users", uid, "products", id), patch);
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    try {
+      const result = await Promise.race([
+        write.then(() => "synced" as const),
+        new Promise<"pending">((resolve) => { timer = setTimeout(() => resolve("pending"), 1800); }),
+      ]);
+      if (result === "pending") void write.catch((error) => console.warn("Product settings sync failed:", error));
+      return result;
+    } finally {
+      if (timer !== undefined) clearTimeout(timer);
+    }
+  };
+
   const deleteProduct = async (id: string) => {
     setProducts((prev) => {
       const next = prev.filter((p) => p.id !== id);
@@ -1066,14 +1097,63 @@ export function useAccountingData() {
   };
 
   const updateSupplier = async (supplier: Supplier) => {
-    const updated = { ...supplier, userId: currentUser?.uid, transactions: Array.isArray(supplier.transactions) ? supplier.transactions : [] };
+    const prior = latestState.current.suppliers.find(item => item.id === supplier.id);
+    const updated = { ...supplier, purchaseOrders: prior?.purchaseOrders ?? supplier.purchaseOrders, userId: currentUser?.uid, transactions: Array.isArray(supplier.transactions) ? supplier.transactions : [] };
     latestState.current.suppliers = latestState.current.suppliers.map((item) => item.id === updated.id ? updated : item);
     setSuppliers((prev) => {
       const next = prev.map((item) => item.id === updated.id ? updated : item);
       saveScopedStorage("suppliers", next);
       return next;
     });
-    if (currentUser) await saveToFirestoreDoc("suppliers", updated.id, updated);
+    if (currentUser) {
+      // Legacy edits must not replace the separately managed purchase order list.
+      const { purchaseOrders: _keep, ...legacyFields } = updated;
+      await setDoc(doc(db, "users", currentUser.uid, "suppliers", updated.id), cleanForFirestore(legacyFields), { mergeFields: Object.keys(legacyFields) });
+    }
+  };
+
+  const savePurchaseAction = async (supplierId: string, action: PurchaseAction) => {
+    const uid = currentUser?.uid;
+    if (uid) {
+      const supplierRef = doc(db, "users", uid, "suppliers", supplierId);
+      await runTransaction(db, async tx => {
+        const snap = await tx.get(supplierRef);
+        if (!snap.exists()) throw new Error("المورد غير موجود.");
+        const supplier = { ...snap.data(), id: supplierId } as Supplier;
+        const productIds = action.type === "create" ? action.lines.map(l => l.productId)
+          : "quantities" in action ? Object.keys(action.quantities) : [];
+        const snapshots = await Promise.all([...new Set(productIds)].map(id => tx.get(doc(db, "users", uid, "products", id))));
+        const products = snapshots.filter(s => s.exists()).map(s => ({ ...s.data(), id: s.id } as Product));
+        const result = applyPurchaseAction(supplier, products, action);
+        if (result.orders !== supplier.purchaseOrders) tx.update(supplierRef, { purchaseOrders: result.orders });
+        for (const product of result.products) {
+          tx.update(doc(db, "users", uid, "products", product.id), { quantity: product.quantity, stockMovements: product.stockMovements });
+        }
+      });
+      return;
+    }
+
+    const state = latestState.current;
+    const supplier = state.suppliers.find(item => item.id === supplierId);
+    if (!supplier) throw new Error("المورد غير موجود.");
+    const result = applyPurchaseAction(supplier, state.products, action);
+    const nextSuppliers = state.suppliers.map(item => item.id === supplierId ? { ...item, purchaseOrders: result.orders } : item);
+    const updates = new Map(result.products.map(p => [p.id, p]));
+    const nextProducts = state.products.map(p => updates.get(p.id) ?? p);
+    const supplierKey = getScopedKey("suppliers", null), productKey = getScopedKey("products", null);
+    const previousSuppliers = localStorage.getItem(supplierKey);
+    localStorage.setItem(supplierKey, JSON.stringify(nextSuppliers));
+    try {
+      if (updates.size) localStorage.setItem(productKey, JSON.stringify(nextProducts));
+    } catch (error) {
+      if (previousSuppliers === null) localStorage.removeItem(supplierKey);
+      else localStorage.setItem(supplierKey, previousSuppliers);
+      throw error;
+    }
+    state.suppliers = nextSuppliers;
+    state.products = nextProducts;
+    setSuppliers(nextSuppliers);
+    if (updates.size) setProducts(nextProducts);
   };
 
   const deleteSupplier = async (id: string) => {
@@ -1405,6 +1485,43 @@ export function useAccountingData() {
       } catch (err) {
         console.warn("Firestore settings save warning at path:", path, err);
       }
+    }
+  };
+
+  const saveBusinessSetup = async (fields: BusinessSetupFields): Promise<BusinessSetupSaveResult> => {
+    const uid = currentUser?.uid;
+    const previous = latestState.current;
+    const currencyLocked = Boolean(previous.invoices.length || previous.payments.length || previous.products.length || previous.suppliers.length);
+    const next = { ...prepareBusinessSetupSave(previous.settings, fields, currencyLocked), userId: uid };
+    const storageKey = getScopedKey("settings", uid);
+    if (!uid) {
+      localStorage.setItem(storageKey, JSON.stringify(next));
+      setSettings(next);
+      return "local";
+    }
+
+    const patch = pickBusinessSetupFields(next);
+    // Limit the cloud write to these fields: do not overwrite unrelated
+    // settings changed on another device while the wizard was open.
+    const write = setDoc(doc(db, "users", uid, "settings", "general"), cleanForFirestore(patch), {
+      mergeFields: Object.keys(patch),
+    });
+    let timeout: ReturnType<typeof setTimeout> | undefined;
+    try {
+      const result = await Promise.race([
+        write.then(() => "synced" as const),
+        new Promise<"pending">((resolve) => { timeout = setTimeout(() => resolve("pending"), 1800); }),
+      ]);
+      if (activeUserIdRef.current === uid) {
+        if (result === "pending") {
+          localStorage.setItem(storageKey, JSON.stringify(next));
+          setSettings((current) => ({ ...current, ...patch, userId: uid }));
+        }
+      }
+      if (result === "pending") void write.catch((error) => console.warn("Business setup sync failed; local draft retained:", error));
+      return result;
+    } finally {
+      if (timeout !== undefined) clearTimeout(timeout);
     }
   };
 
@@ -1887,9 +2004,11 @@ export function useAccountingData() {
     restoreAllTrash,
     addProduct,
     updateProduct,
+    saveProductOperations,
     deleteProduct,
     addSupplier,
     updateSupplier,
+    savePurchaseAction,
     deleteSupplier,
     addInvoice,
     updateInvoice,
@@ -1897,6 +2016,7 @@ export function useAccountingData() {
     addPayment,
     deletePayment,
     updateSettings,
+    saveBusinessSetup,
     addChangeLog,
     deleteChangeLog,
     clearCustomerChangeLogs,

@@ -1,3 +1,4 @@
+import { purchaseTotals } from "../lib/purchaseWorkflow";
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import { ArrowDown, ArrowRight, ArrowUp, Check, CreditCard, Eraser, FileText, MapPin, PackagePlus, Palette, Phone, Plus, Printer, Search, ShoppingCart, Sparkles, Trash2, Truck, Type, UserRound, X } from "lucide-react";
 import type { Product, Supplier, SupplierLedgerRowStyle, SupplierTransaction, SupplierTransactionItem, SystemSettings } from "../types";
@@ -150,7 +151,7 @@ export default function SuppliersView({ suppliers, products, settings, addSuppli
 
   const totalsFor = (supplier: Supplier) => {
     const transactions = Array.isArray(supplier.transactions) ? supplier.transactions : [];
-    const purchases = supplier.ledgerInvoices !== undefined
+    const legacyPurchases = supplier.ledgerInvoices !== undefined
       ? supplier.ledgerInvoices.reduce((sum, entry) => sum + (Number(entry.grandTotal) || 0), 0)
       : transactions.filter((entry) => entry.type === "purchase").reduce((sum, entry) => sum + (Number(entry.amount) || 0), 0);
     const paid = supplier.ledgerPayments !== undefined
@@ -161,7 +162,9 @@ export default function SuppliersView({ suppliers, products, settings, addSuppli
     const verticalLedgerPaid = (supplier.ledgerInvoices || [])
       .filter((invoice) => !invoice.isDeleted)
       .reduce((sum, invoice) => sum + getInvoiceLedgerTotals(invoice).paid, 0);
-    const totalPaid = paid + verticalLedgerPaid;
+    const purchasing = (supplier.purchaseOrders || []).map(purchaseTotals);
+    const purchases = legacyPurchases + purchasing.reduce((sum, totals) => sum + totals.billed, 0);
+    const totalPaid = paid + verticalLedgerPaid + purchasing.reduce((sum, totals) => sum + totals.paid, 0);
     return { purchases, paid: totalPaid, balance: purchases - totalPaid };
   };
 

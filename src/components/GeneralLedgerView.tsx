@@ -3,20 +3,18 @@ import { FilePlus2, Plus, RotateCcw, Scale } from "lucide-react";
 import { ACCOUNT_TYPE_LABELS, AccountType, ChartAccount, getFinancialSummary, JournalEntry, JournalLine, validateJournalEntry } from "../lib/generalLedger";
 import { useGeneralLedger } from "../hooks/useGeneralLedger";
 
-type Tab = "accounts" | "journals" | "trial" | "income" | "balance";
-const tabs: { id: Tab; label: string }[] = [
-  { id: "accounts", label: "دليل الحسابات" },
-  { id: "journals", label: "القيود اليومية" },
-  { id: "trial", label: "ميزان المراجعة" },
-  { id: "income", label: "الأرباح والخسائر" },
-  { id: "balance", label: "الميزانية" },
-];
+import { FINANCE_PAGES, type FinanceTab } from "../lib/workspaceNavigation";
+
+const tabs = Object.values(FINANCE_PAGES);
 const money = (value: number, currency: string) => `${Math.round(value).toLocaleString("en-US")} ${currency}`;
 const today = () => new Date().toISOString().slice(0, 10);
 
-export default function GeneralLedgerView({ currency = "د.ع" }: { currency?: string }) {
+export default function GeneralLedgerView({ currency = "د.ع", page, onNavigate }: { currency?: string; page?: FinanceTab; onNavigate?: (tab: FinanceTab) => void }) {
   const { accounts, entries, loading, error, saveAccount, postEntry, reverseEntry } = useGeneralLedger();
-  const [tab, setTab] = useState<Tab>("accounts");
+  const [innerTab, setTab] = useState<FinanceTab>("accounts");
+  const tab = page ?? innerTab;
+  const [ledgerAccount, setLedgerAccount] = useState("");
+  const [ledgerPage, setLedgerPage] = useState(0);
   const [showAccountForm, setShowAccountForm] = useState(false);
   const [showEntryForm, setShowEntryForm] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -25,6 +23,13 @@ export default function GeneralLedgerView({ currency = "د.ع" }: { currency?: s
   const [to, setTo] = useState("");
   const summary = useMemo(() => getFinancialSummary(accounts, entries, from || undefined, to || undefined), [accounts, entries, from, to]);
   const asOfSummary = useMemo(() => getFinancialSummary(accounts, entries, undefined, to || undefined), [accounts, entries, to]);
+
+  const periodEntries = useMemo(() => entries.filter(entry => (!from || entry.date >= from) && (!to || entry.date <= to)), [entries, from, to]);
+  const ledgerRows = useMemo(() => periodEntries.flatMap(entry => entry.lines
+    .filter(line => line.accountId === ledgerAccount)
+    .map(line => [entry.date, String(entry.number), line.description || entry.description || "—", money(line.debit, currency), money(line.credit, currency)])),
+    [periodEntries, ledgerAccount, currency]);
+  const currentLedgerPage = Math.min(ledgerPage, Math.max(0, Math.ceil(ledgerRows.length / 50) - 1));
 
   const accountById = (id: string) => accounts.find((account) => account.id === id);
   const handleAccountSave = async (event: React.FormEvent<HTMLFormElement>) => {
@@ -82,7 +87,7 @@ export default function GeneralLedgerView({ currency = "د.ع" }: { currency?: s
     </header>
 
     <div className="rounded-2xl border border-slate-200 bg-white p-3 shadow-sm">
-      <div className="flex gap-2 overflow-x-auto pb-1">{tabs.map((item) => <button key={item.id} onClick={() => setTab(item.id)} className={`shrink-0 rounded-xl px-3 py-2 text-sm font-bold ${tab === item.id ? "bg-blue-700 text-white" : "bg-slate-100 text-slate-600 hover:bg-slate-200"}`}>{item.label}</button>)}</div>
+      <div className="flex gap-2 overflow-x-auto pb-1">{tabs.map(([id, label]) => <button key={id} aria-pressed={tab === id} onClick={() => onNavigate ? onNavigate(id) : setTab(id)} className={`shrink-0 rounded-xl px-3 py-2 text-sm font-bold ${tab === id ? "bg-blue-700 text-white" : "bg-slate-100 text-slate-600 hover:bg-slate-200"}`}>{label}</button>)}</div>
       <div className="mt-3 flex flex-wrap items-center gap-2">
         <label className="text-xs font-semibold text-slate-500">من <input aria-label="من تاريخ" type="date" value={from} onChange={(event) => setFrom(event.target.value)} className="mr-1 rounded-lg border border-slate-200 px-2 py-1.5 text-sm text-slate-700" /></label>
         <label className="text-xs font-semibold text-slate-500">إلى <input aria-label="إلى تاريخ" type="date" value={to} onChange={(event) => setTo(event.target.value)} className="mr-1 rounded-lg border border-slate-200 px-2 py-1.5 text-sm text-slate-700" /></label>
@@ -95,10 +100,23 @@ export default function GeneralLedgerView({ currency = "د.ع" }: { currency?: s
     {error && <div role="alert" className="rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-700">تعذر مزامنة الحسابات: {error}</div>}
     {loading ? <div className="rounded-2xl bg-white p-8 text-center text-slate-500">جاري تحميل الحسابات والقيود…</div> : <div className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
       {tab === "accounts" && <Table headers={["الرمز", "اسم الحساب", "النوع", "الرصيد حتى التاريخ المحدد", "الحالة"]} rows={accounts.map((account) => { const movement = asOfSummary.movements.find((item) => item.accountId === account.id); return [account.code, account.name, ACCOUNT_TYPE_LABELS[account.type], money(movement?.balance || 0, currency), account.isActive ? "فعال" : "متوقف"]; })} />}
-      {tab === "journals" && <div className="divide-y divide-slate-100">{entries.length ? entries.map((entry) => <article key={entry.id} className="p-4">
+      {tab === "journals" && <div className="divide-y divide-slate-100">{periodEntries.length ? periodEntries.map((entry) => <article key={entry.id} className="p-4">
         <div className="flex flex-wrap items-start justify-between gap-2"><div><div className="font-extrabold text-slate-800">قيد رقم {entry.number} {entry.reference && <span className="text-sm font-medium text-slate-500">· {entry.reference}</span>}</div><p className="mt-1 text-xs text-slate-500">{entry.date} · {entry.description}</p></div>{!entries.some((item) => item.reversedEntryId === entry.id) && <button onClick={() => void reverse(entry)} className="inline-flex items-center gap-1 rounded-lg border border-slate-200 px-2.5 py-1.5 text-xs font-bold text-slate-600"><RotateCcw className="h-3.5 w-3.5" />قيد عكسي</button>}</div>
         <div className="mt-3 overflow-x-auto"><table className="w-full min-w-[520px] text-sm"><thead className="bg-slate-50 text-xs text-slate-500"><tr><th className="p-2 text-right">الحساب</th><th className="p-2 text-right">البيان</th><th className="p-2 text-left">مدين</th><th className="p-2 text-left">دائن</th></tr></thead><tbody>{entry.lines.map((line, index) => <tr key={`${entry.id}-${index}`} className="border-t border-slate-100"><td className="p-2 font-semibold">{accountById(line.accountId)?.name || line.accountId}</td><td className="p-2 text-slate-500">{line.description || "—"}</td><td className="p-2 text-left">{line.debit ? money(line.debit, currency) : "—"}</td><td className="p-2 text-left">{line.credit ? money(line.credit, currency) : "—"}</td></tr>)}</tbody></table></div>
       </article>) : <Empty text="ماكو قيود مرحلة بعد. سجّل أول قيد حتى تظهر التقارير." />}</div>}
+      {tab === "summary" && <div className="grid gap-3 p-4 sm:grid-cols-2">
+        <div className="rounded-lg bg-slate-50 p-3">القيود خلال الفترة: <b>{periodEntries.length}</b></div>
+        <div className="rounded-lg bg-slate-50 p-3">صافي الربح خلال الفترة: <b>{money(summary.netIncome, currency)}</b></div>
+        <div className="rounded-lg bg-slate-50 p-3">الأصول في نهاية الفترة: <b>{money(asOfSummary.assets, currency)}</b></div>
+        <div className="rounded-lg bg-slate-50 p-3">الالتزامات في نهاية الفترة: <b>{money(asOfSummary.liabilities, currency)}</b></div>
+      </div>}
+      {tab === "ledger" && <>
+        <label className="block p-4 text-sm font-bold">حساب دفتر الأستاذ<select className={fieldClass} value={ledgerAccount} onChange={e => { setLedgerAccount(e.target.value); setLedgerPage(0); }}>
+          <option value="">اختر الحساب</option>{accounts.map(account => <option key={account.id} value={account.id}>{account.code} · {account.name}</option>)}
+        </select></label>
+        {ledgerAccount ? <><Table headers={["التاريخ", "رقم القيد", "البيان", "مدين", "دائن"]} rows={ledgerRows.slice(currentLedgerPage * 50, (currentLedgerPage + 1) * 50)} />
+        {ledgerRows.length > 50 && <div className="flex gap-3 p-3"><button type="button" disabled={!currentLedgerPage} onClick={() => setLedgerPage(currentLedgerPage - 1)}>السابق</button><button type="button" disabled={(currentLedgerPage + 1) * 50 >= ledgerRows.length} onClick={() => setLedgerPage(currentLedgerPage + 1)}>التالي</button></div>}</> : <Empty text="اختر حساباً لعرض حركاته من القيود المرحلة." />}
+      </>}
       {tab === "trial" && <><Table headers={["الرمز", "الحساب", "مدين", "دائن", "الرصيد"]} rows={accounts.map((account) => { const movement = asOfSummary.movements.find((item) => item.accountId === account.id); const balance = movement?.balance || 0; const debitNormal = account.type === "asset" || account.type === "expense"; const debitBalance = debitNormal ? Math.max(balance, 0) : Math.max(-balance, 0); const creditBalance = debitNormal ? Math.max(-balance, 0) : Math.max(balance, 0); return [account.code, account.name, money(debitBalance, currency), money(creditBalance, currency), money(balance, currency)]; })} /><div className="border-t border-slate-200 bg-slate-50 p-4 text-sm font-extrabold">إجمالي المدين: {money(accounts.reduce((sum, account) => { const balance = asOfSummary.movements.find((item) => item.accountId === account.id)?.balance || 0; const debitNormal = account.type === "asset" || account.type === "expense"; return sum + (debitNormal ? Math.max(balance, 0) : Math.max(-balance, 0)); }, 0), currency)} <span className="mx-2 text-slate-300">|</span> إجمالي الدائن: {money(accounts.reduce((sum, account) => { const balance = asOfSummary.movements.find((item) => item.accountId === account.id)?.balance || 0; const debitNormal = account.type === "asset" || account.type === "expense"; return sum + (debitNormal ? Math.max(-balance, 0) : Math.max(balance, 0)); }, 0), currency)}</div></>}
       {tab === "income" && <ReportSection title="الأرباح والخسائر" rows={accounts.filter((item) => item.type === "revenue" || item.type === "expense").map((account) => [ACCOUNT_TYPE_LABELS[account.type], account.name, money(summary.movements.find((m) => m.accountId === account.id)?.balance || 0, currency)])} totalLabel="صافي الربح" total={money(summary.netIncome, currency)} />}
       {tab === "balance" && <ReportSection title="الميزانية العمومية" rows={accounts.filter((item) => ["asset", "liability", "equity"].includes(item.type)).map((account) => [ACCOUNT_TYPE_LABELS[account.type], account.name, money(asOfSummary.movements.find((m) => m.accountId === account.id)?.balance || 0, currency)]).concat([["حقوق الملكية", "صافي الربح المتراكم", money(asOfSummary.netIncome, currency)]])} totalLabel="الأصول = الالتزامات + حقوق الملكية" total={`${money(asOfSummary.assets, currency)} = ${money(asOfSummary.liabilities + asOfSummary.equity, currency)}`} balanced={Math.abs(asOfSummary.balanceDifference) < 0.01} />}

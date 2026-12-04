@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import {
   Activity,
   AlertTriangle,
@@ -14,10 +14,20 @@ import {
   Package,
   Settings,
   Scale,
+  Search,
+  History,
+  LayoutGrid,
+  ChevronLeft,
+  Trash2,
+  Shield,
+  Laptop,
+  Layers,
   Sparkles,
   Star,
   StickyNote,
   Truck,
+  Tags,
+  MapPin,
   Users,
   Bell,
   FileText,
@@ -29,6 +39,10 @@ import {
   type LucideIcon,
 } from "lucide-react";
 import { AppModule, SystemSettings } from "../types";
+import { canCreateCreditSale, operationalRoutes, OPERATION_TITLES, type OperationalRoute } from "../lib/operationalModules";
+import { normalizeNavigationSearch, recordNavigationVisit, searchNavigation } from "../lib/navigationSearch";
+import { PURCHASE_PAGES } from "./PurchaseWorkflowView";
+import { FINANCE_PAGES, WORKSPACE_PAGES } from "../lib/workspaceNavigation";
 import { LEGACY_ENABLED_MODULES } from "../lib/businessSetup";
 import { useAuth } from "../contexts/AuthContext";
 
@@ -36,8 +50,11 @@ interface SidebarEntry {
   id: string;
   label: string;
   icon: LucideIcon;
-  action?: "notifications" | "backups";
+  action?: "notifications" | "backups" | "sessions" | "privacy" | "account-notifications";
+  requiresAccount?: boolean;
+  requiresInventory?: boolean;
   module?: AppModule;
+  feature?: OperationalRoute;
 }
 
 interface SidebarGroup {
@@ -48,16 +65,21 @@ interface SidebarGroup {
 }
 
 interface SidebarProps {
+  key?: string;
+  isOnline?: boolean;
+  isCloudSyncing?: boolean;
   currentTab: string;
   setCurrentTab: (tab: string) => void;
   settings: SystemSettings;
   sidebarOpen: boolean;
   setSidebarOpen: (open: boolean) => void;
   overdueInvoicesCount?: number;
+  hasExistingCredit?: boolean;
   onOpenAccountModal?: () => void;
   onOpenAuthModal?: () => void;
   onOpenNotifications?: () => void;
   onOpenBackupSettings?: () => void;
+  onOpenAccountSection?: (section: "sessions" | "privacy" | "notifications") => void;
 }
 
 const FAVORITES_STORAGE_KEY = "master-sidebar-favorites-v1";
@@ -69,8 +91,10 @@ const sidebarGroups: SidebarGroup[] = [
     label: "الرئيسية",
     icon: Home,
     entries: [
-      { id: "home", label: "لوحة التحكم وملخص اليوم", icon: Home },
+      { id: "home", label: "لوحة التحكم", icon: Home },
+      { id: "today", label: WORKSPACE_PAGES.today, icon: CalendarClock },
       { id: "notifications", label: "التنبيهات", icon: Bell, action: "notifications" },
+      { id: "tasks", label: "المهام", icon: ClipboardList },
     ],
   },
   {
@@ -80,6 +104,7 @@ const sidebarGroups: SidebarGroup[] = [
     entries: [
       { id: "pos", label: "نقطة البيع السريعة", icon: ShoppingCart, module: "sales" },
       { id: "invoices", label: "فواتير البيع", icon: BookOpen, module: "sales" },
+      { id: "wholesale-prices", label: OPERATION_TITLES["wholesale-prices"], icon: Tags, module: "sales", feature: "wholesale-prices" },
       { id: "quotes", label: "عروض الأسعار", icon: FileText, module: "sales" },
       { id: "orders", label: "طلبات العملاء", icon: ClipboardList, module: "sales" },
       { id: "returns", label: "مرتجعات المبيعات", icon: RotateCcw, module: "sales" },
@@ -87,13 +112,21 @@ const sidebarGroups: SidebarGroup[] = [
       { id: "payments", label: "سندات القبض والتحصيل", icon: DollarSign, module: "sales" },
     ],
   },
-  // Product management already includes category management, stock movement,
-  // low-stock thresholds, and the inventory trash actions.
+  {
+    id: "purchases", label: "المشتريات", icon: ClipboardList,
+    entries: Object.entries(PURCHASE_PAGES).map(([id, [, label]]) => ({ id, label, icon: id === "purchase-payments" ? DollarSign : FileText, module: "suppliers", requiresInventory: true })),
+  },
   {
     id: "inventory",
     label: "المخزون والبضائع",
     icon: Package,
-    entries: [{ id: "products", label: "قائمة البضائع والتصنيفات والمخزون", icon: Package, module: "inventory" }],
+    entries: [
+      { id: "products", label: "قائمة البضائع", icon: Package, module: "inventory" },
+      { id: "product-categories", label: "تصنيفات البضائع", icon: Layers, module: "inventory" },
+      { id: "stock-movements", label: WORKSPACE_PAGES["stock-movements"], icon: Activity, module: "inventory" },
+      { id: "stock-locations", label: OPERATION_TITLES["stock-locations"], icon: MapPin, module: "inventory", feature: "stock-locations" },
+      { id: "stock-replenishment", label: OPERATION_TITLES["stock-replenishment"], icon: AlertTriangle, module: "inventory", feature: "stock-replenishment" },
+    ],
   },
   {
     id: "customers",
@@ -109,25 +142,37 @@ const sidebarGroups: SidebarGroup[] = [
     id: "suppliers",
     label: "الموردون",
     icon: Truck,
-    entries: [{ id: "suppliers", label: "قائمة الموردين وكشوف حسابهم", icon: Truck, module: "suppliers" }],
+    entries: [
+      { id: "suppliers", label: "قائمة الموردين وكشوف حسابهم", icon: Truck, module: "suppliers" },
+      { id: "supplier-purchases", label: "سجل مشتريات الموردين السابق", icon: FileText, module: "suppliers" },
+      { id: "supplier-payouts", label: "سجل مدفوعات الموردين السابق", icon: DollarSign, module: "suppliers" },
+    ],
   },
   {
     id: "finance",
     label: "الحسابات والمالية",
     icon: Scale,
-    entries: [{ id: "finance", label: "دليل الحسابات والتقارير", icon: Scale, module: "finance" }],
+    entries: Object.entries(FINANCE_PAGES).map(([id, [, label]]) => ({ id, label, icon: id === "finance" ? BookOpen : Scale, module: "finance" })),
+  },
+  {
+    id: "organization", label: "المؤسسة والفروع", icon: Building2,
+    entries: [{ id: "business-setup", label: "بيانات المؤسسة والنشاط والبلد", icon: Building2 }],
+  },
+  {
+    id: "staff", label: "الموظفون والصلاحيات", icon: Users,
+    entries: [{ id: "account-sessions", label: "الأجهزة والجلسات", icon: Laptop, action: "sessions", requiresAccount: true }],
   },
   {
     id: "reports",
     label: "التقارير",
     icon: BarChart3,
-    entries: [{ id: "stats", label: "الإحصائيات", icon: BarChart3, module: "reports" }],
+    entries: [{ id: "stats", label: "إحصائيات العملاء والديون", icon: BarChart3, module: "reports" }],
   },
   {
     id: "activity",
     label: "سجل الحركات",
     icon: Activity,
-    entries: [{ id: "activityLog", label: "سجل الحركات", icon: Activity, module: "activityLog" }],
+    entries: [{ id: "activityLog", label: "الحركات والتعديلات والفلاتر", icon: Activity, module: "activityLog" }],
   },
   {
     id: "assistant",
@@ -141,7 +186,7 @@ const sidebarGroups: SidebarGroup[] = [
     icon: Download,
     entries: [
       { id: "downloads", label: "الملفات والتقارير المنزّلة", icon: Download, module: "downloads" },
-      { id: "backups", label: "النسخ الاحتياطية والمزامنة", icon: Cloud, action: "backups", module: "downloads" },
+      { id: "backups", label: "النسخ الاحتياطية والاستعادة", icon: Cloud, action: "backups", module: "downloads" },
     ],
   },
   {
@@ -151,17 +196,27 @@ const sidebarGroups: SidebarGroup[] = [
     entries: [{ id: "notes", label: "سجل الملاحظات", icon: StickyNote, module: "notes" }],
   },
   {
+    id: "trash", label: "سلة المحذوفات", icon: Trash2,
+    entries: [{ id: "product-trash", label: "محذوفات البضائع", icon: Trash2, module: "inventory" }],
+  },
+  {
     id: "settings",
     label: "الإعدادات",
     icon: Settings,
-    entries: [{ id: "settings", label: "إعدادات النظام وبيانات المؤسسة", icon: Settings }],
+    entries: [
+      { id: "settings", label: "الإعدادات العامة", icon: Settings },
+      { id: "account-notifications", label: "الإشعارات", icon: Bell, action: "account-notifications", requiresAccount: true },
+      { id: "account-privacy", label: "الأمان والخصوصية", icon: Shield, action: "privacy", requiresAccount: true },
+    ],
   },
 ];
 
 // Empty groups are intentionally omitted: they represent workflows that do not
 // yet exist in this build and must not look like working destinations.
 const visibleSidebarGroups = sidebarGroups.filter((group) => group.entries.length > 0);
-const allEntries = visibleSidebarGroups.flatMap((group) => group.entries);
+const allEntries = visibleSidebarGroups.flatMap((group) => group.entries.map(entry => ({ ...entry, groupId: group.id, groupLabel: group.label })));
+type NavView = "sections" | "favorites" | "recent";
+const targetId = (id: string) => id === "backup-settings" ? "backups" : id;
 
 function readStoredList(key: string, fallback: string[] = []): string[] {
   try {
@@ -180,38 +235,105 @@ export default function Sidebar({
   sidebarOpen,
   setSidebarOpen,
   overdueInvoicesCount = 0,
+  hasExistingCredit = false,
+  isOnline = true,
+  isCloudSyncing = false,
   onOpenAccountModal,
   onOpenAuthModal,
   onOpenNotifications,
   onOpenBackupSettings,
+  onOpenAccountSection,
 }: SidebarProps) {
   const { currentUser, logout } = useAuth();
   const [showLogoutConfirm, setShowLogoutConfirm] = useState(false);
   const [isLoggingOut, setIsLoggingOut] = useState(false);
-  const [favoriteIds, setFavoriteIds] = useState<string[]>(() => readStoredList(FAVORITES_STORAGE_KEY));
-  const [expandedGroups, setExpandedGroups] = useState<string[]>(() => readStoredList(EXPANDED_STORAGE_KEY, ["home"]));
+  const scope = currentUser?.uid ? `user:${currentUser.uid}` : "guest";
+  const [search, setSearch] = useState("");
+  const [view, setView] = useState<NavView>("sections");
+  const [groupFilter, setGroupFilter] = useState("");
+  const [favoriteIds, setFavoriteIds] = useState<string[]>(() => readStoredList(`${FAVORITES_STORAGE_KEY}:${scope}`,
+    currentUser ? [] : readStoredList(FAVORITES_STORAGE_KEY)));
+  const [recentIds, setRecentIds] = useState<string[]>(() => readStoredList(`master-sidebar-recent:${scope}`));
+  const [expandedGroups, setExpandedGroups] = useState<string[]>(() => readStoredList(`${EXPANDED_STORAGE_KEY}:${scope}`,
+    currentUser ? ["home"] : readStoredList(EXPANDED_STORAGE_KEY, ["home"])));
+  const sidebarRef = useRef<HTMLElement>(null);
+  const searchRef = useRef<HTMLInputElement>(null);
+  const closeRef = useRef<HTMLButtonElement>(null);
+  const keyboardSearch = useRef(false);
   const enabledModules = settings.businessSetup?.enabledModules || LEGACY_ENABLED_MODULES;
-  const isModuleEnabled = (entry: SidebarEntry) => !entry.module || enabledModules.includes(entry.module);
+  const routes = operationalRoutes(settings);
+  const showCredit = canCreateCreditSale(settings) || hasExistingCredit;
+  const isModuleEnabled = (entry: SidebarEntry) =>
+    (!entry.module || enabledModules.includes(entry.module))
+    && (!entry.feature || routes.includes(entry.feature))
+    && (!entry.requiresInventory || enabledModules.includes("inventory"))
+    && (!entry.requiresAccount || Boolean(currentUser))
+    && (entry.id !== "installments" || showCredit);
 
   useEffect(() => {
-    window.localStorage.setItem(FAVORITES_STORAGE_KEY, JSON.stringify(favoriteIds));
-  }, [favoriteIds]);
+    try {
+      window.localStorage.setItem(`${FAVORITES_STORAGE_KEY}:${scope}`, JSON.stringify(favoriteIds));
+      window.localStorage.setItem(`${EXPANDED_STORAGE_KEY}:${scope}`, JSON.stringify(expandedGroups));
+      window.localStorage.setItem(`master-sidebar-recent:${scope}`, JSON.stringify(recentIds));
+    } catch { /* navigation remains usable without local storage */ }
+  }, [scope, favoriteIds, expandedGroups, recentIds]);
 
+  const availableEntries = allEntries.filter(isModuleEnabled);
+  const activeEntry = availableEntries.find(entry => entry.id === targetId(currentTab));
+  const activeGroupId = activeEntry?.groupId;
+  const activeId = activeEntry?.id;
+  const activeGroups = visibleSidebarGroups.filter(group => availableEntries.some(entry => entry.groupId === group.id));
   useEffect(() => {
-    window.localStorage.setItem(EXPANDED_STORAGE_KEY, JSON.stringify(expandedGroups));
-  }, [expandedGroups]);
-
+    if (activeGroupId) setExpandedGroups(current => current.includes(activeGroupId) ? current : [...current, activeGroupId]);
+    if (activeId && activeId !== "home") setRecentIds(current => recordNavigationVisit(current, activeId));
+  }, [activeGroupId, activeId]);
   useEffect(() => {
-    const activeGroup = visibleSidebarGroups.find((group) => group.entries.some((entry) => entry.id === currentTab));
-    if (activeGroup) {
-      setExpandedGroups((current) => current.includes(activeGroup.id) ? current : [...current, activeGroup.id]);
+    if (!sidebarOpen) return;
+    if (keyboardSearch.current) {
+      searchRef.current?.focus();
+      keyboardSearch.current = false;
+    } else if (typeof window.matchMedia === "function" && !window.matchMedia("(min-width: 1024px)").matches) {
+      closeRef.current?.focus();
     }
-  }, [currentTab]);
+  }, [sidebarOpen]);
 
-  const favoriteEntries = useMemo(
-    () => allEntries.filter((entry) => favoriteIds.includes(entry.id) && isModuleEnabled(entry)),
-    [favoriteIds, enabledModules],
-  );
+  useEffect(() => {
+    const handler = (event: KeyboardEvent) => {
+      const target = event.target as HTMLElement | null;
+      const authoring = target?.closest?.("input, textarea, select, [contenteditable=true]");
+      if (event.key === "/" && !event.ctrlKey && !event.metaKey && !event.altKey && !event.isComposing && !authoring && !document.querySelector('[aria-modal="true"]')) {
+        event.preventDefault();
+        if (sidebarOpen || (typeof window.matchMedia === "function" && window.matchMedia("(min-width: 1024px)").matches)) searchRef.current?.focus();
+        else {
+          keyboardSearch.current = true;
+          setSidebarOpen(true);
+        }
+      } else if (event.key === "Tab" && sidebarOpen && typeof window.matchMedia === "function" && !window.matchMedia("(min-width: 1024px)").matches) {
+        const items = Array.from(sidebarRef.current?.querySelectorAll<HTMLElement>("button:not([disabled]), input:not([disabled]), select:not([disabled]), a[href]") ?? [])
+          .filter(item => item.getClientRects().length > 0);
+        const first = items[0], last = items[items.length - 1];
+        if (first && last && (!sidebarRef.current?.contains(document.activeElement) || (event.shiftKey && document.activeElement === first) || (!event.shiftKey && document.activeElement === last))) {
+          event.preventDefault();
+          (event.shiftKey ? last : first).focus();
+        }
+      } else if (event.key === "Escape" && sidebarOpen && (!authoring || target === searchRef.current)) {
+        if (search) setSearch("");
+        else {
+          setSidebarOpen(false);
+          document.getElementById("workspace-menu-toggle")?.focus();
+        }
+      }
+    };
+    window.addEventListener("keydown", handler);
+    return () => window.removeEventListener("keydown", handler);
+  }, [search, setSidebarOpen, sidebarOpen]);
+
+  const entriesById = new Map(availableEntries.map(entry => [entry.id, entry]));
+  const selectEntries = (ids: string[]) => ids.flatMap(id => entriesById.get(id) ? [entriesById.get(id)!] : []);
+  const favoriteEntries = selectEntries(favoriteIds);
+  const recentEntries = selectEntries(recentIds);
+  const query = normalizeNavigationSearch(search);
+  const searchResults = query ? searchNavigation(availableEntries, query) : [];
 
   const handleConfirmLogout = async () => {
     try {
@@ -242,15 +364,19 @@ export default function Sidebar({
     if (entry.action === "notifications") onOpenNotifications?.();
     else if (entry.action === "backups") {
       if (currentUser) onOpenBackupSettings?.();
-      else setCurrentTab("settings");
+      else setCurrentTab("backup-settings");
     }
+    else if (entry.action === "sessions" || entry.action === "privacy") onOpenAccountSection?.(entry.action);
+    else if (entry.action === "account-notifications") onOpenAccountSection?.("notifications");
     else setCurrentTab(entry.id);
+    if (entry.action) setRecentIds(current => recordNavigationVisit(current, entry.id));
+    setSearch("");
     setSidebarOpen(false);
   };
 
-  const renderEntry = (entry: SidebarEntry, nested = false) => {
+  const renderEntry = (entry: SidebarEntry & { groupLabel?: string }, nested = false) => {
     const Icon = entry.icon;
-    const isActive = currentTab === entry.id && entry.action !== "notifications";
+    const isActive = targetId(currentTab) === entry.id && entry.action !== "notifications";
     const isFavorite = favoriteIds.includes(entry.id);
 
     return (
@@ -260,13 +386,13 @@ export default function Sidebar({
           id={`sidebar-tab-${entry.id}`}
           onClick={() => openEntry(entry)}
           aria-current={isActive ? "page" : undefined}
-          className={`flex min-h-[42px] min-w-0 flex-1 items-center gap-2.5 rounded-lg px-3 text-right leading-5 font-semibold transition-colors ${
+          className={`flex min-h-11 min-w-0 flex-1 items-center gap-2.5 rounded-lg px-3 text-right leading-5 font-semibold transition-colors ${
             isActive ? "bg-blue-50 text-blue-700" : "text-slate-600 hover:bg-slate-50 hover:text-slate-900"
           } ${nested ? "mr-2" : ""}`}
           style={{ fontSize: `${Math.max(13, (settings.mainSectionsFontSize ?? 17) - (nested ? 1 : 0))}px` }}
         >
           <Icon className={`h-[18px] w-[18px] shrink-0 ${isActive ? "text-blue-600" : "text-slate-500"}`} strokeWidth={2.1} />
-          <span className="min-w-0 flex-1 truncate">{entry.label}</span>
+          <span className="min-w-0 flex-1 py-1.5 leading-5"><span className="block break-words">{entry.label}</span>{!nested && entry.groupLabel && <small className="block text-[11px] font-normal text-slate-500">{entry.groupLabel}</small>}</span>
           {entry.id === "overdue" && overdueInvoicesCount > 0 && (
             <span className="rounded-full bg-rose-600 px-2 py-0.5 text-xs font-bold text-white">{overdueInvoicesCount}</span>
           )}
@@ -277,7 +403,7 @@ export default function Sidebar({
           aria-label={isFavorite ? `إزالة ${entry.label} من المفضلة` : `إضافة ${entry.label} إلى المفضلة`}
           aria-pressed={isFavorite}
           title={isFavorite ? "إزالة من المفضلة" : "إضافة إلى المفضلة"}
-          className={`mr-1 flex w-8 shrink-0 items-center justify-center rounded-lg transition-colors ${isFavorite ? "text-amber-500" : "text-slate-300 hover:text-amber-500"}`}
+          className={`mr-1 flex w-11 shrink-0 items-center justify-center rounded-lg transition-colors ${isFavorite ? "text-amber-500" : "text-slate-300 hover:text-amber-500"}`}
         >
           <Star className="h-4 w-4" fill={isFavorite ? "currentColor" : "none"} />
         </button>
@@ -294,34 +420,59 @@ export default function Sidebar({
         <div className="fixed inset-0 z-40 bg-slate-900/40 backdrop-blur-sm transition-opacity duration-300 lg:hidden no-print" onClick={() => setSidebarOpen(false)} />
       )}
 
-      <aside
-        className={`app-sidebar fixed inset-y-0 right-0 z-40 flex w-[min(86vw,22rem)] flex-col border-l border-slate-200 bg-white text-slate-700 shadow-sm transition-transform duration-300 lg:static lg:w-[clamp(18rem,24vw,21rem)] lg:translate-x-0 ${sidebarOpen ? "translate-x-0" : "translate-x-full lg:translate-x-0"} no-print`}
+      <aside ref={sidebarRef} id="workspace-sidebar" dir="rtl"
+        className={`app-sidebar fixed inset-y-0 right-0 z-40 flex w-[min(86vw,22rem)] flex-col border-l border-slate-200 bg-white text-slate-700 shadow-sm motion-safe:transition-transform motion-safe:duration-200 lg:static lg:visible lg:w-[clamp(18rem,24vw,21rem)] lg:translate-x-0 ${sidebarOpen ? "visible translate-x-0" : "invisible translate-x-full lg:translate-x-0"} no-print`}
       >
         <div className="flex min-h-16 items-center justify-between border-b border-slate-100 bg-white px-4 sm:px-5">
           <div className="flex min-w-0 items-center gap-3">
             <div className="shrink-0 rounded-xl bg-blue-600 p-2.5 text-white shadow-sm"><Building2 className="h-[18px] w-[18px]" strokeWidth={2.25} /></div>
             <div className="flex min-w-0 flex-col">
               <span className="line-clamp-1 text-[clamp(0.9rem,1.05vw,1rem)] font-bold tracking-tight text-slate-900">{settings.companyName || "نظام ماستر المحاسبي"}</span>
-              <span className="flex items-center gap-1 text-[clamp(0.7rem,0.78vw,0.78rem)] font-bold text-blue-600"><Cloud className="inline h-3.5 w-3.5 shrink-0 text-emerald-500" /><span>سحابي ومزامن (Firestore)</span></span>
+              <span className="flex items-center gap-1 text-[clamp(0.7rem,0.78vw,0.78rem)] font-bold text-blue-600"><Cloud className="inline h-3.5 w-3.5 shrink-0 text-emerald-500" /><span>{currentUser ? !isOnline ? "الحساب السحابي · بدون اتصال" : isCloudSyncing ? "جارٍ التزامن" : "الحساب السحابي" : "الوضع المحلي"}</span></span>
             </div>
           </div>
-          <button type="button" onClick={() => setSidebarOpen(false)} aria-label="إغلاق القائمة" className="rounded-lg p-1.5 text-slate-400 transition-colors hover:bg-slate-100 hover:text-slate-600 lg:hidden"><X className="h-5 w-5" /></button>
+          <button type="button" ref={closeRef} onClick={() => { setSidebarOpen(false); document.getElementById("workspace-menu-toggle")?.focus(); }} aria-label="إغلاق القائمة" className="rounded-lg p-1.5 text-slate-400 transition-colors hover:bg-slate-100 hover:text-slate-600 lg:hidden"><X className="h-5 w-5" /></button>
         </div>
 
-        <nav aria-label="القائمة الجانبية الرئيسية" className="flex-1 min-h-0 space-y-1 overflow-y-auto overscroll-contain py-3 sm:py-4">
-          {favoriteEntries.length > 0 && (
-            <section aria-label="المفضلة" className="mb-2">
-              <div className="flex items-center gap-2 px-4 py-2 text-sm font-extrabold text-amber-700"><Star className="h-4 w-4" fill="currentColor" />المفضلة</div>
-              {favoriteEntries.map((entry) => renderEntry(entry))}
-            </section>
-          )}
-
-          {visibleSidebarGroups.map((group) => {
+        <div className="shrink-0 space-y-2 border-b border-slate-100 bg-white px-3 pb-3 pt-3">
+          {activeEntry && <div aria-label="المسار الحالي" className="flex items-center gap-1.5 rounded-lg bg-blue-50 px-3 py-2 text-xs text-blue-900">
+            <span className="shrink-0">{activeEntry.groupLabel}</span><ChevronLeft aria-hidden="true" className="h-3.5 w-3.5 shrink-0" />
+            <span className="min-w-0 break-words font-bold">{activeEntry.label}</span>
+          </div>}
+          <label className="flex items-center gap-2 rounded-lg border border-slate-200 px-3 text-slate-500 focus-within:border-blue-400">
+            <Search aria-hidden="true" className="h-4 w-4 shrink-0" />
+            <input ref={searchRef} type="search" aria-label="ابحث عن قسم" aria-keyshortcuts="/" placeholder="ابحث: كاشير، كشف، جملة…" className="min-h-11 min-w-0 flex-1 bg-transparent text-base text-slate-800 outline-none lg:text-sm" value={search} onChange={(event) => setSearch(event.target.value)} onKeyDown={(event) => {
+              if (event.key === "Enter" && searchResults[0]) { event.preventDefault(); openEntry(searchResults[0]); }
+            }} />
+            {search ? <button type="button" aria-label="مسح البحث" className="min-h-10 min-w-9" onClick={() => { setSearch(""); searchRef.current?.focus(); }}><X aria-hidden="true" className="mx-auto h-4 w-4" /></button> : <kbd className="hidden rounded border px-1.5 lg:inline">/</kbd>}
+          </label>
+          {!query && <>
+            <div className="grid grid-cols-3 gap-1 rounded-lg bg-slate-100 p-1" role="group" aria-label="طريقة عرض القائمة">
+              {([["sections", "الأقسام", LayoutGrid], ["favorites", "المفضلة", Star], ["recent", "الأخيرة", History]] as const).map(([id, name, Icon]) => <button key={id} type="button" aria-pressed={view === id} onClick={() => setView(id)} className={`flex min-h-10 items-center justify-center gap-1 rounded-md px-1 text-xs font-bold ${view === id ? "bg-white text-blue-800 shadow-sm" : "text-slate-600"}`}><Icon aria-hidden="true" className="h-3.5 w-3.5 shrink-0" />{name}</button>)}
+            </div>
+            {view === "sections" && <label className="sr-only" htmlFor="sidebar-group-picker">تصفية الأقسام</label>}
+            {view === "sections" && <select id="sidebar-group-picker" value={activeGroups.some(group => group.id === groupFilter) ? groupFilter : ""} onChange={(event) => {
+              const id = event.target.value;
+              setGroupFilter(id);
+              if (id) setExpandedGroups(ids => ids.includes(id) ? ids : [...ids, id]);
+            }} className="min-h-10 w-full rounded-lg border border-slate-200 bg-white px-2 text-sm text-slate-700"><option value="">كل الأقسام المفعّلة</option>{activeGroups.map(group => <option key={group.id} value={group.id}>{group.label}</option>)}</select>}
+          </>}
+        </div>
+        <nav aria-label="القائمة الجانبية الرئيسية" className="min-h-0 flex-1 space-y-1 overflow-y-auto overscroll-contain py-2">
+          {query && <section aria-label="نتائج البحث">
+            <p role="status" className="px-4 py-2 text-xs text-slate-500">{searchResults.length ? `${searchResults.length} نتيجة` : "ماكو أقسام مفعّلة تطابق البحث."}</p>
+            {searchResults.map((entry) => renderEntry(entry))}
+          </section>}
+          {!query && view !== "sections" && <section aria-label={view === "favorites" ? "المفضلة" : "آخر الصفحات"}>
+            {!(view === "favorites" ? favoriteEntries : recentEntries).length && <p className="px-4 py-3 text-sm text-slate-500">{view === "favorites" ? "اضغط ⭐ جنب أي صفحة حتى تثبّتها هنا." : "الصفحات اللي تفتحها تظهر هنا."}</p>}
+            {(view === "favorites" ? favoriteEntries : recentEntries).map(entry => renderEntry(entry))}
+          </section>}
+          {!query && view === "sections" && activeGroups.filter(group => !groupFilter || (activeGroups.some(item => item.id === groupFilter) ? group.id === groupFilter : true)).map((group) => {
             const GroupIcon = group.icon;
-            const visibleEntries = group.entries.filter((entry) => isModuleEnabled(entry) && !favoriteIds.includes(entry.id));
+            const visibleEntries = availableEntries.filter(entry => entry.groupId === group.id);
             if (visibleEntries.length === 0) return null;
             const expanded = expandedGroups.includes(group.id);
-            const hasActiveEntry = group.entries.some((entry) => entry.id === currentTab);
+            const hasActiveEntry = activeGroupId === group.id;
             return (
               <section key={group.id} className="px-2">
                 <button
@@ -329,24 +480,22 @@ export default function Sidebar({
                   onClick={() => toggleGroup(group.id)}
                   aria-expanded={expanded}
                   aria-controls={`sidebar-group-${group.id}`}
-                  className={`flex min-h-[44px] w-full items-center gap-2.5 rounded-xl px-3 text-right text-sm font-extrabold transition-colors ${hasActiveEntry ? "text-blue-700" : "text-slate-700 hover:bg-slate-50"}`}
+                  className={`flex min-h-[44px] w-full items-center gap-2.5 rounded-xl px-3 text-right text-sm font-extrabold transition-colors ${hasActiveEntry ? "bg-blue-50 text-blue-800"  : "text-slate-700 hover:bg-slate-50"}`}
                 >
                   <GroupIcon className={`h-[18px] w-[18px] shrink-0 ${hasActiveEntry ? "text-blue-600" : "text-slate-500"}`} strokeWidth={2.1} />
                   <span className="min-w-0 flex-1 truncate">{group.label}</span>
                   {group.id === "customers" && overdueInvoicesCount > 0 && <span className="rounded-full bg-rose-100 px-2 py-0.5 text-xs font-bold text-rose-700">{overdueInvoicesCount}</span>}
                   <ChevronDown className={`h-4 w-4 shrink-0 text-slate-400 transition-transform ${expanded ? "rotate-180" : ""}`} />
                 </button>
-                {expanded && (
-                  <div id={`sidebar-group-${group.id}`} className="mt-1 space-y-1 border-r border-slate-100 pr-1">
-                    {visibleEntries.map((entry) => renderEntry(entry, true))}
+                  <div id={`sidebar-group-${group.id}`} hidden={!expanded} className="mt-1 space-y-1 border-r border-slate-100 pr-1">
+                    {expanded && visibleEntries.map((entry) => renderEntry(entry, true))}
                   </div>
-                )}
               </section>
             );
           })}
         </nav>
 
-        <div className="shrink-0 space-y-2 border-t border-slate-100 bg-slate-50 p-3 text-right sm:p-4">
+        <div className="shrink-0 space-y-2 border-t border-slate-100 bg-slate-50 p-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] text-right sm:p-4">
           {currentUser ? (
             <>
               <div className="flex items-center justify-between gap-2">
@@ -356,7 +505,7 @@ export default function Sidebar({
                   </div>
                   <div className="min-w-0">
                     <div className="truncate text-[clamp(0.82rem,0.9vw,0.9rem)] font-bold leading-tight text-slate-800 group-hover:text-blue-700">{userName}</div>
-                    <div className="mt-0.5 flex items-center gap-1 text-[clamp(0.7rem,0.76vw,0.76rem)] font-bold text-emerald-700"><span className="h-1.5 w-1.5 animate-ping rounded-full bg-emerald-500" /><span>متصل ومزامن</span></div>
+                    <div className="mt-0.5 flex items-center gap-1 text-[clamp(0.7rem,0.76vw,0.76rem)] font-bold text-emerald-700"><span className="h-1.5 w-1.5 animate-ping rounded-full bg-emerald-500" /><span>{!isOnline ? "بدون اتصال" : isCloudSyncing ? "جارٍ التزامن" : "حساب مسجّل"}</span></div>
                   </div>
                 </button>
                 <button type="button" onClick={() => setShowLogoutConfirm(true)} id="sidebar-btn-logout" title="تسجيل الخروج من الحساب" aria-label="تسجيل الخروج" className="shrink-0 cursor-pointer rounded-lg p-1.5 text-slate-400 transition-colors hover:bg-rose-50 hover:text-rose-600"><LogOut className="h-[18px] w-[18px]" strokeWidth={2.2} /></button>

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { LEGACY_ENABLED_MODULES, normalizeSystemSettings } from "../src/lib/businessSetup";
+import { applyBusinessTemplates, createDefaultBusinessSetup, LEGACY_ENABLED_MODULES, normalizeSystemSettings, pickBusinessSetupFields, prepareBusinessSetupSave, readBusinessSetupDraft, setupDraftKey } from "../src/lib/businessSetup";
 
 test("legacy settings get the existing modules enabled without changing stored business fields", () => {
   const settings = normalizeSystemSettings({
@@ -64,4 +64,44 @@ test("an intentionally empty module selection is not replaced with legacy defaul
   });
 
   assert.deepEqual(settings.businessSetup?.enabledModules, []);
+});
+
+test("multiple presets are additive, idempotent and never alter enabled screens", () => {
+  const initial = { ...createDefaultBusinessSetup(), templateIds: ["general", "wholesale", "electronics"], businessTypes: ["services"], enabledModules: [] };
+  const result = applyBusinessTemplates(initial);
+  assert.deepEqual(result.businessTypes, ["services", "goods"]);
+  assert.deepEqual(result.salesModes, ["retail", "wholesale"]);
+  assert.deepEqual(result.salesChannels, ["store", "representative"]);
+  assert.deepEqual(result.operationalNeeds, ["serialWarranty"]);
+  assert.deepEqual(result.enabledModules, []);
+  assert.deepEqual(applyBusinessTemplates(result), result);
+  assert.deepEqual(initial.businessTypes, ["services"]);
+});
+
+test("drafts preserve skipped steps and choices, with separate keys for each account", () => {
+  const fields = pickBusinessSetupFields(normalizeSystemSettings({ companyName: "تجربة", currency: "د.ع" }));
+  fields.businessSetup.deliveryModes = ["internal", "external"];
+  assert.deepEqual(readBusinessSetupDraft(JSON.stringify({ step: 2, fields })), { step: 2, fields });
+  assert.equal(readBusinessSetupDraft("{broken"), null);
+  assert.equal(readBusinessSetupDraft(JSON.stringify({ step: 4, fields })), null);
+  assert.notEqual(setupDraftKey("guest"), setupDraftKey());
+  assert.notEqual(setupDraftKey("a"), setupDraftKey("b"));
+});
+
+test("saving against the latest settings preserves unrelated settings and locks historical currency", () => {
+  const original = normalizeSystemSettings({ companyName: "قبل", currency: "د.ع", companyDescription: "وصف المستند", mainSectionsFontSize: 17 });
+  const fields = pickBusinessSetupFields(original);
+  fields.companyName = "بعد";
+  fields.currency = "USD";
+  fields.businessSetup = { ...fields.businessSetup, enabledModules: [], customActivity: "نشاط متعدد" };
+  const latest = { ...original, logoUrl: "logo.png", mainSectionsFontSize: 15 };
+  const saved = prepareBusinessSetupSave(latest, fields, true);
+  assert.equal(saved.companyName, "بعد");
+  assert.equal(saved.currency, "د.ع");
+  assert.equal(saved.logoUrl, "logo.png");
+  assert.equal(saved.mainSectionsFontSize, 15);
+  assert.equal(saved.companyDescription, "وصف المستند");
+  assert.equal(saved.businessSetup?.completed, true);
+  assert.deepEqual(saved.businessSetup?.enabledModules, []);
+  assert.equal(prepareBusinessSetupSave(latest, fields, false).currency, "USD");
 });
