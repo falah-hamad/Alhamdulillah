@@ -56,6 +56,7 @@ import { deriveLedgerPayments, getCustomerLedgerTotals } from "./lib/debtLedgerS
 import AIAssistantView from "./components/AIAssistantView";
 import { formatThousands } from "./utils/numberFormatting";
 import GeneralLedgerView from "./components/GeneralLedgerView";
+import SalesOperationsView from "./components/SalesOperationsView";
 
 
 
@@ -761,6 +762,11 @@ export default function App() {
                 {currentTab === "ai" && "المساعد المالي والمحاسبي الذكي (AI)"}
 
                 {currentTab === "invoices" && "فواتير البيع والمبيعات الآجلة"}
+                {currentTab === "pos" && "نقطة البيع السريعة"}
+                {currentTab === "quotes" && "عروض الأسعار"}
+                {currentTab === "orders" && "طلبات العملاء"}
+                {currentTab === "returns" && "مرتجعات المبيعات"}
+                {currentTab === "installments" && "البيع الآجل والأقساط"}
                 {currentTab === "ledger" && "الحسابات وكشوف الحساب"}
                 {currentTab === "overdue" && "قسم الزبائن المتأخرين عن السداد"}
                 {currentTab === "folders" && "مدير المجلدات والملفات (File Manager)"}
@@ -953,6 +959,19 @@ export default function App() {
               settings={settings}
               deleteInvoice={deleteInvoice}
               onSelectInvoiceForLedger={handleSelectInvoiceForLedger}
+            />
+          )}
+
+          {["pos", "quotes", "orders", "returns", "installments"].includes(currentTab) && (
+            <SalesOperationsView
+              mode={currentTab as "pos" | "quotes" | "orders" | "returns" | "installments"}
+              customers={activeCustomers}
+              products={products}
+              invoices={activeInvoices}
+              settings={settings}
+              onAddInvoice={addInvoice}
+              onUpdateInvoice={updateInvoice}
+              onOpenInvoice={handleSelectInvoiceForLedger}
             />
           )}
 

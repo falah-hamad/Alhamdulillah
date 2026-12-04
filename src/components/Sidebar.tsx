@@ -20,6 +20,11 @@ import {
   Truck,
   Users,
   Bell,
+  FileText,
+  ShoppingCart,
+  ClipboardList,
+  RotateCcw,
+  CalendarClock,
   X,
   type LucideIcon,
 } from "lucide-react";
@@ -66,13 +71,19 @@ const sidebarGroups: SidebarGroup[] = [
       { id: "notifications", label: "التنبيهات", icon: Bell, action: "notifications" },
     ],
   },
-  // Sales currently uses the existing debt ledger for invoices and credit sales.
-  // The remaining sales workflows stay out of navigation until they have real screens.
   {
     id: "sales",
     label: "المبيعات",
     icon: DollarSign,
-    entries: [{ id: "invoices", label: "فواتير البيع والمبيعات الآجلة", icon: BookOpen }],
+    entries: [
+      { id: "pos", label: "نقطة البيع السريعة", icon: ShoppingCart },
+      { id: "invoices", label: "فواتير البيع", icon: BookOpen },
+      { id: "quotes", label: "عروض الأسعار", icon: FileText },
+      { id: "orders", label: "طلبات العملاء", icon: ClipboardList },
+      { id: "returns", label: "مرتجعات المبيعات", icon: RotateCcw },
+      { id: "installments", label: "البيع الآجل والأقساط", icon: CalendarClock },
+      { id: "payments", label: "سندات القبض والتحصيل", icon: DollarSign },
+    ],
   },
   // Product management already includes category management, stock movement,
   // low-stock thresholds, and the inventory trash actions.
@@ -89,7 +100,6 @@ const sidebarGroups: SidebarGroup[] = [
     entries: [
       { id: "customers", label: "بيانات العملاء", icon: Users },
       { id: "ledger", label: "الحسابات وكشوف الحساب", icon: BookOpen },
-      { id: "payments", label: "التسديدات والتحصيلات", icon: DollarSign },
       { id: "overdue", label: "المتأخرون", icon: AlertTriangle },
     ],
   },
