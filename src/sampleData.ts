@@ -1,4 +1,5 @@
 import { Customer, CustomerFolder, Product, Invoice, Payment, SystemSettings } from "./types";
+import { createDefaultBusinessSetup } from "./lib/businessSetup";
 
 export const sampleCustomerFolders: CustomerFolder[] = [
   {
@@ -271,6 +272,7 @@ export const defaultSettings: SystemSettings = {
   currency: "د.ع",
   businessCountry: "IQ",
   businessType: "general_trade",
+  businessSetup: createDefaultBusinessSetup(),
   logoUrl: "",
   signaturePlaceholder: "المدير المالي / المحاسب المسؤول",
 };

@@ -28,7 +28,8 @@ import {
   X,
   type LucideIcon,
 } from "lucide-react";
-import { SystemSettings } from "../types";
+import { AppModule, SystemSettings } from "../types";
+import { LEGACY_ENABLED_MODULES } from "../lib/businessSetup";
 import { useAuth } from "../contexts/AuthContext";
 
 interface SidebarEntry {
@@ -36,6 +37,7 @@ interface SidebarEntry {
   label: string;
   icon: LucideIcon;
   action?: "notifications" | "backups";
+  module?: AppModule;
 }
 
 interface SidebarGroup {
@@ -76,13 +78,13 @@ const sidebarGroups: SidebarGroup[] = [
     label: "المبيعات",
     icon: DollarSign,
     entries: [
-      { id: "pos", label: "نقطة البيع السريعة", icon: ShoppingCart },
-      { id: "invoices", label: "فواتير البيع", icon: BookOpen },
-      { id: "quotes", label: "عروض الأسعار", icon: FileText },
-      { id: "orders", label: "طلبات العملاء", icon: ClipboardList },
-      { id: "returns", label: "مرتجعات المبيعات", icon: RotateCcw },
-      { id: "installments", label: "البيع الآجل والأقساط", icon: CalendarClock },
-      { id: "payments", label: "سندات القبض والتحصيل", icon: DollarSign },
+      { id: "pos", label: "نقطة البيع السريعة", icon: ShoppingCart, module: "sales" },
+      { id: "invoices", label: "فواتير البيع", icon: BookOpen, module: "sales" },
+      { id: "quotes", label: "عروض الأسعار", icon: FileText, module: "sales" },
+      { id: "orders", label: "طلبات العملاء", icon: ClipboardList, module: "sales" },
+      { id: "returns", label: "مرتجعات المبيعات", icon: RotateCcw, module: "sales" },
+      { id: "installments", label: "البيع الآجل والأقساط", icon: CalendarClock, module: "sales" },
+      { id: "payments", label: "سندات القبض والتحصيل", icon: DollarSign, module: "sales" },
     ],
   },
   // Product management already includes category management, stock movement,
@@ -91,62 +93,62 @@ const sidebarGroups: SidebarGroup[] = [
     id: "inventory",
     label: "المخزون والبضائع",
     icon: Package,
-    entries: [{ id: "products", label: "قائمة البضائع والتصنيفات والمخزون", icon: Package }],
+    entries: [{ id: "products", label: "قائمة البضائع والتصنيفات والمخزون", icon: Package, module: "inventory" }],
   },
   {
     id: "customers",
     label: "العملاء",
     icon: Users,
     entries: [
-      { id: "customers", label: "بيانات العملاء", icon: Users },
-      { id: "ledger", label: "الحسابات وكشوف الحساب", icon: BookOpen },
-      { id: "overdue", label: "المتأخرون", icon: AlertTriangle },
+      { id: "customers", label: "بيانات العملاء", icon: Users, module: "customers" },
+      { id: "ledger", label: "الحسابات وكشوف الحساب", icon: BookOpen, module: "receivables" },
+      { id: "overdue", label: "المتأخرون", icon: AlertTriangle, module: "receivables" },
     ],
   },
   {
     id: "suppliers",
     label: "الموردون",
     icon: Truck,
-    entries: [{ id: "suppliers", label: "قائمة الموردين وكشوف حسابهم", icon: Truck }],
+    entries: [{ id: "suppliers", label: "قائمة الموردين وكشوف حسابهم", icon: Truck, module: "suppliers" }],
   },
   {
     id: "finance",
     label: "الحسابات والمالية",
     icon: Scale,
-    entries: [{ id: "finance", label: "دليل الحسابات والتقارير", icon: Scale }],
+    entries: [{ id: "finance", label: "دليل الحسابات والتقارير", icon: Scale, module: "finance" }],
   },
   {
     id: "reports",
     label: "التقارير",
     icon: BarChart3,
-    entries: [{ id: "stats", label: "الإحصائيات", icon: BarChart3 }],
+    entries: [{ id: "stats", label: "الإحصائيات", icon: BarChart3, module: "reports" }],
   },
   {
     id: "activity",
     label: "سجل الحركات",
     icon: Activity,
-    entries: [{ id: "activityLog", label: "سجل الحركات", icon: Activity }],
+    entries: [{ id: "activityLog", label: "سجل الحركات", icon: Activity, module: "activityLog" }],
   },
   {
     id: "assistant",
     label: "المساعد الذكي",
     icon: Sparkles,
-    entries: [{ id: "ai", label: "المساعد الذكي", icon: Sparkles }],
+    entries: [{ id: "ai", label: "المساعد الذكي", icon: Sparkles, module: "assistant" }],
   },
   {
     id: "downloads",
     label: "التنزيلات والنسخ الاحتياطية",
     icon: Download,
     entries: [
-      { id: "downloads", label: "الملفات والتقارير المنزّلة", icon: Download },
-      { id: "backups", label: "النسخ الاحتياطية والمزامنة", icon: Cloud, action: "backups" },
+      { id: "downloads", label: "الملفات والتقارير المنزّلة", icon: Download, module: "downloads" },
+      { id: "backups", label: "النسخ الاحتياطية والمزامنة", icon: Cloud, action: "backups", module: "downloads" },
     ],
   },
   {
     id: "notes",
     label: "سجل الملاحظات",
     icon: StickyNote,
-    entries: [{ id: "notes", label: "سجل الملاحظات", icon: StickyNote }],
+    entries: [{ id: "notes", label: "سجل الملاحظات", icon: StickyNote, module: "notes" }],
   },
   {
     id: "settings",
@@ -188,6 +190,8 @@ export default function Sidebar({
   const [isLoggingOut, setIsLoggingOut] = useState(false);
   const [favoriteIds, setFavoriteIds] = useState<string[]>(() => readStoredList(FAVORITES_STORAGE_KEY));
   const [expandedGroups, setExpandedGroups] = useState<string[]>(() => readStoredList(EXPANDED_STORAGE_KEY, ["home"]));
+  const enabledModules = settings.businessSetup?.enabledModules || LEGACY_ENABLED_MODULES;
+  const isModuleEnabled = (entry: SidebarEntry) => !entry.module || enabledModules.includes(entry.module);
 
   useEffect(() => {
     window.localStorage.setItem(FAVORITES_STORAGE_KEY, JSON.stringify(favoriteIds));
@@ -205,8 +209,8 @@ export default function Sidebar({
   }, [currentTab]);
 
   const favoriteEntries = useMemo(
-    () => allEntries.filter((entry) => favoriteIds.includes(entry.id)),
-    [favoriteIds],
+    () => allEntries.filter((entry) => favoriteIds.includes(entry.id) && isModuleEnabled(entry)),
+    [favoriteIds, enabledModules],
   );
 
   const handleConfirmLogout = async () => {
@@ -314,7 +318,7 @@ export default function Sidebar({
 
           {visibleSidebarGroups.map((group) => {
             const GroupIcon = group.icon;
-            const visibleEntries = group.entries.filter((entry) => !favoriteIds.includes(entry.id));
+            const visibleEntries = group.entries.filter((entry) => isModuleEnabled(entry) && !favoriteIds.includes(entry.id));
             if (visibleEntries.length === 0) return null;
             const expanded = expandedGroups.includes(group.id);
             const hasActiveEntry = group.entries.some((entry) => entry.id === currentTab);

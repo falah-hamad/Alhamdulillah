@@ -45,6 +45,7 @@ import {
 } from "../lib/native";
 import { requestNotificationPermissionDetailed } from "../lib/notifications";
 import { resetFirstLaunchExperience } from "../lib/firstLaunch";
+import BusinessSetupPanel from "./BusinessSetupPanel";
 
 interface SettingsViewProps {
   settings: SystemSettings;
@@ -67,6 +68,7 @@ interface SettingsViewProps {
 
 export default function SettingsView({
   settings,
+  updateSettings,
   resetToDefault,
   clearAllData,
   importData,
@@ -351,6 +353,8 @@ export default function SettingsView({
           إدارة إعدادات التطبيق والأمان والبيانات المحلية.
         </p>
       </div>
+
+      <BusinessSetupPanel settings={settings} updateSettings={updateSettings} />
 
       {/* Action Messages alerts */}
       {message && (

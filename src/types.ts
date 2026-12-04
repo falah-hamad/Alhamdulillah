@@ -298,6 +298,33 @@ export type BusinessType =
   | "furniture"
   | "mobile_electronics";
 
+/** App areas that have working screens and may be shown in navigation. */
+export type AppModule =
+  | "sales" | "customers" | "receivables" | "inventory" | "suppliers"
+  | "finance" | "reports" | "activityLog" | "assistant" | "downloads" | "notes";
+
+/** Versioned, optional business setup; older accounts need no data migration. */
+export interface BusinessSetup {
+  version: 1;
+  completed?: boolean;
+  businessTypes: string[];
+  salesModes: string[];
+  salesChannels: string[];
+  workModels: string[];
+  premisesTypes: string[];
+  operationalNeeds: string[];
+  enabledModules: AppModule[];
+  location?: {
+    region1?: string;
+    region2?: string;
+    region3?: string;
+    postalCode?: string;
+    registrationNumber?: string;
+  };
+  language?: string;
+  dateFormat?: string;
+}
+
 export interface SystemSettings {
   userId?: string;
   mainSectionsFontSize?: number;
@@ -310,6 +337,7 @@ export interface SystemSettings {
   businessCountry?: string;
   /** Primary industry profile selected for this business. */
   businessType?: BusinessType;
+  businessSetup?: BusinessSetup;
   logoUrl?: string;
   stampUrl?: string;
   signaturePlaceholder?: string;
