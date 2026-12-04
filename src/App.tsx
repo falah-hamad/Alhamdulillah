@@ -1,3 +1,7 @@
+import ExpenseRegisterView from "./components/ExpenseRegisterView";
+import OperationReportView from "./components/OperationReportView";
+import StockCountView from "./components/StockCountView";
+import { REPORT_ROUTES, reportEnabled, type OperationReport } from "./lib/sidebarOperations";
 import React, { useState, useRef, useMemo, useEffect, useCallback } from "react";
 import { Menu, Calendar, BookOpen, User, Building2, ShieldAlert, BellRing, Bell, LogOut, Cloud, WifiOff, Wifi, Sparkles } from "lucide-react";
 import { App as CapApp } from "@capacitor/app";
@@ -101,6 +105,7 @@ export default function App() {
     addProduct,
     updateProduct,
     saveProductOperations,
+    saveStockCount,
     deleteProduct,
     addSupplier,
     updateSupplier,
@@ -130,7 +135,10 @@ export default function App() {
 
   const [currentTab, setCurrentTabRaw] = useState("home");
   const operationRoutes = operationalRoutes(settings);
-  const finance = financePage(currentTab);
+  const newJournal = currentTab === "finance-new-journal";
+  const finance = financePage(newJournal ? "finance-journals" : currentTab);
+  const operationReport = Object.hasOwn(REPORT_ROUTES, currentTab) ? currentTab as OperationReport : undefined;
+  const allowOperationReport = operationReport && reportEnabled(operationReport, settings.businessSetup?.enabledModules ?? LEGACY_ENABLED_MODULES);
   const purchasePage = Object.hasOwn(PURCHASE_PAGES, currentTab) ? currentTab as PurchasePage : undefined;
   const [initialLedgerMode, setInitialLedgerMode] = useState<"vertical" | "accounting">("vertical");
   const [purchaseTarget, setPurchaseTarget] = useState<{ supplierId: string; orderId: string }>();
@@ -139,12 +147,15 @@ export default function App() {
   const workspace = Object.hasOwn(WORKSPACE_PAGES, currentTab) ? currentTab as WorkspacePage : undefined;
   const enabled = (module: "inventory" | "suppliers" | "finance") => settings.businessSetup?.enabledModules?.includes(module) ?? true;
   const workspaceAllowed = workspace === "today" || (workspace === "stock-movements" ? enabled("inventory") : enabled("suppliers"));
-  const productLanding = currentTab === "product-categories" ? "categories" : currentTab === "product-trash" ? "trash" : undefined;
+  const productLanding = currentTab === "product-categories" ? "categories" : currentTab === "product-trash" ? "trash" : currentTab === "product-labels" ? "labels" : undefined;
   const selectedOperation = operationRoutes.find((route) => route === currentTab);
   useEffect(() => {
     if ((Object.hasOwn(OPERATION_TITLES, currentTab) && !selectedOperation)
       || (purchasePage && (!enabled("inventory") || !enabled("suppliers")))
       || (agingPage && !allowAging)
+      || (operationReport && !allowOperationReport)
+      || (currentTab === "stock-count" && !enabled("inventory"))
+      || (currentTab === "expenses" && !enabled("finance"))
       || (workspace && !workspaceAllowed)
       || (productLanding && !enabled("inventory"))
       || (finance && !enabled("finance"))) setCurrentTabRaw("settings");
@@ -821,13 +832,17 @@ export default function App() {
                 {selectedOperation && OPERATION_TITLES[selectedOperation]}
                 {currentTab === "suppliers" && "حسابات الموردين والمشتريات"}
                 {currentTab === "payments" && "سجل المقبوضات والدفعات"}
-                {finance?.[1]}
+                {newJournal ? "أضف قيد" : finance?.[1]}
+                {currentTab === "expenses" && "المصروفات"}
+                {operationReport && REPORT_ROUTES[operationReport].title}
+                {currentTab === "stock-count" && "إدارة الجرد والتسويات"}
                 {workspace && WORKSPACE_PAGES[workspace]}
                 {agingPage && AGING_PAGES[agingPage].title}
                 {currentTab === "tasks" && "المهام"}
                 {purchasePage && PURCHASE_PAGES[purchasePage][1]}
                 {productLanding === "categories" && "تصنيفات البضائع"}
                 {productLanding === "trash" && "محذوفات البضائع"}
+                {productLanding === "labels" && "قوالب طباعة ملصقات الأسعار"}
                 {currentTab === "stats" && "التقارير البيانية والإحصائيات"}
                 {currentTab === "activityLog" && "سجل الحركات"}
                 {currentTab === "downloads" && "التنزيلات"}
@@ -1166,6 +1181,24 @@ export default function App() {
                 });
               }
             }} />}
+          {currentTab === "stock-count" && enabled("inventory") && <StockCountView products={products} save={saveStockCount} onHistory={() => setCurrentTab("stock-movements")} />}
+          {operationReport && allowOperationReport && <OperationReportView
+            key={operationReport} page={operationReport} customers={activeCustomers} invoices={activeInvoices}
+            suppliers={suppliers} products={products} currency={settings.currency} syncing={isCloudSyncing}
+            canOpenDocument={operationReport !== "sales-report" || (settings.businessSetup?.enabledModules ?? LEGACY_ENABLED_MODULES).includes("receivables")}
+            onManage={() => setCurrentTab(operationReport === "inventory-report" ? "products" : operationReport === "purchases-report" ? "purchase-invoices" : "invoices")}
+            onOpenDocument={(ownerId, id) => requestLedgerNavigation(() => {
+              if (operationReport === "purchases-report") {
+                setPurchaseTarget({ supplierId: ownerId, orderId: id });
+                setCurrentTabRaw("purchase-invoices");
+              } else if (operationReport === "sales-report") {
+                setCustomerDataTableReturnRequested(false);
+                setInitialLedgerMode("vertical");
+                setLedgerTargetCustomerId(ownerId);
+                setLedgerTargetInvoiceId(id);
+                setCurrentTabRaw("ledger");
+              }
+            })} />}
           {workspace && workspaceAllowed && <WorkspaceOverview key={workspace} mode={workspace} invoices={activeInvoices} payments={activePayments} products={products} suppliers={suppliers} currency={settings.currency} />}
 
           {(currentTab === "products" || (productLanding && enabled("inventory"))) && (
@@ -1210,7 +1243,8 @@ export default function App() {
 
           {currentTab === "activityLog" && <ActivityLogView customers={activeCustomers} folders={folders} products={products} invoices={activeInvoices} payments={activePayments} changeLogs={changeLogs} suppliers={suppliers} currency={settings.currency} />}
 
-          {finance && enabled("finance") && <GeneralLedgerView currency={settings.currency} page={finance[0]} onNavigate={(target) => {
+          {currentTab === "expenses" && enabled("finance") && <ExpenseRegisterView currency={settings.currency} onJournals={() => setCurrentTab("finance-journals")} />}
+          {finance && enabled("finance") && <GeneralLedgerView key={newJournal ? "new-journal" : "finance"} initialEntryForm={newJournal} currency={settings.currency} page={finance[0]} onNavigate={(target) => {
             const route = Object.entries(FINANCE_PAGES).find(([, [id]]) => id === target)?.[0];
             if (route) setCurrentTab(route);
           }} />}

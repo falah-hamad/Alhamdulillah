@@ -44,6 +44,7 @@ import { normalizeNavigationSearch, recordNavigationVisit, searchNavigation } fr
 import { PURCHASE_PAGES } from "./PurchaseWorkflowView";
 import { FINANCE_PAGES, WORKSPACE_PAGES } from "../lib/workspaceNavigation";
 import { AGING_PAGES, agingPageEnabled, type AgingPage } from "../lib/agingReports";
+import { REPORT_ROUTES, reportEnabled, type OperationReport } from "../lib/sidebarOperations";
 import { LEGACY_ENABLED_MODULES } from "../lib/businessSetup";
 import { useAuth } from "../contexts/AuthContext";
 
@@ -51,7 +52,7 @@ interface SidebarEntry {
   id: string;
   label: string;
   icon: LucideIcon;
-  action?: "notifications" | "backups" | "sessions" | "privacy" | "account-notifications";
+  action?: "notifications" | "backups" | "sessions" | "privacy" | "account-notifications" | "profile" | "security";
   requiresAccount?: boolean;
   requiresInventory?: boolean;
   module?: AppModule;
@@ -80,7 +81,7 @@ interface SidebarProps {
   onOpenAuthModal?: () => void;
   onOpenNotifications?: () => void;
   onOpenBackupSettings?: () => void;
-  onOpenAccountSection?: (section: "sessions" | "privacy" | "notifications") => void;
+  onOpenAccountSection?: (section: "sessions" | "privacy" | "notifications" | "profile" | "security") => void;
 }
 
 const FAVORITES_STORAGE_KEY = "master-sidebar-favorites-v1";
@@ -105,26 +106,31 @@ const sidebarGroups: SidebarGroup[] = [
     entries: [
       { id: "pos", label: "نقطة البيع السريعة", icon: ShoppingCart, module: "sales" },
       { id: "invoices", label: "فواتير البيع", icon: BookOpen, module: "sales" },
-      { id: "wholesale-prices", label: OPERATION_TITLES["wholesale-prices"], icon: Tags, module: "sales", feature: "wholesale-prices" },
       { id: "quotes", label: "عروض الأسعار", icon: FileText, module: "sales" },
-      { id: "orders", label: "طلبات العملاء", icon: ClipboardList, module: "sales" },
       { id: "returns", label: "مرتجعات المبيعات", icon: RotateCcw, module: "sales" },
       { id: "installments", label: "البيع الآجل والأقساط", icon: CalendarClock, module: "sales" },
-      { id: "payments", label: "سندات القبض والتحصيل", icon: DollarSign, module: "sales" },
     ],
   },
   {
     id: "purchases", label: "المشتريات", icon: ClipboardList,
-    entries: Object.entries(PURCHASE_PAGES).map(([id, [, label]]) => ({ id, label, icon: id === "purchase-payments" ? DollarSign : FileText, module: "suppliers", requiresInventory: true })),
+    entries: [
+      ...Object.entries(PURCHASE_PAGES).map(([id, [, label]]): SidebarEntry => ({ id, label, icon: id === "purchase-payments" ? DollarSign : FileText, module: "suppliers", requiresInventory: true })),
+      { id: "suppliers", label: "إدارة الموردين وكشوف حسابهم", icon: Truck, module: "suppliers" },
+      { id: "supplier-purchases", label: "سجل مشتريات الموردين السابق", icon: FileText, module: "suppliers" },
+      { id: "supplier-payouts", label: "سجل مدفوعات الموردين السابق", icon: DollarSign, module: "suppliers" },
+    ],
   },
+  { id: "orders", label: "الطلبيات", icon: ClipboardList, entries: [{ id: "orders", label: "إدارة طلبات العملاء", icon: ClipboardList, module: "sales" }] },
   {
     id: "inventory",
     label: "المخزون والبضائع",
     icon: Package,
     entries: [
-      { id: "products", label: "قائمة البضائع", icon: Package, module: "inventory" },
+      { id: "products", label: "إدارة المنتجات", icon: Package, module: "inventory" },
       { id: "product-categories", label: "تصنيفات البضائع", icon: Layers, module: "inventory" },
       { id: "stock-movements", label: WORKSPACE_PAGES["stock-movements"], icon: Activity, module: "inventory" },
+      { id: "stock-count", label: "إدارة الجرد والتسويات", icon: ClipboardList, module: "inventory" },
+      { id: "wholesale-prices", label: "قوائم الأسعار: الجملة", icon: Tags, module: "sales", feature: "wholesale-prices" },
       { id: "stock-locations", label: OPERATION_TITLES["stock-locations"], icon: MapPin, module: "inventory", feature: "stock-locations" },
       { id: "stock-replenishment", label: OPERATION_TITLES["stock-replenishment"], icon: AlertTriangle, module: "inventory", feature: "stock-replenishment" },
     ],
@@ -140,20 +146,20 @@ const sidebarGroups: SidebarGroup[] = [
     ],
   },
   {
-    id: "suppliers",
-    label: "الموردون",
-    icon: Truck,
+    id: "finance", label: "المالية", icon: DollarSign,
     entries: [
-      { id: "suppliers", label: "قائمة الموردين وكشوف حسابهم", icon: Truck, module: "suppliers" },
-      { id: "supplier-purchases", label: "سجل مشتريات الموردين السابق", icon: FileText, module: "suppliers" },
-      { id: "supplier-payouts", label: "سجل مدفوعات الموردين السابق", icon: DollarSign, module: "suppliers" },
+      { id: "expenses", label: "المصروفات", icon: FileText, module: "finance" },
+      { id: "finance-summary", label: FINANCE_PAGES["finance-summary"][1], icon: Scale, module: "finance" },
+      { id: "payments", label: "سندات القبض والتحصيل", icon: DollarSign, module: "sales" },
     ],
   },
   {
-    id: "finance",
-    label: "الحسابات والمالية",
-    icon: Scale,
-    entries: Object.entries(FINANCE_PAGES).map(([id, [, label]]) => ({ id, label, icon: id === "finance" ? BookOpen : Scale, module: "finance" })),
+    id: "general-accounts", label: "الحسابات العامة", icon: Scale,
+    entries: [
+      { id: "finance-journals", label: FINANCE_PAGES["finance-journals"][1], icon: FileText, module: "finance" },
+      { id: "finance-new-journal", label: "أضف قيد", icon: FileText, module: "finance" },
+      ...(["finance", "finance-ledger"] as const).map((id): SidebarEntry => ({ id, label: FINANCE_PAGES[id][1], icon: BookOpen, module: "finance" })),
+    ],
   },
   {
     id: "organization", label: "المؤسسة والفروع", icon: Building2,
@@ -168,10 +174,13 @@ const sidebarGroups: SidebarGroup[] = [
     label: "التقارير",
     icon: BarChart3,
     entries: [
-      { id: "stats", label: "إحصائيات العملاء والديون", icon: BarChart3, module: "reports" },
+      ...Object.entries(REPORT_ROUTES).map(([id, { title }]) => ({ id, label: title, icon: BarChart3 })),
+      ...(["finance-trial","finance-income","finance-balance"] as const).map((id): SidebarEntry => ({ id, label: FINANCE_PAGES[id][1], icon: Scale, module: "finance" })),
+      { id: "stats", label: "تقارير العملاء والديون", icon: BarChart3, module: "reports" },
       ...Object.entries(AGING_PAGES).map(([id, { title }]) => ({ id, label: title, icon: CalendarClock })),
     ],
   },
+  { id: "templates", label: "القوالب", icon: FileText, entries: [{ id: "product-labels", label: "قوالب طباعة ملصقات الأسعار", icon: Tags, module: "inventory" }] },
   {
     id: "activity",
     label: "سجل الحركات",
@@ -208,6 +217,8 @@ const sidebarGroups: SidebarGroup[] = [
     label: "الإعدادات",
     icon: Settings,
     entries: [
+      { id: "account-profile", label: "معلومات الحساب", icon: Users, action: "profile", requiresAccount: true },
+      { id: "account-settings", label: "إعدادات الحساب والأمان", icon: Settings, action: "security", requiresAccount: true },
       { id: "settings", label: "الإعدادات العامة", icon: Settings },
       { id: "account-notifications", label: "الإشعارات", icon: Bell, action: "account-notifications", requiresAccount: true },
       { id: "account-privacy", label: "الأمان والخصوصية", icon: Shield, action: "privacy", requiresAccount: true },
@@ -269,6 +280,7 @@ export default function Sidebar({
   const showCredit = canCreateCreditSale(settings) || hasExistingCredit;
   const isModuleEnabled = (entry: SidebarEntry) =>
     (!entry.module || enabledModules.includes(entry.module))
+    && (!Object.hasOwn(REPORT_ROUTES, entry.id) || reportEnabled(entry.id as OperationReport, enabledModules))
     && (!Object.hasOwn(AGING_PAGES, entry.id) || agingPageEnabled(entry.id as AgingPage, enabledModules))
     && (!entry.feature || routes.includes(entry.feature))
     && (!entry.requiresInventory || enabledModules.includes("inventory"))
@@ -372,7 +384,7 @@ export default function Sidebar({
       if (currentUser) onOpenBackupSettings?.();
       else setCurrentTab("backup-settings");
     }
-    else if (entry.action === "sessions" || entry.action === "privacy") onOpenAccountSection?.(entry.action);
+    else if (entry.action === "sessions" || entry.action === "privacy" || entry.action === "profile" || entry.action === "security") onOpenAccountSection?.(entry.action);
     else if (entry.action === "account-notifications") onOpenAccountSection?.("notifications");
     else setCurrentTab(entry.id);
     if (entry.action) setRecentIds(current => recordNavigationVisit(current, entry.id));

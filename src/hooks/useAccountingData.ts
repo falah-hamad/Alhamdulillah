@@ -1,3 +1,4 @@
+import { stockCountPatch } from "../lib/sidebarOperations";
 import { useState, useEffect, useRef } from "react";
 import {
   Customer,
@@ -1047,6 +1048,28 @@ export function useAccountingData() {
     }
   };
 
+  const saveStockCount = async (id: string, expected: number, counted: number, reason: string): Promise<void> => {
+    const count = { id: createUniqueRecordId("stock-count"), at: new Date().toISOString(), expected, counted, reason };
+    const uid = currentUser?.uid;
+    if (uid) {
+      const ref = doc(db, "users", uid, "products", id);
+      await runTransaction(db, async tx => {
+        const snap = await tx.get(ref);
+        if (!snap.exists()) throw new Error("الصنف غير متاح.");
+        tx.update(ref, stockCountPatch(snap.data() as Product, count));
+      });
+      return;
+    }
+    const state = latestState.current;
+    const product = state.products.find(p => p.id === id);
+    if (!product) throw new Error("الصنف غير متاح.");
+    const patch = stockCountPatch(product, count);
+    const next = state.products.map(p => p.id === id ? { ...p, ...patch } : p);
+    localStorage.setItem(getScopedKey("products", null), JSON.stringify(next));
+    state.products = next;
+    setProducts(next);
+  };
+
   const deleteProduct = async (id: string) => {
     setProducts((prev) => {
       const next = prev.filter((p) => p.id !== id);
@@ -2005,6 +2028,7 @@ export function useAccountingData() {
     addProduct,
     updateProduct,
     saveProductOperations,
+    saveStockCount,
     deleteProduct,
     addSupplier,
     updateSupplier,

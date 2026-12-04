@@ -9,14 +9,14 @@ const tabs = Object.values(FINANCE_PAGES);
 const money = (value: number, currency: string) => `${Math.round(value).toLocaleString("en-US")} ${currency}`;
 const today = () => new Date().toISOString().slice(0, 10);
 
-export default function GeneralLedgerView({ currency = "د.ع", page, onNavigate }: { currency?: string; page?: FinanceTab; onNavigate?: (tab: FinanceTab) => void }) {
+export default function GeneralLedgerView({ currency = "د.ع", page, onNavigate, initialEntryForm = false }: { key?: string; currency?: string; page?: FinanceTab; initialEntryForm?: boolean; onNavigate?: (tab: FinanceTab) => void }) {
   const { accounts, entries, loading, error, saveAccount, postEntry, reverseEntry } = useGeneralLedger();
   const [innerTab, setTab] = useState<FinanceTab>("accounts");
   const tab = page ?? innerTab;
   const [ledgerAccount, setLedgerAccount] = useState("");
   const [ledgerPage, setLedgerPage] = useState(0);
   const [showAccountForm, setShowAccountForm] = useState(false);
-  const [showEntryForm, setShowEntryForm] = useState(false);
+  const [showEntryForm, setShowEntryForm] = useState(initialEntryForm);
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState("");
   const [from, setFrom] = useState("");
@@ -124,7 +124,7 @@ export default function GeneralLedgerView({ currency = "د.ع", page, onNavigate
     <p className="text-xs leading-5 text-slate-500">هذا الجزء يعرض القيود التي تُسجّل هنا فقط. معاملات سجل الديون والمبيعات والمشتريات الحالية لم تُرحّل تلقائياً بعد.</p>
 
     {showAccountForm && <Modal title="إضافة حساب" onClose={() => setShowAccountForm(false)}><form onSubmit={(event) => void handleAccountSave(event)} className="space-y-3"><Field label="رمز الحساب"><input name="code" required inputMode="numeric" className={fieldClass} placeholder="مثال: 6400" /></Field><Field label="اسم الحساب"><input name="name" required className={fieldClass} placeholder="مثال: صيانة" /></Field><Field label="نوع الحساب"><select name="type" className={fieldClass}>{Object.entries(ACCOUNT_TYPE_LABELS).map(([value, label]) => <option key={value} value={value}>{label}</option>)}</select></Field><button disabled={busy} className="w-full rounded-xl bg-blue-700 px-4 py-3 font-bold text-white disabled:opacity-50">{busy ? "جارٍ الحفظ…" : "حفظ الحساب"}</button></form></Modal>}
-    {showEntryForm && <JournalModal accounts={accounts.filter((account) => account.isActive)} busy={busy} onClose={() => setShowEntryForm(false)} onSubmit={handleEntrySave} />}
+    {showEntryForm && !loading && <JournalModal accounts={accounts.filter((account) => account.isActive)} busy={busy} onClose={() => { setShowEntryForm(false); if (initialEntryForm) onNavigate?.("journals"); }} onSubmit={handleEntrySave} />}
   </div>;
 }
 

@@ -20,7 +20,7 @@ import { formatThousands } from "../utils/numberFormatting";
 
 interface ProductsViewProps {
   key?: string;
-  landing?: "categories" | "trash";
+  landing?: "categories" | "trash" | "labels";
   onCloseLanding?: () => void;
   products: Product[];
   invoices?: Invoice[];
@@ -500,7 +500,7 @@ function ProductsViewContent({
   const [categoryTransferTarget, setCategoryTransferTarget] = useState("");
   const [openProductMenuId, setOpenProductMenuId] = useState<string | null>(null);
   const [showAiImport, setShowAiImport] = useState(false);
-  const [showPriceLabels, setShowPriceLabels] = useState(false);
+  const [showPriceLabels, setShowPriceLabels] = useState(landing === "labels");
   const [showBarcodeScanner, setShowBarcodeScanner] = useState(false);
   const [aiImportText, setAiImportText] = useState("");
   const [aiImportItems, setAiImportItems] = useState<AIParsedProduct[]>([]);
@@ -1980,7 +1980,7 @@ function ProductsViewContent({
         </div>
       )}
       {categoryPickerTarget && <ProductCategoryPickerDialog open={Boolean(categoryPickerTarget)} title={categoryPickerTarget === "filter" ? "اختيار تصنيف البضاعة" : categoryPickerTarget === "product" ? "تصنيف البضاعة" : categoryPickerTarget === "transfer" ? "اختيار المجلد الأب" : "اختيار التصنيف المستهدف"} paths={allCategoryPaths} childrenByParent={categoryHierarchy.childrenByParent} selectedValue={categoryPickerTarget === "filter" ? selectedCategory : categoryPickerTarget === "product" ? form.category : categoryPickerTarget === "transfer" ? categoryTransferTarget : targetCategory} categoryNumber={categoryNumber} onSelect={chooseCategoryForTarget} onClose={() => setCategoryPickerTarget(null)} allowAll={categoryPickerTarget === "filter"} rootOptionLabel={categoryPickerTarget === "transfer" ? "تصنيف رئيسي" : undefined} excludedPaths={categoryPickerTarget === "transfer" && categoryTransfer ? [categoryTransfer.path] : []} />}
-      {showPriceLabels && <PriceLabelsModal products={activeProducts} currency={settings.currency} onClose={() => setShowPriceLabels(false)} onUpdateProduct={updateProduct} />}
+      {showPriceLabels && <PriceLabelsModal products={activeProducts} currency={settings.currency} onClose={() => { setShowPriceLabels(false); if (landing === "labels") onCloseLanding?.(); }} onUpdateProduct={updateProduct} />}
       {showBarcodeScanner && <BarcodeScannerModal onDetected={handleBarcodeDetected} onClose={() => setShowBarcodeScanner(false)} />}
     </div>
   );
