@@ -309,8 +309,9 @@ export default function Sidebar({
           setSidebarOpen(true);
         }
       } else if (event.key === "Tab" && sidebarOpen && typeof window.matchMedia === "function" && !window.matchMedia("(min-width: 1024px)").matches) {
-        const items = Array.from(sidebarRef.current?.querySelectorAll<HTMLElement>("button:not([disabled]), input:not([disabled]), select:not([disabled]), a[href]") ?? [])
-          .filter(item => item.getClientRects().length > 0);
+        const sidebar: HTMLElement | null = sidebarRef.current;
+        const nodes = sidebar?.querySelectorAll<HTMLElement>("button:not([disabled]), input:not([disabled]), select:not([disabled]), a[href]");
+        const items = Array.from<HTMLElement>(nodes ?? []).filter(item => item.getClientRects().length > 0);
         const first = items[0], last = items[items.length - 1];
         if (first && last && (!sidebarRef.current?.contains(document.activeElement) || (event.shiftKey && document.activeElement === first) || (!event.shiftKey && document.activeElement === last))) {
           event.preventDefault();
