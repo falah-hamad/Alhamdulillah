@@ -11,6 +11,8 @@ export interface PurchaseOrder {
   id: string; createdAt: string; note: string; lines: PurchaseLine[];
   invoice?: { reference: string; at: string; dueDate?: string };
   events: PurchaseEvent[];
+  sourceRequestId?: string;
+  sourceQuoteId?: string;
 }
 type Details = { eventId: string; at: string; reference: string };
 export type PurchaseAction =

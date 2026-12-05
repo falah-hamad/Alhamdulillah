@@ -19,6 +19,7 @@ export const NAVIGATION_ALIASES: Readonly<Record<string, string>> = {
   payments: "تسديد سداد مقبوضات قبض استلام فلوس receipt collection payment",
   installments: "تقسيط قسط أقساط آجلة آجال", ledger: "ديون سجل الديون كشف الزبون حساب عميل مديونية",
   customers: "الزبائن زبون عميل customers", suppliers: "المجهز مجهزين مورد موردين vendors suppliers",
+  "purchase-requests-quotes": "مقارنة الأسعار عروض أسعار الشراء عروض الموردين طلب عرض سعر RFQ supplier quotes",
   "purchase-orders": "طلب توريد شراء PO purchase order",
   "purchase-invoices": "فاتورة مورد bills purchase invoice",
   "purchase-receipts": "استلام مخزني توريد وصول goods receipt",

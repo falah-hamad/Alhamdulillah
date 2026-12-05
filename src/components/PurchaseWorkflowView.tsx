@@ -29,15 +29,15 @@ const canAct = (order: PurchaseOrder, mode: typeof PURCHASE_PAGES[PurchasePage][
   : mode === "return" ? order.lines.some(l => l.received > l.returned)
   : mode === "payment" ? Boolean(order.invoice && purchaseTotals(order).remaining > 0) : false;
 
-export default function PurchaseWorkflowView({ page, suppliers, products, currency, save, initialInvoice }: {
+export default function PurchaseWorkflowView({ page, suppliers, products, currency, save, initialPurchase }: {
   key?: string; page: PurchasePage; suppliers: Supplier[]; products: Product[]; currency: string;
-  initialInvoice?: { supplierId: string; orderId: string };
+  initialPurchase?: { supplierId: string; orderId: string };
   save: (supplierId: string, action: PurchaseAction) => Promise<void>;
 }) {
   const [mode, title] = PURCHASE_PAGES[page];
   const availableSuppliers = suppliers.filter(s => !s.isDeleted);
-  const [supplierId, setSupplierId] = useState(initialInvoice?.supplierId ?? "");
-  const [focusInvoice, setFocusInvoice] = useState(initialInvoice?.orderId ?? "");
+  const [supplierId, setSupplierId] = useState(initialPurchase?.supplierId ?? "");
+  const [focusOrder, setFocusOrder] = useState(initialPurchase?.orderId ?? "");
   const [orderId, setOrderId] = useState("");
   const [productId, setProductId] = useState("");
   const [quantity, setQuantity] = useState("1");
@@ -53,7 +53,7 @@ export default function PurchaseWorkflowView({ page, suppliers, products, curren
   const supplier = availableSuppliers.find(s => s.id === supplierId);
   const orders = supplier?.purchaseOrders ?? [];
   const order = orders.find(o => o.id === orderId);
-  const visibleOrders = orders.filter(o => focusInvoice ? o.id === focusInvoice && o.invoice : mode === "create" || canAct(o, mode) || (mode === "invoice" ? o.invoice : o.events.some(e => e.type === mode)));
+  const visibleOrders = orders.filter(o => focusOrder ? o.id === focusOrder && (mode !== "invoice" || o.invoice) : mode === "create" || canAct(o, mode) || (mode === "invoice" ? o.invoice : o.events.some(e => e.type === mode)));
   const currentPage = Math.min(pageIndex, Math.max(0, Math.ceil(visibleOrders.length / 20) - 1));
   const money = (n: number) => `${formatThousands(n)} ${currency}`;
   const addLine = () => {
@@ -87,7 +87,7 @@ export default function PurchaseWorkflowView({ page, suppliers, products, curren
   };
   return <div dir="rtl" className="space-y-4">
     <header className="rounded-xl bg-white p-4 shadow-sm"><h2 className="text-lg font-extrabold">{title}</h2><p className="mt-2 text-sm text-slate-600">{help[mode]}</p></header>
-    {!focusInvoice && <form onSubmit={(e) => void submit(e)} className="space-y-3 rounded-xl bg-white p-4 shadow-sm">
+    {!focusOrder && <form onSubmit={(e) => void submit(e)} className="space-y-3 rounded-xl bg-white p-4 shadow-sm">
       <label className="block text-sm font-bold">المورد<select required className={css} value={supplierId} disabled={busy} onChange={e => { setSupplierId(e.target.value); setOrderId(""); setQuantities({}); setLines([]); setPageIndex(0); }}>
         <option value="">{availableSuppliers.length ? "اختر المورد" : "أضف مورداً من قائمة الموردين أولاً"}</option>
         {availableSuppliers.map(s => <option key={s.id} value={s.id}>{s.name}</option>)}</select></label>
@@ -117,9 +117,9 @@ export default function PurchaseWorkflowView({ page, suppliers, products, curren
       {message && <p role="status" className="rounded-lg bg-slate-50 p-3 text-sm">{message}</p>}
     </form>}
     <section className="space-y-3">
-      <h3 className="font-extrabold">{focusInvoice ? "تفاصيل فاتورة الشراء" : "سجل العمليات"}</h3>
-      {focusInvoice && <button type="button" className="min-h-11 rounded-lg border bg-white px-3 text-sm font-bold" onClick={() => setFocusInvoice("")}>عرض كل فواتير المورد</button>}
-      {!visibleOrders.length && <p className="rounded-lg bg-white p-4 text-sm text-slate-600">{focusInvoice ? "الفاتورة غير متاحة حالياً." : supplier ? "ماكو عمليات مسجّلة لهذا المورد هنا." : "اختر المورد لعرض سجله."}</p>}
+      <h3 className="font-extrabold">{focusOrder ? (mode === "invoice" ? "تفاصيل فاتورة الشراء" : "تفاصيل أمر الشراء") : "سجل العمليات"}</h3>
+      {focusOrder && <button type="button" className="min-h-11 rounded-lg border bg-white px-3 text-sm font-bold" onClick={() => setFocusOrder("")}>{mode === "invoice" ? "عرض كل فواتير المورد" : "عرض كل طلبات المورد"}</button>}
+      {!visibleOrders.length && <p className="rounded-lg bg-white p-4 text-sm text-slate-600">{focusOrder ? "المستند غير متاح حالياً." : supplier ? "ماكو عمليات مسجّلة لهذا المورد هنا." : "اختر المورد لعرض سجله."}</p>}
       {visibleOrders.slice(currentPage * 20, (currentPage + 1) * 20).map(o => {
         const totals = purchaseTotals(o);
         return <article key={o.id} className="space-y-2 rounded-xl bg-white p-3 shadow-sm">

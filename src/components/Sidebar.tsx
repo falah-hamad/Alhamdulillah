@@ -41,6 +41,7 @@ import {
 import { AppModule, SystemSettings } from "../types";
 import { canCreateCreditSale, operationalRoutes, OPERATION_TITLES, type OperationalRoute } from "../lib/operationalModules";
 import { normalizeNavigationSearch, recordNavigationVisit, searchNavigation } from "../lib/navigationSearch";
+import { PROCUREMENT_ROUTE, PROCUREMENT_TITLE } from "../lib/purchaseRequests";
 import { PURCHASE_PAGES } from "./PurchaseWorkflowView";
 import { FINANCE_PAGES, WORKSPACE_PAGES } from "../lib/workspaceNavigation";
 import { AGING_PAGES, agingPageEnabled, type AgingPage } from "../lib/agingReports";
@@ -114,6 +115,7 @@ const sidebarGroups: SidebarGroup[] = [
   {
     id: "purchases", label: "المشتريات", icon: ClipboardList,
     entries: [
+      { id: PROCUREMENT_ROUTE, label: PROCUREMENT_TITLE, icon: FileText, module: "suppliers", requiresInventory: true },
       ...Object.entries(PURCHASE_PAGES).map(([id, [, label]]): SidebarEntry => ({ id, label, icon: id === "purchase-payments" ? DollarSign : FileText, module: "suppliers", requiresInventory: true })),
       { id: "suppliers", label: "إدارة الموردين وكشوف حسابهم", icon: Truck, module: "suppliers" },
       { id: "supplier-purchases", label: "سجل مشتريات الموردين السابق", icon: FileText, module: "suppliers" },

@@ -1,3 +1,4 @@
+import { applyRequestAction, readLocalRequests, REQUEST_STORAGE_KEY, type RequestAction, type PurchaseRequest } from "../lib/purchaseRequests";
 import { stockCountPatch } from "../lib/sidebarOperations";
 import { useState, useEffect, useRef } from "react";
 import {
@@ -1179,6 +1180,54 @@ export function useAccountingData() {
     if (updates.size) setProducts(nextProducts);
   };
 
+  const savePurchaseRequest = async (action: RequestAction): Promise<PurchaseRequest> => {
+    const uid = currentUser?.uid;
+    if (uid) {
+      const requestRef = doc(db, "users", uid, "purchaseRequests", action.id);
+      return runTransaction(db, async tx => {
+        const requestSnap = await tx.get(requestRef);
+        const prior = requestSnap.exists() ? requestSnap.data() as PurchaseRequest : undefined;
+        const supplierId = action.type === "quote" ? action.supplierId
+          : action.type === "convert" ? prior?.quotes.find(q => q.id === action.quoteId)?.supplierId : undefined;
+        const supplierRef = supplierId ? doc(db, "users", uid, "suppliers", supplierId) : undefined;
+        const supplierSnap = supplierRef && await tx.get(supplierRef);
+        const supplier = supplierSnap?.exists() ? { ...supplierSnap.data(), id: supplierId } as Supplier : undefined;
+        const ids = action.type === "create" ? action.lines.map(l => l.productId)
+          : action.type === "convert" && !prior?.choice ? prior?.lines.map(l => l.productId) ?? [] : [];
+        const productSnaps = await Promise.all([...new Set(ids)].map(id => tx.get(doc(db, "users", uid, "products", id))));
+        const products = productSnaps.filter(s => s.exists()).map(s => ({ ...s.data(), id: s.id } as Product));
+        const result = applyRequestAction(prior, products, supplier, action);
+        if (result.request !== prior) tx.set(requestRef, result.request);
+        if (result.orders && supplierRef) tx.update(supplierRef, { purchaseOrders: result.orders });
+        return result.request;
+      });
+    }
+    const requests = readLocalRequests();
+    const prior = requests.find(r => r.id === action.id);
+    const state = latestState.current;
+    const supplierId = action.type === "quote" ? action.supplierId
+      : action.type === "convert" ? prior?.quotes.find(q => q.id === action.quoteId)?.supplierId : undefined;
+    const supplier = state.suppliers.find(s => s.id === supplierId);
+    const result = applyRequestAction(prior, state.products, supplier, action);
+    if (result.request === prior) return prior;
+    const nextRequests = prior ? requests.map(r => r.id === prior.id ? result.request : r) : [result.request, ...requests];
+    if (result.orders) {
+      const nextSuppliers = state.suppliers.map(s => s.id === supplierId ? { ...s, purchaseOrders: result.orders } : s);
+      const supplierKey = getScopedKey("suppliers", null);
+      const previous = localStorage.getItem(supplierKey);
+      localStorage.setItem(supplierKey, JSON.stringify(nextSuppliers));
+      try { localStorage.setItem(REQUEST_STORAGE_KEY, JSON.stringify(nextRequests)); }
+      catch (error) {
+        if (previous == null) localStorage.removeItem(supplierKey);
+        else localStorage.setItem(supplierKey, previous);
+        throw error;
+      }
+      state.suppliers = nextSuppliers;
+      setSuppliers(nextSuppliers);
+    } else localStorage.setItem(REQUEST_STORAGE_KEY, JSON.stringify(nextRequests));
+    return result.request;
+  };
+
   const deleteSupplier = async (id: string) => {
     const supplier = latestState.current.suppliers.find((item) => item.id === id);
     if (supplier) await updateSupplier({ ...supplier, isDeleted: true });
@@ -2033,6 +2082,7 @@ export function useAccountingData() {
     addSupplier,
     updateSupplier,
     savePurchaseAction,
+    savePurchaseRequest,
     deleteSupplier,
     addInvoice,
     updateInvoice,

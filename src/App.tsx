@@ -1,3 +1,5 @@
+import PurchaseRequestsView from "./components/PurchaseRequestsView";
+import { PROCUREMENT_ROUTE, PROCUREMENT_TITLE } from "./lib/purchaseRequests";
 import ExpenseRegisterView from "./components/ExpenseRegisterView";
 import OperationReportView from "./components/OperationReportView";
 import StockCountView from "./components/StockCountView";
@@ -110,6 +112,7 @@ export default function App() {
     addSupplier,
     updateSupplier,
     savePurchaseAction,
+    savePurchaseRequest,
     deleteSupplier,
     addInvoice,
     updateInvoice,
@@ -151,7 +154,7 @@ export default function App() {
   const selectedOperation = operationRoutes.find((route) => route === currentTab);
   useEffect(() => {
     if ((Object.hasOwn(OPERATION_TITLES, currentTab) && !selectedOperation)
-      || (purchasePage && (!enabled("inventory") || !enabled("suppliers")))
+      || ((purchasePage || currentTab === PROCUREMENT_ROUTE) && (!enabled("inventory") || !enabled("suppliers")))
       || (agingPage && !allowAging)
       || (operationReport && !allowOperationReport)
       || (currentTab === "stock-count" && !enabled("inventory"))
@@ -839,6 +842,7 @@ export default function App() {
                 {workspace && WORKSPACE_PAGES[workspace]}
                 {agingPage && AGING_PAGES[agingPage].title}
                 {currentTab === "tasks" && "المهام"}
+                {currentTab === PROCUREMENT_ROUTE && PROCUREMENT_TITLE}
                 {purchasePage && PURCHASE_PAGES[purchasePage][1]}
                 {productLanding === "categories" && "تصنيفات البضائع"}
                 {productLanding === "trash" && "محذوفات البضائع"}
@@ -1159,8 +1163,14 @@ export default function App() {
           {selectedOperation && <ProductOperationsView key={selectedOperation} mode={selectedOperation} products={products} currency={settings.currency} onSave={saveProductOperations} />}
 
           {currentTab === "tasks" && <StoreTasksView key={currentUser?.uid ?? "guest"} uid={currentUser?.uid} />}
+          {currentTab === PROCUREMENT_ROUTE && enabled("inventory") && enabled("suppliers") && <PurchaseRequestsView
+            products={products} suppliers={suppliers} currency={settings.currency} save={savePurchaseRequest}
+            onOpenOrder={(supplierId, orderId) => requestLedgerNavigation(() => {
+              setPurchaseTarget({ supplierId, orderId });
+              setCurrentTabRaw("purchase-orders");
+            })} />}
           {purchasePage && enabled("inventory") && enabled("suppliers") && (
-            <PurchaseWorkflowView initialInvoice={purchasePage === "purchase-invoices" ? purchaseTarget : undefined} key={purchasePage} page={purchasePage} suppliers={suppliers} products={products} currency={settings.currency} save={savePurchaseAction} />
+            <PurchaseWorkflowView initialPurchase={purchasePage === "purchase-invoices" || purchasePage === "purchase-orders" ? purchaseTarget : undefined} key={purchasePage} page={purchasePage} suppliers={suppliers} products={products} currency={settings.currency} save={savePurchaseAction} />
           )}
           {agingPage && allowAging && <AgingReportView key={agingPage} page={agingPage} customers={activeCustomers} invoices={activeInvoices}
             suppliers={suppliers} currency={settings.currency} syncing={isCloudSyncing} onOpenLegacy={() => setCurrentTab("suppliers")}
