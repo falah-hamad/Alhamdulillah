@@ -1203,7 +1203,7 @@ ${folderCustomers
   };
 
   const uploadAccountingInvoiceAttachments = async (event: React.ChangeEvent<HTMLInputElement>) => {
-    const files = Array.from(event.target.files || []);
+    const files = Array.from(event.target.files || []) as File[];
     event.target.value = "";
     if (!files.length || !selectedCustomer || !activeAccountingSheet) return;
     setIsUploadingAccountingInvoiceAttachment(true);
