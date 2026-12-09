@@ -5287,7 +5287,7 @@ ${folderCustomers
                                     </div>
                                   </>
                                 )}
-                                <div className="p-2 sm:p-3">
+                                <div className="py-2 sm:py-3">
                                    <div className="grid gap-0" style={{ gridTemplateColumns: "6fr 38fr 18fr 16fr 22fr" }}>
                                     {[
                                       { key: "sequence", label: "ت", color: "#0018A8" },
