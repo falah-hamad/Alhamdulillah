@@ -5295,7 +5295,7 @@ ${folderCustomers
                                       { key: "quantityUnit", label: "الكمية", color: "#0018A8" },
                                       { key: "unitPrice", label: "السعر", color: "#0018A8" },
                                       { key: "total", label: "المبلغ الكلي", color: "#E91E63" },
-                                    ].map((column) => <div key={column.key} className="iraqi-ledger-column-heading rounded-t-md border-l border-white/60 px-0.5 py-2 text-center text-[10px] sm:text-sm font-black text-white" style={{ backgroundColor: column.color }}>{column.label}</div>)}
+                                    ].map((column) => <div key={column.key} className="iraqi-ledger-column-heading border-l border-white/60 px-0.5 py-2 text-center text-[10px] sm:text-sm font-black text-white" style={{ backgroundColor: column.color }}>{column.label}</div>)}
                                   </div>
                                   <div className="grid gap-0" style={{ gridTemplateColumns: "6fr 38fr 18fr 16fr 22fr" }}>
                                     {Array.from({ length: rowCount }, (_, index) => {
