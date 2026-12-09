@@ -68,7 +68,7 @@ import {
   RotateCcw,
 } from "lucide-react";
 import { motion, AnimatePresence } from "motion/react";
-import { Customer, Product, Invoice, Payment, InvoiceItem, SystemSettings, CustomerFolder, CustomerChangeLogItem, AccountingSheetRow, AccountingSheet, AccountingSheetCategory } from "../types";
+import { Customer, Product, Invoice, Payment, InvoiceItem, SystemSettings, CustomerFolder, CustomerChangeLogItem, AccountingSheetRow, AccountingSheet, AccountingSheetCategory, AccountingInvoiceExtras, AccountingInvoicePaymentEntry, AccountingInvoiceAttachment } from "../types";
 import { printElement, exportElementToPDF } from "../utils/printUtils";
 import {
   calculateCumulativeSeparators,
@@ -85,7 +85,7 @@ import DeleteConfirmModal from "./DeleteConfirmModal";
 import HierarchicalFolderNav from "./HierarchicalFolderNav";
 import FileManagerView from "./FileManagerView";
 import BarcodeScannerModal from "./BarcodeScannerModal";
-import { auth, db } from "../lib/firebase";
+import { auth, db, uploadUserFile } from "../lib/firebase";
 import { collection, deleteDoc, doc, onSnapshot, setDoc } from "firebase/firestore";
 import { dispatchPaidAmountNotification } from "../lib/notifications";
 import { getCustomerLedgerTotals } from "../lib/debtLedgerSources";
@@ -311,6 +311,11 @@ export default function LedgerView({
   const [accountingRowsDirty, setAccountingRowsDirty] = useState(false);
   const [editingAccountingRowId, setEditingAccountingRowId] = useState<string | null>(null);
   const [accountingSheetMode, setAccountingSheetMode] = useState<"view" | "edit">("view");
+  const [accountingInvoiceExtraTab, setAccountingInvoiceExtraTab] = useState<"payment" | "return" | "delivery" | "representative" | "installments" | "reminder" | "discount" | "notes" | "attachments">("payment");
+  const [accountingInvoiceExtrasDraft, setAccountingInvoiceExtrasDraft] = useState<AccountingInvoiceExtras>({ installmentPayments: [], attachments: [], discountMode: "amount", discountValue: 0 });
+  const [accountingInvoicePaymentDraft, setAccountingInvoicePaymentDraft] = useState({ amount: "", date: new Date().toISOString().slice(0, 10), method: "", notes: "" });
+  const [isSavingAccountingInvoiceExtras, setIsSavingAccountingInvoiceExtras] = useState(false);
+  const [isUploadingAccountingInvoiceAttachment, setIsUploadingAccountingInvoiceAttachment] = useState(false);
   const [accountingFontSize, setAccountingFontSize] = useState(13);
   const [accountingToolbarTab, setAccountingToolbarTab] = useState<"font" | "add" | "delete" | "move" | "page" | "favorites">("font");
   const [accountingFontColor, setAccountingFontColor] = useState("#111827");
@@ -1046,6 +1051,12 @@ ${folderCustomers
     setAccountingRowsDirty(false);
   }, [selectedCustomer?.id, selectedCustomer?.accountingSheets, activeAccountingSheetId]);
 
+  useLayoutEffect(() => {
+    const chosen = currentAccountingSheets.find(sheet => sheet.id === activeAccountingSheetId);
+    setAccountingInvoiceExtrasDraft({ installmentPayments: [], attachments: [], discountMode: "amount", discountValue: 0, ...(chosen?.invoiceExtras || {}) });
+    setAccountingInvoicePaymentDraft({ amount: "", date: new Date().toISOString().slice(0, 10), method: "", notes: "" });
+  }, [selectedCustomer?.id, activeAccountingSheetId]);
+
   useEffect(() => {
     // Move each pre-feature customer's existing default account records into
     // one default category, without replacing or duplicating their records.
@@ -1159,6 +1170,55 @@ ${folderCustomers
     setAccountingRowsDirty(false);
     setAccountingSheetMode("view");
     return true;
+  };
+
+  const updateAccountingInvoiceExtrasDraft = <K extends keyof AccountingInvoiceExtras>(key: K, value: AccountingInvoiceExtras[K]) => {
+    setAccountingInvoiceExtrasDraft(current => ({ ...current, [key]: value }));
+  };
+
+  const saveAccountingInvoiceExtras = async (status: "draft" | "saved" = "saved") => {
+    if (!selectedCustomer || !activeAccountingSheet || !currentAccountingSheets.length) return false;
+    setIsSavingAccountingInvoiceExtras(true);
+    try {
+      const updatedExtras: AccountingInvoiceExtras = { ...accountingInvoiceExtrasDraft, status, updatedAt: new Date().toISOString() };
+      const sheets = currentAccountingSheets.map(sheet => sheet.id === activeAccountingSheet.id ? { ...sheet, invoiceExtras: updatedExtras } : sheet);
+      const saved = await persistAccountingCollections(sheets, currentAccountingCategories, activeAccountingSheet.id, activeAccountingCategoryId);
+      if (saved) showToast(status === "draft" ? "تم حفظ الفاتورة كمسودة." : "تم حفظ تفاصيل الفاتورة.");
+      return saved;
+    } catch (error) {
+      console.error("تعذر حفظ تفاصيل الفاتورة الحسابية:", error);
+      showToast("تعذر حفظ تفاصيل الفاتورة. حاول مرة أخرى.");
+      return false;
+    } finally {
+      setIsSavingAccountingInvoiceExtras(false);
+    }
+  };
+
+  const addAccountingInvoiceInstallment = () => {
+    const amount = Number(accountingInvoicePaymentDraft.amount.replace(/,/g, ""));
+    if (!Number.isFinite(amount) || amount <= 0) { showToast("أدخل مبلغ تسديد صحيح."); return; }
+    const entry: AccountingInvoicePaymentEntry = { id: "invoice-payment-" + Date.now(), amount, date: accountingInvoicePaymentDraft.date, method: accountingInvoicePaymentDraft.method, notes: accountingInvoicePaymentDraft.notes };
+    updateAccountingInvoiceExtrasDraft("installmentPayments", [...(accountingInvoiceExtrasDraft.installmentPayments || []), entry]);
+    setAccountingInvoicePaymentDraft(current => ({ ...current, amount: "", notes: "" }));
+  };
+
+  const uploadAccountingInvoiceAttachments = async (event: React.ChangeEvent<HTMLInputElement>) => {
+    const files = Array.from(event.target.files || []);
+    event.target.value = "";
+    if (!files.length || !selectedCustomer || !activeAccountingSheet) return;
+    setIsUploadingAccountingInvoiceAttachment(true);
+    try {
+      const uploaded: AccountingInvoiceAttachment[] = [];
+      for (const file of files) {
+        if (file.size > 10 * 1024 * 1024) { showToast("تجاوز حجم الملف 10 MB: " + file.name); continue; }
+        const url = await uploadUserFile(selectedCustomer.userId || auth.currentUser?.uid || "", "accounting-invoices/" + selectedCustomer.id + "/" + activeAccountingSheet.id, file.name, file);
+        uploaded.push({ id: "attachment-" + Date.now() + "-" + uploaded.length, name: file.name, url, contentType: file.type || undefined, size: file.size, uploadedAt: new Date().toISOString() });
+      }
+      if (uploaded.length) updateAccountingInvoiceExtrasDraft("attachments", [...(accountingInvoiceExtrasDraft.attachments || []), ...uploaded]);
+    } catch (error) {
+      console.error("تعذر رفع مرفق الفاتورة:", error);
+      showToast("تعذر رفع المرفق. تحقق من الاتصال وحاول مجدداً.");
+    } finally { setIsUploadingAccountingInvoiceAttachment(false); }
   };
 
   const openAccountingManagerDialog = (kind: AccountingManagerDialog["kind"], value = "") => {
@@ -5343,6 +5403,78 @@ ${folderCustomers
                                   </footer>
                                 )}
                               </div>
+                            </section>
+                            <section dir="rtl" className="mt-4 overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
+                              <header className="border-b border-slate-100 px-4 py-4 sm:px-5">
+                                <div className="flex flex-wrap items-center justify-between gap-2">
+                                  <div><h3 className="text-lg font-bold text-slate-900">تفاصيل الفاتورة</h3><p className="mt-1 text-xs text-slate-500">خيارات الفاتورة محفوظة مع هذه القائمة الحسابية.</p></div>
+                                  <span className="rounded-full bg-slate-50 px-3 py-1 text-xs font-semibold text-slate-500">{accountingInvoiceExtrasDraft.status === "draft" ? "مسودة" : "تفاصيل الفاتورة"}</span>
+                                </div>
+                                <nav className="mt-4 flex gap-2 overflow-x-auto pb-1"><button type="button" onClick={() => setAccountingInvoiceExtraTab("payment")} className={accountingInvoiceExtraTab === "payment" ? "shrink-0 rounded-lg bg-slate-900 px-3 py-2 text-sm font-bold text-white shadow" : "shrink-0 rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm font-semibold text-slate-600"}>الدفع</button>
+<button type="button" onClick={() => setAccountingInvoiceExtraTab("return")} className={accountingInvoiceExtraTab === "return" ? "shrink-0 rounded-lg bg-slate-900 px-3 py-2 text-sm font-bold text-white shadow" : "shrink-0 rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm font-semibold text-slate-600"}>الترجيع</button>
+<button type="button" onClick={() => setAccountingInvoiceExtraTab("delivery")} className={accountingInvoiceExtraTab === "delivery" ? "shrink-0 rounded-lg bg-slate-900 px-3 py-2 text-sm font-bold text-white shadow" : "shrink-0 rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm font-semibold text-slate-600"}>التوصيل والتسليم</button>
+<button type="button" onClick={() => setAccountingInvoiceExtraTab("representative")} className={accountingInvoiceExtraTab === "representative" ? "shrink-0 rounded-lg bg-slate-900 px-3 py-2 text-sm font-bold text-white shadow" : "shrink-0 rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm font-semibold text-slate-600"}>المندوب</button>
+<button type="button" onClick={() => setAccountingInvoiceExtraTab("installments")} className={accountingInvoiceExtraTab === "installments" ? "shrink-0 rounded-lg bg-slate-900 px-3 py-2 text-sm font-bold text-white shadow" : "shrink-0 rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm font-semibold text-slate-600"}>التسديدات</button>
+<button type="button" onClick={() => setAccountingInvoiceExtraTab("reminder")} className={accountingInvoiceExtraTab === "reminder" ? "shrink-0 rounded-lg bg-slate-900 px-3 py-2 text-sm font-bold text-white shadow" : "shrink-0 rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm font-semibold text-slate-600"}>تذكير</button>
+<button type="button" onClick={() => setAccountingInvoiceExtraTab("discount")} className={accountingInvoiceExtraTab === "discount" ? "shrink-0 rounded-lg bg-slate-900 px-3 py-2 text-sm font-bold text-white shadow" : "shrink-0 rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm font-semibold text-slate-600"}>الخصم</button>
+<button type="button" onClick={() => setAccountingInvoiceExtraTab("notes")} className={accountingInvoiceExtraTab === "notes" ? "shrink-0 rounded-lg bg-slate-900 px-3 py-2 text-sm font-bold text-white shadow" : "shrink-0 rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm font-semibold text-slate-600"}>الملاحظات والشروط</button>
+<button type="button" onClick={() => setAccountingInvoiceExtraTab("attachments")} className={accountingInvoiceExtraTab === "attachments" ? "shrink-0 rounded-lg bg-slate-900 px-3 py-2 text-sm font-bold text-white shadow" : "shrink-0 rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm font-semibold text-slate-600"}>المرفقات</button></nav>
+                              </header>
+                              <div className="space-y-4 p-4 sm:p-5">
+                                {accountingInvoiceExtraTab === "payment" && <div className="grid gap-3 sm:grid-cols-3">
+                                  <label className="space-y-1 text-sm font-semibold text-slate-700">طريقة الدفع<select value={accountingInvoiceExtrasDraft.paymentMethod || ""} onChange={e => updateAccountingInvoiceExtrasDraft("paymentMethod", e.target.value)} className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2.5 font-normal"><option value="">اختر طريقة الدفع</option><option>نقداً</option><option>تحويل</option><option>بطاقة</option><option>آجل</option></select></label>
+                                  <label className="space-y-1 text-sm font-semibold text-slate-700">حالة الدفع<select value={accountingInvoiceExtrasDraft.paymentStatus || ""} onChange={e => updateAccountingInvoiceExtrasDraft("paymentStatus", e.target.value)} className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2.5 font-normal"><option value="">اختر الحالة</option><option>مدفوعة</option><option>مدفوعة جزئياً</option><option>غير مدفوعة</option></select></label>
+                                  <label className="space-y-1 text-sm font-semibold text-slate-700">تاريخ الاستحقاق<input type="date" value={accountingInvoiceExtrasDraft.dueDate || ""} onChange={e => updateAccountingInvoiceExtrasDraft("dueDate", e.target.value)} className="w-full rounded-xl border border-slate-200 px-3 py-2.5 font-normal" /></label>
+                                </div>}
+                                {accountingInvoiceExtraTab === "return" && <div className="grid gap-3 sm:grid-cols-3">
+                                  <label className="space-y-1 text-sm font-semibold text-slate-700">حالة الترجيع<select value={accountingInvoiceExtrasDraft.returnStatus || ""} onChange={e => updateAccountingInvoiceExtrasDraft("returnStatus", e.target.value)} className="w-full rounded-xl border border-slate-200 px-3 py-2.5 font-normal"><option value="">لا يوجد ترجيع</option><option>طلب ترجيع</option><option>تم الترجيع</option><option>ترجيع جزئي</option></select></label>
+                                  <label className="space-y-1 text-sm font-semibold text-slate-700">طريقة إعادة المبلغ<select value={accountingInvoiceExtrasDraft.refundMethod || ""} onChange={e => updateAccountingInvoiceExtrasDraft("refundMethod", e.target.value)} className="w-full rounded-xl border border-slate-200 px-3 py-2.5 font-normal"><option value="">اختر الطريقة</option><option>رصيد للعميل</option><option>استرداد نقدي</option><option>عكس على الحساب</option></select></label>
+                                  <label className="space-y-1 text-sm font-semibold text-slate-700 sm:col-span-3">سبب الترجيع<textarea rows={2} value={accountingInvoiceExtrasDraft.returnReason || ""} onChange={e => updateAccountingInvoiceExtrasDraft("returnReason", e.target.value)} className="w-full rounded-xl border border-slate-200 px-3 py-2.5 font-normal" placeholder="اكتب سبب الترجيع أو تفاصيله" /></label>
+                                </div>}
+                                {accountingInvoiceExtraTab === "delivery" && <div className="grid gap-3 sm:grid-cols-2">
+                                  <label className="space-y-1 text-sm font-semibold text-slate-700">طريقة التوصيل<input value={accountingInvoiceExtrasDraft.deliveryMethod || ""} onChange={e => updateAccountingInvoiceExtrasDraft("deliveryMethod", e.target.value)} className="w-full rounded-xl border border-slate-200 px-3 py-2.5 font-normal" placeholder="استلام من المحل / توصيل" /></label>
+                                  <label className="space-y-1 text-sm font-semibold text-slate-700">حالة التسليم<select value={accountingInvoiceExtrasDraft.deliveryStatus || ""} onChange={e => updateAccountingInvoiceExtrasDraft("deliveryStatus", e.target.value)} className="w-full rounded-xl border border-slate-200 px-3 py-2.5 font-normal"><option value="">غير محدد</option><option>بانتظار التسليم</option><option>تم التسليم</option><option>تعذر التسليم</option></select></label>
+                                  <label className="space-y-1 text-sm font-semibold text-slate-700">موعد التسليم<input type="date" value={accountingInvoiceExtrasDraft.deliveryDate || ""} onChange={e => updateAccountingInvoiceExtrasDraft("deliveryDate", e.target.value)} className="w-full rounded-xl border border-slate-200 px-3 py-2.5 font-normal" /></label>
+                                  <label className="space-y-1 text-sm font-semibold text-slate-700">عنوان التسليم<input value={accountingInvoiceExtrasDraft.deliveryAddress || ""} onChange={e => updateAccountingInvoiceExtrasDraft("deliveryAddress", e.target.value)} className="w-full rounded-xl border border-slate-200 px-3 py-2.5 font-normal" placeholder="عنوان العميل" /></label>
+                                </div>}
+                                {accountingInvoiceExtraTab === "representative" && <div className="grid gap-3 sm:grid-cols-2">
+                                  <label className="space-y-1 text-sm font-semibold text-slate-700">اسم المندوب<input value={accountingInvoiceExtrasDraft.representativeName || ""} onChange={e => updateAccountingInvoiceExtrasDraft("representativeName", e.target.value)} className="w-full rounded-xl border border-slate-200 px-3 py-2.5 font-normal" placeholder="اسم مندوب التوصيل أو البيع" /></label>
+                                  <label className="space-y-1 text-sm font-semibold text-slate-700">عمولة المندوب<input type="number" min="0" value={accountingInvoiceExtrasDraft.representativeCommission ?? ""} onChange={e => updateAccountingInvoiceExtrasDraft("representativeCommission", e.target.value === "" ? undefined : Number(e.target.value))} className="w-full rounded-xl border border-slate-200 px-3 py-2.5 font-normal" placeholder="0" /></label>
+                                </div>}
+                                {accountingInvoiceExtraTab === "installments" && <div className="space-y-3">
+                                  <div className="grid gap-2 sm:grid-cols-4">
+                                    <input type="number" min="0" value={accountingInvoicePaymentDraft.amount} onChange={e => setAccountingInvoicePaymentDraft(current => ({ ...current, amount: e.target.value }))} className="rounded-xl border border-slate-200 px-3 py-2.5" placeholder="مبلغ التسديد" />
+                                    <input type="date" value={accountingInvoicePaymentDraft.date} onChange={e => setAccountingInvoicePaymentDraft(current => ({ ...current, date: e.target.value }))} className="rounded-xl border border-slate-200 px-3 py-2.5" />
+                                    <input value={accountingInvoicePaymentDraft.method} onChange={e => setAccountingInvoicePaymentDraft(current => ({ ...current, method: e.target.value }))} className="rounded-xl border border-slate-200 px-3 py-2.5" placeholder="طريقة التسديد" />
+                                    <button type="button" onClick={addAccountingInvoiceInstallment} className="rounded-xl bg-blue-600 px-4 py-2.5 font-bold text-white">إضافة تسديد</button>
+                                  </div>
+                                  <input value={accountingInvoicePaymentDraft.notes} onChange={e => setAccountingInvoicePaymentDraft(current => ({ ...current, notes: e.target.value }))} className="w-full rounded-xl border border-slate-200 px-3 py-2.5" placeholder="ملاحظة (اختياري)" />
+                                  {(accountingInvoiceExtrasDraft.installmentPayments || []).length === 0 ? <p className="rounded-xl bg-slate-50 p-3 text-sm text-slate-500">لا توجد تسديدات مضافة لهذه الفاتورة.</p> : <div className="divide-y rounded-xl border border-slate-200">{(accountingInvoiceExtrasDraft.installmentPayments || []).map(item => <div key={item.id} className="flex flex-wrap items-center justify-between gap-2 p-3 text-sm"><span>{item.date} · {item.method || "بدون تحديد"}</span><strong>{item.amount.toLocaleString("en-US")} د.ع</strong><button type="button" onClick={() => updateAccountingInvoiceExtrasDraft("installmentPayments", (accountingInvoiceExtrasDraft.installmentPayments || []).filter(row => row.id !== item.id))} className="text-rose-600">حذف</button>{item.notes && <span className="w-full text-slate-500">{item.notes}</span>}</div>)}</div>}
+                                </div>}
+                                {accountingInvoiceExtraTab === "reminder" && <div className="grid gap-3 sm:grid-cols-2">
+                                  <label className="space-y-1 text-sm font-semibold text-slate-700">موعد التذكير<input type="datetime-local" value={accountingInvoiceExtrasDraft.reminderDate || ""} onChange={e => updateAccountingInvoiceExtrasDraft("reminderDate", e.target.value)} className="w-full rounded-xl border border-slate-200 px-3 py-2.5 font-normal" /></label>
+                                  <label className="space-y-1 text-sm font-semibold text-slate-700">ملاحظة التذكير<input value={accountingInvoiceExtrasDraft.reminderNote || ""} onChange={e => updateAccountingInvoiceExtrasDraft("reminderNote", e.target.value)} className="w-full rounded-xl border border-slate-200 px-3 py-2.5 font-normal" placeholder="سبب أو نص التذكير" /></label>
+                                </div>}
+                                {accountingInvoiceExtraTab === "discount" && <div className="grid gap-3 sm:grid-cols-3">
+                                  <div className="rounded-xl bg-slate-50 p-3"><span className="text-xs text-slate-500">مجموع الفاتورة قبل الخصم</span><strong className="mt-1 block text-lg text-slate-900">{accountingDraftRows.reduce((sum, row) => sum + (Number(row.total) || 0), 0).toLocaleString("en-US")} د.ع</strong></div>
+                                  <label className="space-y-1 text-sm font-semibold text-slate-700">نوع الخصم<select value={accountingInvoiceExtrasDraft.discountMode || "amount"} onChange={e => updateAccountingInvoiceExtrasDraft("discountMode", e.target.value as "amount" | "percentage")} className="w-full rounded-xl border border-slate-200 px-3 py-2.5 font-normal"><option value="amount">مبلغ ثابت</option><option value="percentage">نسبة مئوية</option></select></label>
+                                  <label className="space-y-1 text-sm font-semibold text-slate-700">قيمة الخصم<input type="number" min="0" value={accountingInvoiceExtrasDraft.discountValue ?? 0} onChange={e => updateAccountingInvoiceExtrasDraft("discountValue", Number(e.target.value) || 0)} className="w-full rounded-xl border border-slate-200 px-3 py-2.5 font-normal" /></label>
+                                </div>}
+                                {accountingInvoiceExtraTab === "notes" && <div className="grid gap-3 sm:grid-cols-2">
+                                  <label className="space-y-1 text-sm font-semibold text-slate-700">الملاحظات<textarea rows={4} value={accountingInvoiceExtrasDraft.notes || ""} onChange={e => updateAccountingInvoiceExtrasDraft("notes", e.target.value)} className="w-full rounded-xl border border-slate-200 px-3 py-2.5 font-normal" placeholder="ملاحظات تظهر ضمن تفاصيل الفاتورة" /></label>
+                                  <label className="space-y-1 text-sm font-semibold text-slate-700">الشروط والأحكام<textarea rows={4} value={accountingInvoiceExtrasDraft.terms || ""} onChange={e => updateAccountingInvoiceExtrasDraft("terms", e.target.value)} className="w-full rounded-xl border border-slate-200 px-3 py-2.5 font-normal" placeholder="شروط البيع أو الضمان" /></label>
+                                </div>}
+                                {accountingInvoiceExtraTab === "attachments" && <div className="space-y-3">
+                                  <label className="inline-flex cursor-pointer items-center rounded-xl border border-slate-200 bg-slate-50 px-4 py-2.5 text-sm font-bold text-slate-700">{isUploadingAccountingInvoiceAttachment ? "جارٍ رفع المرفق..." : "اختيار مرفقات"}<input type="file" multiple onChange={uploadAccountingInvoiceAttachments} className="hidden" /></label><span className="mr-2 text-xs text-slate-500">حد الملف الواحد 10 MB</span>
+                                  {(accountingInvoiceExtrasDraft.attachments || []).map(file => <div key={file.id} className="flex items-center justify-between gap-3 rounded-xl border border-slate-200 p-3 text-sm"><a href={file.url} target="_blank" rel="noreferrer" className="min-w-0 truncate font-semibold text-blue-700 underline">{file.name}</a><button type="button" onClick={() => updateAccountingInvoiceExtrasDraft("attachments", (accountingInvoiceExtrasDraft.attachments || []).filter(item => item.id !== file.id))} className="shrink-0 text-rose-600">إزالة</button></div>)}
+                                  {(accountingInvoiceExtrasDraft.attachments || []).length === 0 && <p className="text-sm text-slate-500">لا توجد مرفقات لهذه الفاتورة.</p>}
+                                </div>}
+                              </div>
+                              <footer className="flex flex-wrap justify-end gap-2 border-t border-slate-100 bg-slate-50/70 p-4">
+                                <button type="button" disabled={isSavingAccountingInvoiceExtras || isUploadingAccountingInvoiceAttachment} onClick={() => saveAccountingInvoiceExtras("draft")} className="rounded-xl border border-slate-300 bg-white px-4 py-2.5 text-sm font-bold text-slate-700 disabled:opacity-50">حفظ كمسودة</button>
+                                <button type="button" disabled={isSavingAccountingInvoiceExtras || isUploadingAccountingInvoiceAttachment} onClick={async () => { const saved = await saveAccountingInvoiceExtras("saved"); if (saved) { try { await printElement("accounting-report-document", { title: "قائمة_حسابية_" + (selectedCustomer?.name || "زبون") }); } catch (error) { console.error("تعذرت طباعة الفاتورة:", error); showToast("تم الحفظ لكن تعذرت الطباعة."); } } }} className="rounded-xl bg-blue-600 px-4 py-2.5 text-sm font-bold text-white disabled:opacity-50">حفظ وطباعة</button>
+                                <button type="button" disabled={isSavingAccountingInvoiceExtras || isUploadingAccountingInvoiceAttachment} onClick={async () => { const saved = await saveAccountingInvoiceExtras("saved"); if (!saved) return; const message = "فاتورة " + (selectedCustomer?.name || "") + " · " + (activeAccountingSheet?.name || "") + " · الإجمالي " + accountingDraftRows.reduce((sum, row) => sum + (Number(row.total) || 0), 0).toLocaleString("en-US") + " د.ع"; try { if (navigator.share) await navigator.share({ title: "فاتورة حسابية", text: message }); else if (navigator.clipboard) { await navigator.clipboard.writeText(message); showToast("تم حفظ الفاتورة ونسخ ملخصها للمشاركة."); } else showToast("تم حفظ الفاتورة."); } catch (error) { if ((error as DOMException)?.name !== "AbortError") showToast("تم حفظ الفاتورة، ويمكنك مشاركتها من جهازك."); } }} className="rounded-xl bg-emerald-600 px-4 py-2.5 text-sm font-bold text-white disabled:opacity-50">حفظ وإرسال</button>
+                              </footer>
                             </section>
                             </>
                           );

@@ -51,6 +51,48 @@ export interface AccountingSheetCategory {
   isFavorite?: boolean;
 }
 
+export interface AccountingInvoicePaymentEntry {
+  id: string;
+  amount: number;
+  date: string;
+  method?: string;
+  notes?: string;
+}
+
+export interface AccountingInvoiceAttachment {
+  id: string;
+  name: string;
+  url: string;
+  contentType?: string;
+  size?: number;
+  uploadedAt: string;
+}
+
+export interface AccountingInvoiceExtras {
+  status?: "draft" | "saved";
+  updatedAt?: string;
+  paymentMethod?: string;
+  paymentStatus?: string;
+  dueDate?: string;
+  returnStatus?: string;
+  returnReason?: string;
+  refundMethod?: string;
+  deliveryMethod?: string;
+  deliveryStatus?: string;
+  deliveryDate?: string;
+  deliveryAddress?: string;
+  representativeName?: string;
+  representativeCommission?: number;
+  installmentPayments?: AccountingInvoicePaymentEntry[];
+  reminderDate?: string;
+  reminderNote?: string;
+  discountMode?: "amount" | "percentage";
+  discountValue?: number;
+  notes?: string;
+  terms?: string;
+  attachments?: AccountingInvoiceAttachment[];
+}
+
 export interface AccountingSheet {
   id: string;
   ownerAccountId?: string;
@@ -60,6 +102,7 @@ export interface AccountingSheet {
   createdAt: string;
   isPinned?: boolean;
   isFavorite?: boolean;
+  invoiceExtras?: AccountingInvoiceExtras;
 }
 
 export interface CustomerProfile {
