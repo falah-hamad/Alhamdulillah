@@ -68,7 +68,7 @@ import {
   RotateCcw,
 } from "lucide-react";
 import { motion, AnimatePresence } from "motion/react";
-import { Customer, Product, Invoice, Payment, InvoiceItem, SystemSettings, CustomerFolder, CustomerChangeLogItem, AccountingSheetRow, AccountingSheet, AccountingSheetCategory, AccountingInvoiceExtras, AccountingInvoicePaymentEntry, AccountingInvoiceAttachment } from "../types";
+import { Customer, Product, Invoice, Payment, InvoiceItem, SystemSettings, CustomerFolder, CustomerChangeLogItem, AccountingSheetRow, AccountingSheet, AccountingSheetCategory, AccountingInvoiceExtras, AccountingInvoicePaymentEntry, AccountingInvoiceAttachment, AccountingInvoiceInstallmentAgreement } from "../types";
 import { printElement, exportElementToPDF } from "../utils/printUtils";
 import {
   calculateCumulativeSeparators,
@@ -314,6 +314,11 @@ export default function LedgerView({
   const [accountingInvoiceExtraTab, setAccountingInvoiceExtraTab] = useState<"payment" | "return" | "delivery" | "representative" | "installments" | "reminder" | "discount" | "notes" | "attachments">("payment");
   const [accountingInvoiceExtrasDraft, setAccountingInvoiceExtrasDraft] = useState<AccountingInvoiceExtras>({ installmentPayments: [], attachments: [], discountMode: "amount", discountValue: 0 });
   const [accountingInvoicePaymentDraft, setAccountingInvoicePaymentDraft] = useState({ amount: "", date: new Date().toISOString().slice(0, 10), method: "", notes: "" });
+  const [isInstallmentAgreementFormOpen, setIsInstallmentAgreementFormOpen] = useState(false);
+  const [installmentAgreementCount, setInstallmentAgreementCount] = useState("3");
+  const [installmentAgreementFrequency, setInstallmentAgreementFrequency] = useState<"weekly" | "monthly">("monthly");
+  const [installmentAgreementFirstDate, setInstallmentAgreementFirstDate] = useState(new Date().toISOString().slice(0, 10));
+  const [installmentAgreementDownPayment, setInstallmentAgreementDownPayment] = useState("0");
   const [isSavingAccountingInvoiceExtras, setIsSavingAccountingInvoiceExtras] = useState(false);
   const [isUploadingAccountingInvoiceAttachment, setIsUploadingAccountingInvoiceAttachment] = useState(false);
   const [accountingFontSize, setAccountingFontSize] = useState(13);
@@ -1055,6 +1060,7 @@ ${folderCustomers
     const chosen = currentAccountingSheets.find(sheet => sheet.id === activeAccountingSheetId);
     setAccountingInvoiceExtrasDraft({ installmentPayments: [], attachments: [], discountMode: "amount", discountValue: 0, ...(chosen?.invoiceExtras || {}) });
     setAccountingInvoicePaymentDraft({ amount: "", date: new Date().toISOString().slice(0, 10), method: "", notes: "" });
+    setIsInstallmentAgreementFormOpen(false);
   }, [selectedCustomer?.id, activeAccountingSheetId]);
 
   useEffect(() => {
@@ -1200,6 +1206,52 @@ ${folderCustomers
     const entry: AccountingInvoicePaymentEntry = { id: "invoice-payment-" + Date.now(), amount, date: accountingInvoicePaymentDraft.date, method: accountingInvoicePaymentDraft.method, notes: accountingInvoicePaymentDraft.notes };
     updateAccountingInvoiceExtrasDraft("installmentPayments", [...(accountingInvoiceExtrasDraft.installmentPayments || []), entry]);
     setAccountingInvoicePaymentDraft(current => ({ ...current, amount: "", notes: "" }));
+  };
+
+  const createAccountingInvoiceInstallmentAgreement = () => {
+    const invoiceTotal = accountingDraftRows.reduce((sum, row) => sum + (row.isSeparator ? 0 : (Number(row.total) || (Number(row.quantity) || 0) * (Number(row.unitPrice) || 0))), 0);
+    const rawDiscount = Number(accountingInvoiceExtrasDraft.discountValue) || 0;
+    const discountAmount = Math.min(invoiceTotal, accountingInvoiceExtrasDraft.discountMode === "percentage" ? invoiceTotal * Math.min(100, Math.max(0, rawDiscount)) / 100 : Math.max(0, rawDiscount));
+    const netTotal = Math.max(0, invoiceTotal - discountAmount);
+    const downPayment = Math.max(0, Number(installmentAgreementDownPayment) || 0);
+    const count = Number(installmentAgreementCount);
+    if (invoiceTotal <= 0) { showToast("أضف بنوداً بمبلغ صحيح قبل إنشاء اتفاقية التقسيط."); return; }
+    if (!Number.isInteger(count) || count < 2 || count > 60) { showToast("حدد عدد أقساط من 2 إلى 60."); return; }
+    if (!installmentAgreementFirstDate) { showToast("حدد تاريخ استحقاق أول قسط."); return; }
+    if (downPayment >= netTotal) { showToast("يجب أن يكون المبلغ المقسط أكبر من صفر وأقل من صافي الفاتورة."); return; }
+
+    const financedAmount = netTotal - downPayment;
+    const firstDate = new Date(`${installmentAgreementFirstDate}T12:00:00`);
+    const installments = Array.from({ length: count }, (_, index) => {
+      let due = new Date(firstDate);
+      if (installmentAgreementFrequency === "weekly") due.setDate(firstDate.getDate() + index * 7);
+      else {
+        const monthIndex = firstDate.getMonth() + index;
+        const year = firstDate.getFullYear() + Math.floor(monthIndex / 12);
+        const month = monthIndex % 12;
+        const lastDay = new Date(year, month + 1, 0).getDate();
+        due = new Date(year, month, Math.min(firstDate.getDate(), lastDay), 12);
+      }
+      const amount = index === count - 1 ? financedAmount - Math.floor(financedAmount / count) * (count - 1) : Math.floor(financedAmount / count);
+      const dueDate = `${due.getFullYear()}-${String(due.getMonth() + 1).padStart(2, "0")}-${String(due.getDate()).padStart(2, "0")}`;
+      return { id: `agreement-${Date.now()}-${index + 1}`, dueDate, amount };
+    });
+    const agreement: AccountingInvoiceInstallmentAgreement = {
+      id: `installment-agreement-${Date.now()}`,
+      createdAt: new Date().toISOString(),
+      invoiceTotal,
+      discountAmount,
+      netTotal,
+      downPayment,
+      financedAmount,
+      installmentCount: count,
+      frequency: installmentAgreementFrequency,
+      firstDueDate: installmentAgreementFirstDate,
+      installments,
+    };
+    updateAccountingInvoiceExtrasDraft("installmentAgreement", agreement);
+    setIsInstallmentAgreementFormOpen(false);
+    showToast("تم إنشاء اتفاقية التقسيط. احفظ تفاصيل الفاتورة لتثبيتها.");
   };
 
   const uploadAccountingInvoiceAttachments = async (event: React.ChangeEvent<HTMLInputElement>) => {
@@ -5442,6 +5494,48 @@ ${folderCustomers
                                   <label className="space-y-1 text-sm font-semibold text-slate-700">عمولة المندوب<input type="number" min="0" value={accountingInvoiceExtrasDraft.representativeCommission ?? ""} onChange={e => updateAccountingInvoiceExtrasDraft("representativeCommission", e.target.value === "" ? undefined : Number(e.target.value))} className="w-full rounded-xl border border-slate-200 px-3 py-2.5 font-normal" placeholder="0" /></label>
                                 </div>}
                                 {accountingInvoiceExtraTab === "installments" && <div className="space-y-3">
+                                  {accountEntityLabel !== "المورد" && <section className="space-y-3 rounded-2xl border border-indigo-200 bg-indigo-50/70 p-3 sm:p-4">
+                                    <div className="flex flex-wrap items-center justify-between gap-2">
+                                      <div><h4 className="font-extrabold text-indigo-950">اتفاقية التقسيط</h4><p className="mt-1 text-xs text-indigo-800">أنشئ جدول استحقاق مرتبطاً بهذه القائمة الحسابية واحفظه مع تفاصيل الفاتورة.</p></div>
+                                      <button type="button" onClick={() => {
+                                        const current = accountingInvoiceExtrasDraft.installmentAgreement;
+                                        if (current) {
+                                          setInstallmentAgreementCount(String(current.installmentCount));
+                                          setInstallmentAgreementFrequency(current.frequency);
+                                          setInstallmentAgreementFirstDate(current.firstDueDate);
+                                          setInstallmentAgreementDownPayment(String(current.downPayment));
+                                        }
+                                        setIsInstallmentAgreementFormOpen(value => !value);
+                                      }} className="inline-flex items-center gap-2 rounded-xl bg-indigo-700 px-4 py-2.5 text-sm font-extrabold text-white shadow-sm hover:bg-indigo-800">
+                                        <Plus className="h-4 w-4" />{accountingInvoiceExtrasDraft.installmentAgreement ? "تعديل اتفاقية التقسيط" : "إضافة اتفاقية تقسيط"}
+                                      </button>
+                                    </div>
+                                    {isInstallmentAgreementFormOpen && <div className="space-y-3 rounded-xl border border-indigo-100 bg-white p-3">
+                                      <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+                                        <label className="space-y-1 text-sm font-semibold text-slate-700">عدد الأقساط<input type="number" min="2" max="60" step="1" value={installmentAgreementCount} onChange={event => setInstallmentAgreementCount(event.target.value)} className="w-full rounded-xl border border-slate-200 px-3 py-2.5 font-normal" /></label>
+                                        <label className="space-y-1 text-sm font-semibold text-slate-700">تكرار القسط<select value={installmentAgreementFrequency} onChange={event => setInstallmentAgreementFrequency(event.target.value as "weekly" | "monthly")} className="w-full rounded-xl border border-slate-200 px-3 py-2.5 font-normal"><option value="monthly">شهري</option><option value="weekly">أسبوعي</option></select></label>
+                                        <label className="space-y-1 text-sm font-semibold text-slate-700">أول استحقاق<input type="date" value={installmentAgreementFirstDate} onChange={event => setInstallmentAgreementFirstDate(event.target.value)} className="w-full rounded-xl border border-slate-200 px-3 py-2.5 font-normal" /></label>
+                                        <label className="space-y-1 text-sm font-semibold text-slate-700">الدفعة المقدمة (د.ع)<input type="number" min="0" step="1" value={installmentAgreementDownPayment} onChange={event => setInstallmentAgreementDownPayment(event.target.value)} className="w-full rounded-xl border border-slate-200 px-3 py-2.5 font-normal" /></label>
+                                      </div>
+                                      <p className="rounded-lg bg-slate-50 p-3 text-xs leading-5 text-slate-600">يُحسب مبلغ التقسيط من إجمالي القائمة بعد الخصم والدفعة المقدمة، ويُوزع المتبقي على الأقساط؛ يضاف فرق التقريب إلى القسط الأخير.</p>
+                                      <div className="flex flex-wrap gap-2">
+                                        <button type="button" onClick={createAccountingInvoiceInstallmentAgreement} className="rounded-xl bg-indigo-700 px-4 py-2.5 text-sm font-bold text-white">إنشاء الاتفاقية والجدول</button>
+                                        <button type="button" onClick={() => setIsInstallmentAgreementFormOpen(false)} className="rounded-xl border border-slate-300 bg-white px-4 py-2.5 text-sm font-bold text-slate-700">إلغاء</button>
+                                      </div>
+                                    </div>}
+                                    {accountingInvoiceExtrasDraft.installmentAgreement && <div className="space-y-3 rounded-xl border border-indigo-100 bg-white p-3">
+                                      <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-4">
+                                        <div className="rounded-lg bg-slate-50 p-3"><span className="text-xs text-slate-500">إجمالي البنود</span><strong className="mt-1 block">{accountingInvoiceExtrasDraft.installmentAgreement.invoiceTotal.toLocaleString("en-US")} د.ع</strong></div>
+                                        <div className="rounded-lg bg-slate-50 p-3"><span className="text-xs text-slate-500">الخصم</span><strong className="mt-1 block">{accountingInvoiceExtrasDraft.installmentAgreement.discountAmount.toLocaleString("en-US")} د.ع</strong></div>
+                                        <div className="rounded-lg bg-slate-50 p-3"><span className="text-xs text-slate-500">الصافي بعد الخصم</span><strong className="mt-1 block">{accountingInvoiceExtrasDraft.installmentAgreement.netTotal.toLocaleString("en-US")} د.ع</strong></div>
+                                        <div className="rounded-lg bg-slate-50 p-3"><span className="text-xs text-slate-500">الدفعة المقدمة</span><strong className="mt-1 block">{accountingInvoiceExtrasDraft.installmentAgreement.downPayment.toLocaleString("en-US")} د.ع</strong></div>
+                                        <div className="rounded-lg bg-indigo-50 p-3"><span className="text-xs text-indigo-700">المبلغ المقسط</span><strong className="mt-1 block text-indigo-900">{accountingInvoiceExtrasDraft.installmentAgreement.financedAmount.toLocaleString("en-US")} د.ع</strong></div>
+                                      </div>
+                                      <div className="overflow-x-auto rounded-lg border border-slate-200"><table className="w-full min-w-[420px] border-collapse text-sm"><thead><tr className="bg-slate-50 text-slate-600"><th className="p-2 text-right">القسط</th><th className="p-2">تاريخ الاستحقاق</th><th className="p-2">المبلغ</th></tr></thead><tbody>{accountingInvoiceExtrasDraft.installmentAgreement.installments.map((item, index) => <tr key={item.id} className="border-t border-slate-100"><td className="p-2">{index + 1}</td><td className="p-2 text-center" dir="ltr">{item.dueDate}</td><td className="p-2 text-center font-bold">{item.amount.toLocaleString("en-US")} د.ع</td></tr>)}</tbody></table></div>
+                                      <p className="text-xs text-slate-500">الاتفاقية محفوظة كمسودة حتى تضغط «حفظ كمسودة» أو «حفظ وطباعة» أو «حفظ وإرسال» أسفل تفاصيل الفاتورة.</p>
+                                    </div>}
+                                  </section>}
+                                  <div className="border-t border-slate-100 pt-3"><h4 className="mb-2 text-sm font-extrabold text-slate-800">التسديدات المسجلة</h4>
                                   <div className="grid gap-2 sm:grid-cols-4">
                                     <input type="number" min="0" value={accountingInvoicePaymentDraft.amount} onChange={e => setAccountingInvoicePaymentDraft(current => ({ ...current, amount: e.target.value }))} className="rounded-xl border border-slate-200 px-3 py-2.5" placeholder="مبلغ التسديد" />
                                     <input type="date" value={accountingInvoicePaymentDraft.date} onChange={e => setAccountingInvoicePaymentDraft(current => ({ ...current, date: e.target.value }))} className="rounded-xl border border-slate-200 px-3 py-2.5" />
@@ -5450,6 +5544,7 @@ ${folderCustomers
                                   </div>
                                   <input value={accountingInvoicePaymentDraft.notes} onChange={e => setAccountingInvoicePaymentDraft(current => ({ ...current, notes: e.target.value }))} className="w-full rounded-xl border border-slate-200 px-3 py-2.5" placeholder="ملاحظة (اختياري)" />
                                   {(accountingInvoiceExtrasDraft.installmentPayments || []).length === 0 ? <p className="rounded-xl bg-slate-50 p-3 text-sm text-slate-500">لا توجد تسديدات مضافة لهذه الفاتورة.</p> : <div className="divide-y rounded-xl border border-slate-200">{(accountingInvoiceExtrasDraft.installmentPayments || []).map(item => <div key={item.id} className="flex flex-wrap items-center justify-between gap-2 p-3 text-sm"><span>{item.date} · {item.method || "بدون تحديد"}</span><strong>{item.amount.toLocaleString("en-US")} د.ع</strong><button type="button" onClick={() => updateAccountingInvoiceExtrasDraft("installmentPayments", (accountingInvoiceExtrasDraft.installmentPayments || []).filter(row => row.id !== item.id))} className="text-rose-600">حذف</button>{item.notes && <span className="w-full text-slate-500">{item.notes}</span>}</div>)}</div>}
+                                  </div>
                                 </div>}
                                 {accountingInvoiceExtraTab === "reminder" && <div className="grid gap-3 sm:grid-cols-2">
                                   <label className="space-y-1 text-sm font-semibold text-slate-700">موعد التذكير<input type="datetime-local" value={accountingInvoiceExtrasDraft.reminderDate || ""} onChange={e => updateAccountingInvoiceExtrasDraft("reminderDate", e.target.value)} className="w-full rounded-xl border border-slate-200 px-3 py-2.5 font-normal" /></label>

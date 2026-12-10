@@ -68,6 +68,20 @@ export interface AccountingInvoiceAttachment {
   uploadedAt: string;
 }
 
+export interface AccountingInvoiceInstallmentAgreement {
+  id: string;
+  createdAt: string;
+  invoiceTotal: number;
+  discountAmount: number;
+  netTotal: number;
+  downPayment: number;
+  financedAmount: number;
+  installmentCount: number;
+  frequency: "weekly" | "monthly";
+  firstDueDate: string;
+  installments: Array<{ id: string; dueDate: string; amount: number }>;
+}
+
 export interface AccountingInvoiceExtras {
   status?: "draft" | "saved";
   updatedAt?: string;
@@ -83,6 +97,7 @@ export interface AccountingInvoiceExtras {
   deliveryAddress?: string;
   representativeName?: string;
   representativeCommission?: number;
+  installmentAgreement?: AccountingInvoiceInstallmentAgreement;
   installmentPayments?: AccountingInvoicePaymentEntry[];
   reminderDate?: string;
   reminderNote?: string;
