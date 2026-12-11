@@ -314,6 +314,8 @@ export default function LedgerView({
   const [accountingSheetMode, setAccountingSheetMode] = useState<"view" | "edit">("view");
   const [accountingInvoiceExtraTab, setAccountingInvoiceExtraTab] = useState<"payment" | "return" | "delivery" | "representative" | "installments" | "reminder" | "discount" | "notes" | "attachments">("payment");
   const [accountingInvoiceExtrasDraft, setAccountingInvoiceExtrasDraft] = useState<AccountingInvoiceExtras>({ installmentPayments: [], attachments: [], discountMode: "amount", discountValue: 0 });
+  const [savedAccountingExtras, setSavedAccountingExtras] = useState(accountingInvoiceExtrasDraft);
+  const accountingExtrasDirty = JSON.stringify(accountingInvoiceExtrasDraft) !== JSON.stringify(savedAccountingExtras);
   const [accountingInvoicePaymentDraft, setAccountingInvoicePaymentDraft] = useState({ amount: "", date: new Date().toISOString().slice(0, 10), method: "", notes: "" });
   const [isInstallmentAgreementFormOpen, setIsInstallmentAgreementFormOpen] = useState(false);
   const [installmentAgreementCount, setInstallmentAgreementCount] = useState("3");
@@ -1059,7 +1061,9 @@ ${folderCustomers
 
   useLayoutEffect(() => {
     const chosen = currentAccountingSheets.find(sheet => sheet.id === activeAccountingSheetId);
-    setAccountingInvoiceExtrasDraft({ installmentPayments: [], attachments: [], discountMode: "amount", discountValue: 0, ...(chosen?.invoiceExtras || {}) });
+    const extras: AccountingInvoiceExtras = { installmentPayments: [], attachments: [], discountMode: "amount", discountValue: 0, ...(chosen?.invoiceExtras || {}) };
+    setAccountingInvoiceExtrasDraft(extras);
+    setSavedAccountingExtras(extras);
     setAccountingInvoicePaymentDraft({ amount: "", date: new Date().toISOString().slice(0, 10), method: "", notes: "" });
     setIsInstallmentAgreementFormOpen(false);
   }, [selectedCustomer?.id, activeAccountingSheetId]);
@@ -1183,14 +1187,17 @@ ${folderCustomers
     setAccountingInvoiceExtrasDraft(current => ({ ...current, [key]: value }));
   };
 
-  const saveAccountingInvoiceExtras = async (status: "draft" | "saved" = "saved") => {
+  const saveAccountingInvoiceExtras = async () => {
     if (!selectedCustomer || !activeAccountingSheet || !currentAccountingSheets.length) return false;
     setIsSavingAccountingInvoiceExtras(true);
     try {
-      const updatedExtras: AccountingInvoiceExtras = { ...accountingInvoiceExtrasDraft, status, updatedAt: new Date().toISOString() };
+      const updatedExtras: AccountingInvoiceExtras = { ...accountingInvoiceExtrasDraft, status: "saved", updatedAt: new Date().toISOString() };
       const sheets = currentAccountingSheets.map(sheet => sheet.id === activeAccountingSheet.id ? { ...sheet, invoiceExtras: updatedExtras } : sheet);
       const saved = await persistAccountingCollections(sheets, currentAccountingCategories, activeAccountingSheet.id, activeAccountingCategoryId);
-      if (saved) showToast(status === "draft" ? "تم حفظ الفاتورة كمسودة." : "تم حفظ تفاصيل الفاتورة.");
+      if (saved) {
+        setSavedAccountingExtras(accountingInvoiceExtrasDraft);
+        showToast("تم حفظ تفاصيل الفاتورة.");
+      }
       return saved;
     } catch (error) {
       console.error("تعذر حفظ تفاصيل الفاتورة الحسابية:", error);
@@ -5243,9 +5250,9 @@ ${folderCustomers
                               <button type="button" id="accounting-mode-view" onClick={() => { if (accountingRowsDirty) { showToast("لديك تغييرات غير محفوظة؛ اختر حفظ التغييرات أو إلغاء."); return; } setAccountingSheetMode("view"); exitAccountingSelectionMode(); }} aria-pressed={accountingSheetMode === "view"} className={`inline-flex items-center gap-1.5 rounded-lg border px-3 py-2 text-xs font-bold ${accountingSheetMode === "view" ? "border-blue-600 bg-blue-600 text-white" : "border-slate-200 bg-white text-slate-700 hover:bg-slate-50"}`}><Eye className="h-4 w-4"/> عرض</button>
                               <button type="button" id="accounting-mode-edit" onClick={() => { setAccountingSheetMode("edit"); }} aria-pressed={accountingSheetMode === "edit"} className={`inline-flex items-center gap-1.5 rounded-lg border px-3 py-2 text-xs font-bold ${accountingSheetMode === "edit" ? "border-blue-600 bg-blue-600 text-white" : "border-slate-200 bg-white text-slate-700 hover:bg-slate-50"}`}><Pencil className="h-4 w-4"/> تعديل</button>
                             </div>
-                            {accountingSheetMode === "edit" && <div className="flex flex-wrap items-center gap-2">
-                              <button type="button" id="accounting-save-changes" onClick={() => { void saveAccountingRows().catch((error) => { console.error("Failed to save accounting sheet:", error); showToast("تعذر حفظ القائمة الحسابية."); }); }} disabled={!accountingRowsDirty} className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-600 px-3 py-2 text-xs font-bold text-white disabled:cursor-not-allowed disabled:opacity-50"><Check className="h-4 w-4"/> حفظ التغييرات</button>
-                              <button type="button" id="accounting-cancel-changes" onClick={cancelAccountingRows} className="inline-flex items-center gap-1.5 rounded-lg border border-rose-200 bg-white px-3 py-2 text-xs font-bold text-rose-700 hover:bg-rose-50"><X className="h-4 w-4"/> إلغاء التغييرات</button>
+                            {(accountingSheetMode === "edit" || accountingExtrasDirty) && <div className="flex flex-wrap items-center gap-2">
+                              <button type="button" id="accounting-save-changes" onClick={() => { void (accountingExtrasDirty ? saveAccountingInvoiceExtras() : saveAccountingRows()).catch((error) => { console.error("Failed to save accounting sheet:", error); showToast("تعذر حفظ القائمة الحسابية."); }); }} disabled={(!accountingRowsDirty && !accountingExtrasDirty) || isSavingAccountingInvoiceExtras || isUploadingAccountingInvoiceAttachment} className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-600 px-3 py-2 text-xs font-bold text-white disabled:cursor-not-allowed disabled:opacity-50"><Check className="h-4 w-4"/> حفظ التغييرات</button>
+                              <button type="button" id="accounting-cancel-changes" disabled={isSavingAccountingInvoiceExtras || isUploadingAccountingInvoiceAttachment} onClick={() => { setAccountingInvoiceExtrasDraft(savedAccountingExtras); setIsInstallmentAgreementFormOpen(false); cancelAccountingRows(); }} className="inline-flex items-center gap-1.5 rounded-lg border border-rose-200 bg-white px-3 py-2 text-xs font-bold text-rose-700 hover:bg-rose-50"><X className="h-4 w-4"/> إلغاء التغييرات</button>
                             </div>}
                           </div>
                           {accountingSheetMode === "edit" && <div className="rounded-xl border border-slate-200 bg-white p-2 shadow-sm space-y-2">
@@ -5561,11 +5568,6 @@ ${folderCustomers
                                   {(accountingInvoiceExtrasDraft.attachments || []).length === 0 && <p className="text-sm text-slate-500">لا توجد مرفقات لهذه الفاتورة.</p>}
                                 </div>}
                               </div>
-                              <footer className="flex flex-wrap justify-end gap-2 border-t border-slate-100 bg-slate-50/70 p-4">
-                                <button type="button" disabled={isSavingAccountingInvoiceExtras || isUploadingAccountingInvoiceAttachment} onClick={() => saveAccountingInvoiceExtras("draft")} className="rounded-xl border border-slate-300 bg-white px-4 py-2.5 text-sm font-bold text-slate-700 disabled:opacity-50">حفظ كمسودة</button>
-                                <button type="button" disabled={isSavingAccountingInvoiceExtras || isUploadingAccountingInvoiceAttachment} onClick={async () => { const saved = await saveAccountingInvoiceExtras("saved"); if (saved) { try { await printElement("accounting-report-document", { title: "قائمة_حسابية_" + (selectedCustomer?.name || "زبون") }); } catch (error) { console.error("تعذرت طباعة الفاتورة:", error); showToast("تم الحفظ لكن تعذرت الطباعة."); } } }} className="rounded-xl bg-blue-600 px-4 py-2.5 text-sm font-bold text-white disabled:opacity-50">حفظ وطباعة</button>
-                                <button type="button" disabled={isSavingAccountingInvoiceExtras || isUploadingAccountingInvoiceAttachment} onClick={async () => { const saved = await saveAccountingInvoiceExtras("saved"); if (!saved) return; const message = "فاتورة " + (selectedCustomer?.name || "") + " · " + (activeAccountingSheet?.name || "") + " · الإجمالي " + accountingDraftRows.reduce((sum, row) => sum + (Number(row.total) || 0), 0).toLocaleString("en-US") + " د.ع"; try { if (navigator.share) await navigator.share({ title: "فاتورة حسابية", text: message }); else if (navigator.clipboard) { await navigator.clipboard.writeText(message); showToast("تم حفظ الفاتورة ونسخ ملخصها للمشاركة."); } else showToast("تم حفظ الفاتورة."); } catch (error) { if ((error as DOMException)?.name !== "AbortError") showToast("تم حفظ الفاتورة، ويمكنك مشاركتها من جهازك."); } }} className="rounded-xl bg-emerald-600 px-4 py-2.5 text-sm font-bold text-white disabled:opacity-50">حفظ وإرسال</button>
-                              </footer>
                             </section>
                             </>
                           );

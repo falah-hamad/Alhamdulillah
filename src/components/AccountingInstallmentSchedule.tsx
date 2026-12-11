@@ -68,7 +68,7 @@ export function AccountingInstallmentSchedule({ agreement, payments }: {
         </dl>
       </div>
       <p className="text-xs text-slate-600">تُحتسب التسديدات على الأقساط بدءاً من أقدم تاريخ استحقاق.</p>
-      <p className="text-xs text-slate-500">لتثبيت الاتفاقية والتسديدات، احفظ تفاصيل الفاتورة.</p>
+      <p className="text-xs text-slate-500">لتثبيت الاتفاقية والتسديدات، اضغط «حفظ التغييرات» أعلى القائمة.</p>
     </div>
   );
 }
