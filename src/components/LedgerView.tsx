@@ -1,3 +1,4 @@
+import { AccountingInstallmentSchedule } from "./AccountingInstallmentSchedule";
 import React, { useState, useEffect, useLayoutEffect, useMemo, useRef } from "react";
 import { createPortal } from "react-dom";
 import {
@@ -5523,17 +5524,12 @@ ${folderCustomers
                                         <button type="button" onClick={() => setIsInstallmentAgreementFormOpen(false)} className="rounded-xl border border-slate-300 bg-white px-4 py-2.5 text-sm font-bold text-slate-700">إلغاء</button>
                                       </div>
                                     </div>}
-                                    {accountingInvoiceExtrasDraft.installmentAgreement && <div className="space-y-3 rounded-xl border border-indigo-100 bg-white p-3">
-                                      <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-4">
-                                        <div className="rounded-lg bg-slate-50 p-3"><span className="text-xs text-slate-500">إجمالي البنود</span><strong className="mt-1 block">{accountingInvoiceExtrasDraft.installmentAgreement.invoiceTotal.toLocaleString("en-US")} د.ع</strong></div>
-                                        <div className="rounded-lg bg-slate-50 p-3"><span className="text-xs text-slate-500">الخصم</span><strong className="mt-1 block">{accountingInvoiceExtrasDraft.installmentAgreement.discountAmount.toLocaleString("en-US")} د.ع</strong></div>
-                                        <div className="rounded-lg bg-slate-50 p-3"><span className="text-xs text-slate-500">الصافي بعد الخصم</span><strong className="mt-1 block">{accountingInvoiceExtrasDraft.installmentAgreement.netTotal.toLocaleString("en-US")} د.ع</strong></div>
-                                        <div className="rounded-lg bg-slate-50 p-3"><span className="text-xs text-slate-500">الدفعة المقدمة</span><strong className="mt-1 block">{accountingInvoiceExtrasDraft.installmentAgreement.downPayment.toLocaleString("en-US")} د.ع</strong></div>
-                                        <div className="rounded-lg bg-indigo-50 p-3"><span className="text-xs text-indigo-700">المبلغ المقسط</span><strong className="mt-1 block text-indigo-900">{accountingInvoiceExtrasDraft.installmentAgreement.financedAmount.toLocaleString("en-US")} د.ع</strong></div>
-                                      </div>
-                                      <div className="overflow-x-auto rounded-lg border border-slate-200"><table className="w-full min-w-[420px] border-collapse text-sm"><thead><tr className="bg-slate-50 text-slate-600"><th className="p-2 text-right">القسط</th><th className="p-2">تاريخ الاستحقاق</th><th className="p-2">المبلغ</th></tr></thead><tbody>{accountingInvoiceExtrasDraft.installmentAgreement.installments.map((item, index) => <tr key={item.id} className="border-t border-slate-100"><td className="p-2">{index + 1}</td><td className="p-2 text-center" dir="ltr">{item.dueDate}</td><td className="p-2 text-center font-bold">{item.amount.toLocaleString("en-US")} د.ع</td></tr>)}</tbody></table></div>
-                                      <p className="text-xs text-slate-500">الاتفاقية محفوظة كمسودة حتى تضغط «حفظ كمسودة» أو «حفظ وطباعة» أو «حفظ وإرسال» أسفل تفاصيل الفاتورة.</p>
-                                    </div>}
+                                    {accountingInvoiceExtrasDraft.installmentAgreement && (
+                                      <AccountingInstallmentSchedule
+                                        agreement={accountingInvoiceExtrasDraft.installmentAgreement}
+                                        payments={accountingInvoiceExtrasDraft.installmentPayments || []}
+                                      />
+                                    )}
                                   </section>}
                                   <div className="border-t border-slate-100 pt-3"><h4 className="mb-2 text-sm font-extrabold text-slate-800">التسديدات المسجلة</h4>
                                   <div className="grid gap-2 sm:grid-cols-4">
