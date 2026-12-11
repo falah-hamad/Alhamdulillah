@@ -115,6 +115,22 @@ export default function InvoicesView({
 
   const previewInvoice = invoices.find((inv) => inv.id === previewInvoiceId);
   const previewTotals = previewInvoice ? getInvoiceLedgerTotals(previewInvoice) : null;
+  const previewDiscount = previewInvoice?.items
+    .filter((item) => item.isDiscountRow)
+    .reduce((sum, item) => sum + Math.abs(Number(item.total) || 0), 0) || 0;
+  const today = new Date();
+  const todayKey = `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, "0")}-${String(today.getDate()).padStart(2, "0")}`;
+  const getInstallmentStatus = (installment: NonNullable<Invoice["installments"]>[number]) => {
+    const remaining = Math.max(0, Number(installment.amount) - Number(installment.paidAmount));
+    if (remaining === 0) return { label: "مسدد بالكامل", style: "bg-emerald-100 text-emerald-800" };
+    if (installment.dueDate < todayKey) return {
+      label: Number(installment.paidAmount) > 0 ? "متأخر · مسدد جزئياً" : "متأخر",
+      style: "bg-rose-100 text-rose-800",
+    };
+    if (Number(installment.paidAmount) > 0) return { label: "مسدد جزئياً", style: "bg-amber-100 text-amber-800" };
+    if (installment.dueDate === todayKey) return { label: "مستحق اليوم", style: "bg-amber-100 text-amber-800" };
+    return { label: "لم يحن موعده", style: "bg-slate-100 text-slate-700" };
+  };
 
   // Quick statistics based on filtered list
   const totalInvoicesSum = filteredInvoices.reduce((sum, invoice) => sum + getInvoiceLedgerTotals(invoice).sales, 0);
@@ -660,30 +676,46 @@ export default function InvoicesView({
                   </table>
                 </div>
 
-                {previewInvoice.installments?.length ? <section className="mr-2.5 space-y-2 rounded-lg border border-blue-200 bg-blue-50 p-3">
-                  <h3 className="text-xs font-extrabold text-blue-950">جدول الأقساط ومواعيد الاستحقاق</h3>
-                  <table className="w-full border-collapse text-[11px]"><thead><tr className="bg-white text-slate-600"><th className="border p-2 text-right">القسط</th><th className="border p-2">تاريخ الاستحقاق</th><th className="border p-2">قيمة القسط</th><th className="border p-2">المسدد</th><th className="border p-2">الحالة</th></tr></thead><tbody>{previewInvoice.installments.map((installment, index) => <tr key={installment.id} className="bg-white"><td className="border p-2">{index + 1}</td><td className="border p-2 text-center" dir="ltr">{installment.dueDate}</td><td className="border p-2 text-center">{formatThousands(installment.amount)} {settings.currency}</td><td className="border p-2 text-center">{formatThousands(installment.paidAmount)} {settings.currency}</td><td className="border p-2 text-center">{installment.status === "paid" ? "مسدد" : installment.status === "partial" ? "مسدد جزئياً" : "مستحق"}</td></tr>)}</tbody></table>
+                {previewInvoice.installments?.length ? <section className="mr-2.5 space-y-2 rounded-lg border border-blue-200 bg-blue-50 p-3 print:break-inside-avoid">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <h3 className="text-xs font-extrabold text-blue-950">جدول الأقساط ومواعيد الاستحقاق</h3>
+                    <span className="text-[10px] font-semibold text-blue-800">تتحدث حالة كل قسط حسب التسديد وتاريخ الاستحقاق</span>
+                  </div>
+                  <div className="overflow-x-auto">
+                    <table className="w-full min-w-[620px] border-collapse text-[10px] sm:text-[11px]">
+                      <thead><tr className="bg-white text-slate-600">
+                        <th className="border p-2 text-right">القسط</th>
+                        <th className="border p-2">تاريخ الاستحقاق</th>
+                        <th className="border p-2">المبلغ المستحق</th>
+                        <th className="border p-2">المسدد لهذا القسط</th>
+                        <th className="border p-2">المتبقي على القسط</th>
+                        <th className="border p-2">الحالة</th>
+                      </tr></thead>
+                      <tbody>{previewInvoice.installments.map((installment, index) => {
+                        const remaining = Math.max(0, Number(installment.amount) - Number(installment.paidAmount));
+                        const status = getInstallmentStatus(installment);
+                        return <tr key={installment.id} className="bg-white">
+                          <td className="border p-2 font-bold">القسط {index + 1}</td>
+                          <td className="border p-2 text-center" dir="ltr">{installment.dueDate}</td>
+                          <td className="border p-2 text-center">{formatThousands(installment.amount)} {settings.currency}</td>
+                          <td className="border p-2 text-center text-emerald-800">{formatThousands(installment.paidAmount)} {settings.currency}</td>
+                          <td className="border p-2 text-center font-bold">{formatThousands(remaining)} {settings.currency}</td>
+                          <td className="border p-2 text-center"><span className={`inline-block rounded-full px-2 py-1 font-bold ${status.style}`}>{status.label}</span></td>
+                        </tr>;
+                      })}</tbody>
+                    </table>
+                  </div>
                 </section> : null}
 
                 {/* Financial Summary */}
-                <div className="mr-2.5 pt-2 border-t border-slate-200 space-y-1.5 text-xs font-mono">
-                  <div className="flex justify-between items-center py-1">
-                    <span className="font-sans font-semibold text-slate-600">المجموع الكلي:</span>
-                    <span className="font-bold text-slate-900">
-                      {formatThousands(previewTotals?.sales)} {settings.currency}
-                    </span>
-                  </div>
-                  <div className="flex justify-between items-center py-1 border-t border-dotted border-slate-200">
-                    <span className="font-sans font-semibold text-emerald-700">المبلغ الواصل (المسدد):</span>
-                    <span className="font-bold text-emerald-700">
-                      {formatThousands(previewTotals?.paid)} {settings.currency}
-                    </span>
-                  </div>
-                  <div className="flex justify-between items-center py-1.5 bg-slate-50 px-2 rounded font-black border border-slate-200">
-                    <span className="font-sans font-bold text-slate-800">المتبقي بذمة العميل:</span>
-                    <span className={`text-sm ${(previewTotals?.remaining || 0) > 0 ? "text-rose-600" : "text-emerald-600"}`}>
-                      {formatThousands((previewTotals?.remaining || 0))} {settings.currency}
-                    </span>
+                <div className="mr-2.5 rounded-lg border border-slate-200 bg-white p-3 text-xs">
+                  <h3 className="mb-2 font-extrabold text-slate-800">ملخص الفاتورة والتسديد</h3>
+                  <div className="grid grid-cols-2 gap-x-4 gap-y-1.5 sm:grid-cols-3">
+                    <div className="flex justify-between gap-2"><span className="font-sans text-slate-600">المجموع قبل الخصم</span><b>{formatThousands((previewTotals?.sales || 0) + previewDiscount)} {settings.currency}</b></div>
+                    <div className="flex justify-between gap-2"><span className="font-sans text-rose-700">الخصم</span><b className="text-rose-700">− {formatThousands(previewDiscount)} {settings.currency}</b></div>
+                    <div className="flex justify-between gap-2"><span className="font-sans text-slate-600">الصافي</span><b>{formatThousands(previewTotals?.sales)} {settings.currency}</b></div>
+                    <div className="flex justify-between gap-2"><span className="font-sans text-emerald-700">المدفوع</span><b className="text-emerald-700">{formatThousands(previewTotals?.paid)} {settings.currency}</b></div>
+                    <div className="flex justify-between gap-2 rounded bg-rose-50 px-2 py-1"><span className="font-sans font-bold text-slate-800">المتبقي</span><b className={(previewTotals?.remaining || 0) > 0 ? "text-rose-700" : "text-emerald-700"}>{formatThousands(previewTotals?.remaining)} {settings.currency}</b></div>
                   </div>
                 </div>
 
