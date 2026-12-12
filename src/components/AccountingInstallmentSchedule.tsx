@@ -43,7 +43,7 @@ export function changeInstallmentBalance(
     action: "reschedule"; count: number; firstDate: string; frequency: "weekly" | "monthly"; id: string;
   },
 ) {
-  const rows = allocateInstallmentPayments(agreement, payments);
+  const rows = visibleInstallments(allocateInstallmentPayments(agreement, payments));
   const sourceIndex = adjustment.action === "carry" ? rows.findIndex(row => row.id === adjustment.installmentId) : -1;
   const source = rows[sourceIndex];
   const next = rows.slice(sourceIndex + 1).find(row => row.remaining > 0);
@@ -104,28 +104,13 @@ export function changeInstallmentBalance(
   return { agreement: { ...agreement, installments }, payments: pinnedPayments };
 }
 
-export function groupInstallmentSchedule(
-  agreement: AccountingInvoiceInstallmentAgreement,
-  rows: ReturnType<typeof allocateInstallmentPayments>,
-) {
-  const groups = new Map<string, Array<(typeof rows)[number] & { number: number }>>();
-  const groupKey = (id: string) => id.startsWith("rescheduled-") ? id.slice(0, id.lastIndexOf("-")) : "original";
-  // A reschedule appends its new rows. The last stored row identifies the latest schedule.
-  const lastRow = agreement.installments.at(-1);
-  const currentKey = lastRow ? groupKey(lastRow.id) : "original";
-  for (const row of rows) {
-    const key = groupKey(row.id);
-    const group = groups.get(key) ?? [];
-    group.push({ ...row, number: group.length + 1 });
-    groups.set(key, group);
-  }
-  return {
-    current: groups.get(currentKey) ?? [],
-    previous: [...groups]
-      .filter(([key]) => key !== currentKey)
-      .sort(([left], [right]) => left.localeCompare(right, "en", { numeric: true }))
-      .map(([, group]) => group),
-  };
+// Older agreements retain zero-value placeholders for replaced installments.
+// Keep paid portions in sequence, even if the new plan starts on an earlier date.
+export function visibleInstallments<T extends ReturnType<typeof allocateInstallmentPayments>[number]>(rows: T[]) {
+  const generation = (id: string) => Number(/^rescheduled-(\d+)-/.exec(id)?.[1] ?? 0);
+  return rows
+    .filter(row => row.balanceAction !== "reschedule" || row.amount > 0)
+    .sort((left, right) => generation(left.id) - generation(right.id) || left.dueDate.localeCompare(right.dueDate));
 }
 
 export function AccountingInstallmentSchedule({ agreement, payments, onPay, paymentDisabled, onCarry, onReschedule }: {
@@ -138,7 +123,7 @@ export function AccountingInstallmentSchedule({ agreement, payments, onPay, paym
 }) {
   const totalPayments = payments.reduce((total, payment) => total + toMinorUnits(payment.amount), 0);
   const today = dateFormat.format(new Date());
-  const rows = allocateInstallmentPayments(agreement, payments).map(item => {
+  const rows = visibleInstallments(allocateInstallmentPayments(agreement, payments)).map(item => {
     const paid = item.allocated / 100;
     const remaining = item.remaining;
     const overdue = item.dueDate < today;
@@ -158,43 +143,50 @@ export function AccountingInstallmentSchedule({ agreement, payments, onPay, paym
     ["المتبقي على الفاتورة", Math.max(0, toMinorUnits(agreement.netTotal) - totalPaid) / 100],
   ] as const;
 
-  const { current, previous } = groupInstallmentSchedule(agreement, rows);
-  const displayRows = new Map(rows.map(row => [row.id, row]));
-  const previousOutstanding = previous.flat().filter(row => row.remaining > 0).length;
-  const outstandingCount = current.filter(row => row.remaining > 0).length;
-  const renderTable = (group: typeof current, label: string, historical = false) => {
-    const schedule = group.map(({ id, number }) => ({ ...displayRows.get(id)!, number }));
-    const showActions = !!onPay && (!historical || group.some(row => row.remaining > 0));
-    return (
+  const outstandingCount = rows.filter(row => row.remaining > 0).length;
+  return (
+    <div className="space-y-4 rounded-xl border border-indigo-100 bg-white p-3" dir="rtl">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div>
+          <h5 className="font-extrabold text-slate-800">جدول الأقساط الحالي</h5>
+          <p className="text-xs text-slate-600">الأقساط المتبقية للتسديد: {outstandingCount}</p>
+        </div>
+        {onReschedule && outstandingCount > 0 && (
+          <button type="button" disabled={paymentDisabled} onClick={onReschedule}
+            className="rounded-lg border border-indigo-200 px-3 py-2 text-sm font-bold text-indigo-800 disabled:opacity-50">
+            إعادة جدولة الباقي
+          </button>
+        )}
+      </div>
       <div className="overflow-x-auto rounded-lg border border-slate-200">
-        <table aria-label={label} className="w-full min-w-[480px] border-collapse text-center text-xs sm:text-sm">
+        <table aria-label="جدول الأقساط الحالي" className="w-full min-w-[480px] border-collapse text-center text-xs sm:text-sm">
           <thead className="bg-slate-50 text-slate-700">
-            <tr>{(showActions ? [...headers, "التسديد"] : headers).map(header => <th key={header} scope="col" className="p-2">{header}</th>)}</tr>
+            <tr>{(onPay ? [...headers, "التسديد"] : headers).map(header => <th key={header} scope="col" className="p-2">{header}</th>)}</tr>
           </thead>
           <tbody>
-            {schedule.map(row => (
+            {rows.map((row, index) => (
               <tr key={row.id} className="border-t border-slate-100">
-                <th scope="row" className="p-2 font-normal">{row.number}</th>
+                <th scope="row" className="p-2 font-normal">{index + 1}</th>
                 <td className="whitespace-nowrap p-2" dir="ltr">{row.dueDate}</td>
-                <td className="whitespace-nowrap p-2 font-bold">{amountFormat.format(!historical || !row.balanceAction ? row.amount : row.amount + (row.movedAmount ?? 0))} د.ع</td>
+                <td className="whitespace-nowrap p-2 font-bold">{amountFormat.format(row.amount)} د.ع</td>
                 <td className="whitespace-nowrap p-2 text-emerald-800">{amountFormat.format(row.paid)} د.ع</td>
                 <td className="whitespace-nowrap p-2">{amountFormat.format(row.remaining)} د.ع</td>
                 <td className="p-2">
                   {(!row.balanceAction || row.remaining > 0) && row.status}
                   {!!row.movedAmount && <span className="block text-indigo-800">
-                    {row.balanceAction === "carry" ? "مرحّل" : "معاد جدولته"} {amountFormat.format(row.movedAmount)} د.ع
+                    {row.balanceAction === "carry" ? "مرحّل" : "أُعيدت جدولة الباقي"} {amountFormat.format(row.movedAmount)} د.ع
                   </span>}
                 </td>
-                {showActions && <td className="p-2">
+                {onPay && <td className="p-2">
                   <button type="button" disabled={paymentDisabled || row.remaining <= 0}
-                    aria-label={`تسديد القسط ${row.number}`}
-                    onClick={() => onPay?.(row.id, row.remaining)}
+                    aria-label={`تسديد القسط ${index + 1}`}
+                    onClick={() => onPay(row.id, row.remaining)}
                     className="whitespace-nowrap rounded-lg bg-blue-600 px-3 py-2 font-bold text-white disabled:bg-slate-100 disabled:text-slate-500">
                     تسديد
                   </button>
-                  {onCarry && row.remaining > 0 && rows.slice(rows.findIndex(item => item.id === row.id) + 1).some(next => next.remaining > 0) && (
+                  {onCarry && row.remaining > 0 && rows.slice(index + 1).some(next => next.remaining > 0) && (
                     <details className="mt-1">
-                      <summary className="cursor-pointer" aria-label={`خيارات القسط ${row.number}`}>⋮</summary>
+                      <summary className="cursor-pointer" aria-label={`خيارات القسط ${index + 1}`}>⋮</summary>
                       <button type="button" disabled={paymentDisabled} onClick={() => onCarry(row.id)}
                         className="mt-1 whitespace-nowrap rounded-lg border px-2 py-1 text-indigo-800 disabled:opacity-50">
                         ترحيل المتبقي
@@ -207,42 +199,6 @@ export function AccountingInstallmentSchedule({ agreement, payments, onPay, paym
           </tbody>
         </table>
       </div>
-    );
-  };
-
-  return (
-    <div className="space-y-4 rounded-xl border border-indigo-100 bg-white p-3" dir="rtl">
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <div>
-          <h5 className="font-extrabold text-slate-800">جدول الأقساط الحالي</h5>
-          <p className="text-xs text-slate-600">الأقساط المتبقية للتسديد: {outstandingCount}</p>
-        </div>
-        {onReschedule && (outstandingCount > 0 || previousOutstanding > 0) && (
-          <button type="button" disabled={paymentDisabled} onClick={onReschedule}
-            className="rounded-lg border border-indigo-200 px-3 py-2 text-sm font-bold text-indigo-800 disabled:opacity-50">
-            إعادة جدولة الباقي
-          </button>
-        )}
-      </div>
-      {renderTable(current, "جدول الأقساط الحالي")}
-      {previous.length > 0 && (
-        <details open={previousOutstanding > 0 || undefined} className="rounded-xl border border-slate-200 bg-slate-50 p-3">
-          <summary className="cursor-pointer text-sm font-bold text-slate-700">
-            الأقساط السابقة ({previous.flat().length})
-            {previousOutstanding > 0 && <span className="ms-2 text-amber-800">عليها مبالغ متبقية</span>}
-          </summary>
-          <div className="mt-3 space-y-3">
-            {previous.map((group, index) => (
-              <div key={group[0].id} className="space-y-1 bg-white">
-                <h6 className="px-2 text-xs font-bold text-slate-600">
-                  {index === 0 ? "الجدول الأصلي" : `الجدول السابق ${index}`}
-                </h6>
-                {renderTable(group, index === 0 ? "جدول الأقساط الأصلي" : `جدول الأقساط السابق ${index}`, true)}
-              </div>
-            ))}
-          </div>
-        </details>
-      )}
       <div>
         <h5 className="mb-2 text-sm font-extrabold text-slate-800">ملخص الفاتورة</h5>
         <dl className="grid grid-cols-2 gap-2 lg:grid-cols-4">

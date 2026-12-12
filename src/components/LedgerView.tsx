@@ -1,4 +1,4 @@
-import { AccountingInstallmentSchedule, allocateInstallmentPayments, changeInstallmentBalance, groupInstallmentSchedule } from "./AccountingInstallmentSchedule";
+import { AccountingInstallmentSchedule, allocateInstallmentPayments, changeInstallmentBalance, visibleInstallments } from "./AccountingInstallmentSchedule";
 import React, { useState, useEffect, useLayoutEffect, useMemo, useRef } from "react";
 import { createPortal } from "react-dom";
 import {
@@ -353,14 +353,9 @@ export default function LedgerView({
     only: false, count: "2", firstDate: "", frequency: "monthly" as "weekly" | "monthly",
   });
   const installmentRows = displayedInstallmentAgreement
-    ? allocateInstallmentPayments(displayedInstallmentAgreement, accountingInvoiceExtrasDraft.installmentPayments || []) : [];
+    ? visibleInstallments(allocateInstallmentPayments(displayedInstallmentAgreement, accountingInvoiceExtrasDraft.installmentPayments || [])) : [];
   const selectedInstallmentIndex = installmentRows.findIndex(row => row.id === accountingInvoicePaymentDraft.installmentId);
   const selectedInstallment = installmentRows[selectedInstallmentIndex];
-  const scheduleGroups = displayedInstallmentAgreement && groupInstallmentSchedule(displayedInstallmentAgreement, installmentRows);
-  const currentInstallment = scheduleGroups && scheduleGroups.current.find(row => row.id === selectedInstallment?.id);
-  const previousInstallment = scheduleGroups && scheduleGroups.previous.flat().find(row => row.id === selectedInstallment?.id);
-  const selectedInstallmentLabel = currentInstallment
-    ? String(currentInstallment.number) : previousInstallment ? `${previousInstallment.number} (سابق)` : "";
   const followingInstallment = installmentRows.slice(selectedInstallmentIndex + 1).find(row => row.remaining > 0);
   const enteredInstallmentAmount = installmentAdjustment.only ? 0 : Number(accountingInvoicePaymentDraft.amount);
   const remainingOnSelected = Math.round(((selectedInstallment?.remaining ?? 0) - enteredInstallmentAmount) * 100) / 100;
@@ -5672,7 +5667,7 @@ ${folderCustomers
                                   {!installmentAdjustment.only && <>
                                     {selectedInstallment && (
                                       <div className="mb-2 flex items-center justify-between gap-2 text-sm">
-                                        <strong>تسديد القسط {selectedInstallmentLabel}</strong>
+                                        <strong>تسديد القسط {selectedInstallmentIndex + 1}</strong>
                                         <button type="button" className="text-slate-600"
                                           onClick={() => {
                                             setAccountingInvoicePaymentDraft(current => ({ ...current, installmentId: "", amount: "" }));
@@ -5694,7 +5689,7 @@ ${folderCustomers
                                           ? (installmentAdjustment.action === "carry" ? "ترحيل المتبقي للقسط التالي" : "إعادة جدولة الباقي")
                                           : "شنسوي بالمبلغ المتبقّي؟"}
                                       </legend>
-                                      {selectedInstallment && <p>المتبقي من القسط {selectedInstallmentLabel} <strong>{remainingOnSelected.toLocaleString("en-US")} د.ع</strong></p>}
+                                      {selectedInstallment && <p>المتبقي من القسط {selectedInstallmentIndex + 1} <strong>{remainingOnSelected.toLocaleString("en-US")} د.ع</strong></p>}
                                       {!installmentAdjustment.only && ([
                                         ["keep", "إبقاء الباقي على نفس القسط"],
                                         ...(followingInstallment ? [["carry", "ترحيل الباقي للقسط التالي"]] : []),
