@@ -98,3 +98,15 @@ test("partial payment distributes only the remainder across later open rows", ()
     [0, 0, 0, 0, 110000, 110000, 110000, 110000]);
   assert.equal(changeInstallmentBalance(plan, paid, { ...action, installmentId: "8" }), null);
 });
+
+test("rescheduling a single row preserves other outstanding amounts and receipts", () => {
+  const result = changeInstallmentBalance(agreement, payments, {
+    action: "reschedule", installmentId: "2", count: 2, firstDate: "2027-04-01",
+    frequency: "monthly", id: "rescheduled-302",
+  });
+  assert.ok(result);
+  const rows = visibleInstallments(allocateInstallmentPayments(result.agreement, result.payments));
+  assert.deepEqual(rows.map(row => row.remaining), [0, 0, 100000, 20000, 20000]);
+  assert.equal(rows[1].allocated, 6000000);
+  assert.equal(rows[2].dueDate, agreement.installments[2].dueDate);
+});

@@ -1264,7 +1264,7 @@ ${folderCustomers
     }
   };
 
-  const openInstallmentAdjustment = (action: "carry" | "reschedule", installmentId = "") => {
+  const openInstallmentAdjustment = (action: "carry" | "distribute" | "reschedule", installmentId = "") => {
     setAccountingInvoicePaymentDraft(current => ({ ...current, installmentId, amount: "" }));
     setInstallmentAdjustment({ action, only: true, count: "2", firstDate: "", frequency: displayedInstallmentAgreement?.frequency ?? "monthly" });
     requestAnimationFrame(() => document.getElementById("installment-balance-options")?.scrollIntoView({ block: "center", behavior: "smooth" }));
@@ -1296,7 +1296,7 @@ ${folderCustomers
     if (action !== "keep" && agreement) {
       const result = changeInstallmentBalance(agreement, payments, action !== "reschedule"
         ? { action, installmentId }
-        : { action, count: Number(count), firstDate, frequency, id: "rescheduled-" + Date.now() });
+        : { action, installmentId: installmentId || undefined, count: Number(count), firstDate, frequency, id: "rescheduled-" + Date.now() });
       if (!result) {
         showToast(action !== "reschedule" ? "لا يوجد قسط لاحق عليه مبلغ متبقٍ." : "حدد تاريخاً صحيحاً وعدداً مناسباً من الأقساط.");
         return;
@@ -5651,7 +5651,16 @@ ${folderCustomers
                                         agreement={displayedInstallmentAgreement}
                                         payments={accountingInvoiceExtrasDraft.installmentPayments || []}
                                         paymentDisabled={!adjustmentAvailable}
-                                        onCarry={id => openInstallmentAdjustment("carry", id)}
+                                        onAdjust={openInstallmentAdjustment}
+                                        onDateChange={(id, dueDate) => {
+                                          const updated = changeInstallmentBalance(displayedInstallmentAgreement,
+                                            accountingInvoiceExtrasDraft.installmentPayments || [], { action: "date", installmentId: id, dueDate });
+                                          if (!updated) return;
+                                          setAccountingInvoiceExtrasDraft(current => ({
+                                            ...current, installmentAgreement: updated.agreement, installmentPayments: updated.payments,
+                                          }));
+                                          showToast("تم تعديل الموعد مؤقتاً. اضغط حفظ التغييرات للتثبيت.");
+                                        }}
                                         onReschedule={() => openInstallmentAdjustment("reschedule")}
                                         onPay={(installmentId, remaining) => {
                                           setInstallmentAdjustment({ action: "keep", only: false, count: "2", firstDate: "", frequency: displayedInstallmentAgreement.frequency });
@@ -5689,7 +5698,12 @@ ${folderCustomers
                                     <fieldset id="installment-balance-options" className="my-3 space-y-2 rounded-xl border border-indigo-200 bg-indigo-50 p-3 text-sm">
                                       <legend className="px-1 font-bold">
                                         {installmentAdjustment.only
-                                          ? (installmentAdjustment.action === "carry" ? "ترحيل المتبقي للقسط التالي" : "إعادة جدولة الباقي")
+                                          ? ({
+                                            carry: "ترحيل المتبقي للقسط التالي",
+                                            distribute: "توزيع على الأقساط المتبقية الأخرى",
+                                            reschedule: selectedInstallment ? "إعادة تقسيط المتبقي من هذا القسط" : "إعادة جدولة الباقي",
+                                            keep: "إبقاء الباقي على نفس القسط",
+                                          })[installmentAdjustment.action]
                                           : "شنسوي بالمبلغ المتبقّي؟"}
                                       </legend>
                                       {selectedInstallment && <p>المتبقي من القسط {selectedInstallmentIndex + 1} <strong>{remainingOnSelected.toLocaleString("en-US")} د.ع</strong></p>}
@@ -5726,7 +5740,7 @@ ${folderCustomers
                                         </div>
                                       )}
                                       {installmentAdjustment.action === "reschedule" && <>
-                                        <p>كل المتبقي على الفاتورة <strong>{(invoiceInstallmentBalance / 100).toLocaleString("en-US")} د.ع</strong></p>
+                                        {!selectedInstallment && <p>كل المتبقي على الفاتورة <strong>{(invoiceInstallmentBalance / 100).toLocaleString("en-US")} د.ع</strong></p>}
                                         <div className="grid gap-2 sm:grid-cols-3">
                                           <label>عدد الأقساط<input className="block w-full rounded-lg border p-2" type="number" min="1" max="60" value={installmentAdjustment.count}
                                             onChange={e => setInstallmentAdjustment(current => ({ ...current, count: e.target.value }))} /></label>

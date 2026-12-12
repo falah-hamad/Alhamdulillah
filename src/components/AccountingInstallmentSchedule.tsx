@@ -1,3 +1,4 @@
+import { useEffect, useRef, useState } from "react";
 import type { AccountingInvoiceInstallmentAgreement, AccountingInvoicePaymentEntry } from "../types";
 
 const amountFormat = new Intl.NumberFormat("en-US", { maximumFractionDigits: 2 });
@@ -54,13 +55,20 @@ export function splitInstallmentRemainder(amount: number, targets: { id: string 
 export function changeInstallmentBalance(
   agreement: AccountingInvoiceInstallmentAgreement,
   payments: AccountingInvoicePaymentEntry[],
-  adjustment: { action: "carry" | "distribute"; installmentId: string } | {
-    action: "reschedule"; count: number; firstDate: string; frequency: "weekly" | "monthly"; id: string;
+  adjustment: { action: "date"; installmentId: string; dueDate: string } | { action: "carry" | "distribute"; installmentId: string } | {
+    action: "reschedule"; installmentId?: string; count: number; firstDate: string; frequency: "weekly" | "monthly"; id: string;
   },
 ) {
   const rows = visibleInstallments(allocateInstallmentPayments(agreement, payments));
   let installments = agreement.installments;
-  if (adjustment.action !== "reschedule") {
+  if (adjustment.action === "date") {
+    const source = rows.find(row => row.id === adjustment.installmentId);
+    if (!source?.remaining || !adjustment.dueDate) return null;
+    installments = installments.map(item => item.id === source.id ? { ...item, dueDate: adjustment.dueDate } : item);
+    if (rows[0].id === source.id) {
+      agreement = { ...agreement, firstDueDate: rows[1] && rows[1].dueDate < adjustment.dueDate ? rows[1].dueDate : adjustment.dueDate };
+    }
+  } else if (adjustment.action !== "reschedule") {
     const sourceIndex = rows.findIndex(row => row.id === adjustment.installmentId);
     const source = rows[sourceIndex];
     const following = rows.slice(sourceIndex + 1).filter(row => row.remaining > 0);
@@ -78,14 +86,18 @@ export function changeInstallmentBalance(
       return extra ? { ...item, amount: (toMinorUnits(item.amount) + extra) / 100 } : item;
     });
   } else {
-    const total = rows.reduce((sum, row) => sum + toMinorUnits(row.remaining), 0);
+    const selectedId = adjustment.installmentId;
+    const selected = rows.find(row => row.id === selectedId);
+    if (selectedId && !selected?.remaining) return null;
+    const total = selected ? toMinorUnits(selected.remaining)
+      : rows.reduce((sum, row) => sum + toMinorUnits(row.remaining), 0);
     const { count, firstDate, frequency, id } = adjustment;
     const first = new Date(firstDate + "T12:00:00");
     if (!Number.isInteger(count) || count < 1 || count > 60 || count > total ||
         !Number.isFinite(first.getTime()) || dateFormat.format(first) !== firstDate) return null;
     const unit = total % 100 === 0 && total >= count * 100 ? 100 : 1;
     const base = Math.floor(total / (count * unit)) * unit;
-    const history = rows.map(({ allocated, remaining, ...item }) => remaining > 0 ? {
+    const history = rows.map(({ allocated, remaining, ...item }) => remaining > 0 && (!selectedId || item.id === selectedId) ? {
       ...item, amount: allocated / 100, movedAmount: (toMinorUnits(item.movedAmount ?? 0) + toMinorUnits(remaining)) / 100,
       balanceAction: "reschedule" as const,
     } : item);
@@ -102,7 +114,9 @@ export function changeInstallmentBalance(
       return { id: id + "-" + (index + 1), dueDate: dateFormat.format(due), amount: (index === count - 1 ? total - base * index : base) / 100 };
     });
     installments = [...history, ...renewed];
-    agreement = { ...agreement, installmentCount: count, firstDueDate: firstDate, frequency };
+    agreement = selected
+      ? { ...agreement, installmentCount: visibleInstallments(allocateInstallmentPayments({ ...agreement, installments }, payments)).length }
+      : { ...agreement, installmentCount: count, firstDueDate: firstDate, frequency };
   }
 
   // Pin existing general payments to their original rows before moving any balances.
@@ -135,12 +149,13 @@ export function visibleInstallments<T extends ReturnType<typeof allocateInstallm
     .sort((left, right) => generation(left.id) - generation(right.id) || left.dueDate.localeCompare(right.dueDate));
 }
 
-export function AccountingInstallmentSchedule({ agreement, payments, onPay, paymentDisabled, onCarry, onReschedule }: {
+export function AccountingInstallmentSchedule({ agreement, payments, onPay, paymentDisabled, onAdjust, onReschedule, onDateChange }: {
   agreement: AccountingInvoiceInstallmentAgreement;
   payments: AccountingInvoicePaymentEntry[];
   onPay?: (id: string, remaining: number) => void;
   paymentDisabled?: boolean;
-  onCarry?: (id: string) => void;
+  onAdjust?: (action: "carry" | "distribute" | "reschedule", id: string) => void;
+  onDateChange?: (id: string, date: string) => void;
   onReschedule?: () => void;
 }) {
   const totalPayments = payments.reduce((total, payment) => total + toMinorUnits(payment.amount), 0);
@@ -165,6 +180,26 @@ export function AccountingInstallmentSchedule({ agreement, payments, onPay, paym
     ["المتبقي على الفاتورة", Math.max(0, toMinorUnits(agreement.netTotal) - totalPaid) / 100],
   ] as const;
 
+  const dialog = useRef<HTMLDialogElement>(null);
+  const hold = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const suppressClick = useRef(false);
+  const [selectedId, setSelectedId] = useState("");
+  const [newDate, setNewDate] = useState("");
+  const selectedIndex = rows.findIndex(row => row.id === selectedId);
+  const selected = rows[selectedIndex];
+  const canMove = rows.slice(selectedIndex + 1).some(row => row.remaining > 0);
+  const stopHold = () => {
+    if (hold.current !== null) clearTimeout(hold.current);
+    hold.current = null;
+  };
+  useEffect(() => stopHold, []);
+  const openActions = (row: typeof rows[number]) => {
+    stopHold();
+    setSelectedId(row.id);
+    setNewDate(row.dueDate);
+    dialog.current?.showModal();
+  };
+  const actionStyle = "w-full rounded-xl border border-slate-200 bg-white px-4 py-3 text-start font-semibold text-slate-800 hover:bg-indigo-50";
   const outstandingCount = rows.filter(row => row.remaining > 0).length;
   return (
     <div className="space-y-4 rounded-xl border border-indigo-100 bg-white p-3" dir="rtl">
@@ -180,6 +215,40 @@ export function AccountingInstallmentSchedule({ agreement, payments, onPay, paym
           </button>
         )}
       </div>
+      <dialog ref={dialog} onClose={() => setSelectedId("")}
+        aria-label="إجراءات القسط" className="m-auto max-h-[85dvh] w-[92%] max-w-md rounded-2xl bg-white p-4 text-sm shadow-xl backdrop:bg-slate-950/40">
+        {selected && <div className="space-y-2">
+          <div className="flex items-center justify-between">
+            <h5 className="text-lg font-bold">إجراءات القسط {selectedIndex + 1}</h5>
+            <button type="button" className="p-2" onClick={() => dialog.current?.close()}>إغلاق</button>
+          </div>
+          <div className="space-y-1 rounded-xl bg-indigo-50 p-3 text-indigo-950">
+            <p>تاريخ الاستحقاق <bdi>{selected.dueDate}</bdi></p>
+            <p>المسدّد {amountFormat.format(selected.paid)} د.ع</p>
+            <strong>المتبقي {amountFormat.format(selected.remaining)} د.ع</strong>
+            {!!selected.movedAmount && <p>المبلغ المنقول من القسط {amountFormat.format(selected.movedAmount)} د.ع</p>}
+          </div>
+          {selected.remaining > 0 && !paymentDisabled && <>
+            {onPay && <button type="button" className="w-full rounded-xl bg-blue-600 p-3 font-bold text-white"
+              onClick={() => { dialog.current?.close(); onPay(selected.id, selected.remaining); }}>تسجيل تسديد</button>}
+            <button type="button" className={actionStyle} onClick={() => dialog.current?.close()}>إبقاء الباقي على نفس القسط</button>
+            {onAdjust && canMove && <>
+              <button type="button" className={actionStyle} onClick={() => { dialog.current?.close(); onAdjust("carry", selected.id); }}>ترحيل الباقي للقسط التالي</button>
+              <button type="button" className={actionStyle} onClick={() => { dialog.current?.close(); onAdjust("distribute", selected.id); }}>توزيع على الأقساط المتبقية الأخرى</button>
+            </>}
+            {onAdjust && <button type="button" className={actionStyle}
+              onClick={() => { dialog.current?.close(); onAdjust("reschedule", selected.id); }}>إعادة تقسيط المتبقي من هذا القسط</button>}
+            {onDateChange && <div className="pt-2">
+              <label>تغيير موعد الاستحقاق
+                <input type="date" value={newDate} onChange={event => setNewDate(event.target.value)}
+                  className="mt-1 block w-full rounded-lg border p-2" />
+              </label>
+              {newDate && newDate !== selected.dueDate && <button type="button" className={actionStyle}
+                onClick={() => { dialog.current?.close(); onDateChange(selected.id, newDate); }}>تطبيق الموعد على القسط</button>}
+            </div>}
+          </>}
+        </div>}
+      </dialog>
       <div className="overflow-x-auto rounded-lg border border-slate-200">
         <table aria-label="جدول الأقساط الحالي" className="w-full min-w-[480px] border-collapse text-center text-xs sm:text-sm">
           <thead className="bg-slate-50 text-slate-700">
@@ -187,7 +256,33 @@ export function AccountingInstallmentSchedule({ agreement, payments, onPay, paym
           </thead>
           <tbody>
             {rows.map((row, index) => (
-              <tr key={row.id} className="border-t border-slate-100">
+              <tr key={row.id} tabIndex={0} aria-haspopup="dialog"
+                className="select-none border-t border-slate-100 focus-visible:bg-blue-50"
+                style={{ WebkitTouchCallout: "none" }}
+                onPointerDown={event => {
+                  stopHold();
+                  suppressClick.current = false;
+                  if (!event.isPrimary || event.button !== 0) return;
+                  hold.current = setTimeout(() => {
+                    suppressClick.current = true;
+                    openActions(row);
+                  }, 550);
+                }}
+                onPointerLeave={stopHold} onPointerCancel={stopHold} onPointerUp={stopHold}
+                onContextMenu={event => {
+                  event.preventDefault();
+                  if (!dialog.current?.open) openActions(row);
+                }}
+                onClickCapture={event => {
+                  if (suppressClick.current && event.detail) event.stopPropagation();
+                  suppressClick.current = false;
+                }}
+                onKeyDown={event => {
+                  if (event.target === event.currentTarget && (event.key === "Enter" || event.key === " ")) {
+                    event.preventDefault();
+                    openActions(row);
+                  }
+                }}>
                 <th scope="row" className="p-2 font-normal">{index + 1}</th>
                 <td className="whitespace-nowrap p-2" dir="ltr">{row.dueDate}</td>
                 <td className="whitespace-nowrap p-2 font-bold">{amountFormat.format(row.amount)} د.ع</td>
@@ -203,18 +298,9 @@ export function AccountingInstallmentSchedule({ agreement, payments, onPay, paym
                   <button type="button" disabled={paymentDisabled || row.remaining <= 0}
                     aria-label={`تسديد القسط ${index + 1}`}
                     onClick={() => onPay(row.id, row.remaining)}
-                    className="whitespace-nowrap rounded-lg bg-blue-600 px-3 py-2 font-bold text-white disabled:bg-slate-100 disabled:text-slate-500">
+                    className="disabled:pointer-events-none whitespace-nowrap rounded-lg bg-blue-600 px-3 py-2 font-bold text-white disabled:bg-slate-100 disabled:text-slate-500">
                     تسديد
                   </button>
-                  {onCarry && row.remaining > 0 && rows.slice(index + 1).some(next => next.remaining > 0) && (
-                    <details className="mt-1">
-                      <summary className="cursor-pointer" aria-label={`خيارات القسط ${index + 1}`}>⋮</summary>
-                      <button type="button" disabled={paymentDisabled} onClick={() => onCarry(row.id)}
-                        className="mt-1 whitespace-nowrap rounded-lg border px-2 py-1 text-indigo-800 disabled:opacity-50">
-                        ترحيل المتبقي
-                      </button>
-                    </details>
-                  )}
                 </td>}
               </tr>
             ))}
