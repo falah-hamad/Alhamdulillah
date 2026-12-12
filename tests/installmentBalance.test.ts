@@ -1,0 +1,46 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import { allocateInstallmentPayments, changeInstallmentBalance } from "../src/components/AccountingInstallmentSchedule";
+import type { AccountingInvoiceInstallmentAgreement, AccountingInvoicePaymentEntry } from "../src/types";
+
+const agreement: AccountingInvoiceInstallmentAgreement = {
+  id: "agreement", createdAt: "2026-12-01", invoiceTotal: 300000, discountAmount: 0,
+  netTotal: 300000, downPayment: 0, financedAmount: 300000, installmentCount: 3,
+  frequency: "monthly", firstDueDate: "2027-01-01",
+  installments: [1, 2, 3].map(index => ({
+    id: String(index), dueDate: `2027-0${index}-01`, amount: 100000,
+  })),
+};
+const payments: AccountingInvoicePaymentEntry[] = [
+  { id: "first", amount: 130000, date: "2026-12-09" },
+  { id: "second", amount: 30000, date: "2026-12-12", installmentId: "2" },
+];
+
+test("carrying a partial installment moves only its outstanding balance", () => {
+  const result = changeInstallmentBalance(agreement, payments, { action: "carry", installmentId: "2" });
+  assert.ok(result);
+  const rows = allocateInstallmentPayments(result.agreement, result.payments);
+  assert.deepEqual(rows.map(row => [row.amount, row.allocated / 100, row.remaining]), [
+    [100000, 100000, 0], [60000, 60000, 0], [140000, 0, 140000],
+  ]);
+  assert.equal(rows[1].movedAmount, 40000);
+  assert.equal(changeInstallmentBalance(agreement, payments, { action: "carry", installmentId: "3" }), null);
+  assert.deepEqual(payments.map(payment => payment.amount), [130000, 30000]);
+});
+
+test("rescheduling leaves old payments on their original rows even with earlier new dates", () => {
+  const result = changeInstallmentBalance(agreement, payments, {
+    action: "reschedule", count: 2, firstDate: "2026-12-31", frequency: "monthly", id: "new",
+  });
+  assert.ok(result);
+  const rows = allocateInstallmentPayments(result.agreement, result.payments);
+  assert.deepEqual(rows.filter(row => row.remaining > 0).map(row => [row.dueDate, row.remaining]), [
+    ["2026-12-31", 70000], ["2027-01-31", 70000],
+  ]);
+  assert.equal(rows.find(row => row.id === "2")?.allocated, 6000000);
+  assert.equal(rows.reduce((sum, row) => sum + row.amount, 0), agreement.financedAmount);
+  assert.deepEqual(result.payments.map(({ id, amount, date }) => ({ id, amount, date })),
+    payments.map(({ id, amount, date }) => ({ id, amount, date })));
+  const afterDeletion = allocateInstallmentPayments(result.agreement, result.payments.filter(payment => payment.id !== "first"));
+  assert.equal(afterDeletion.reduce((sum, row) => sum + row.remaining, 0), 270000);
+});

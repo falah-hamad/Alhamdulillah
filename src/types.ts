@@ -54,6 +54,7 @@ export interface AccountingSheetCategory {
 export interface AccountingInvoicePaymentEntry {
   id: string;
   installmentId?: string;
+  installmentAllocations?: Array<{ installmentId: string; amount: number }>;
   amount: number;
   date: string;
   method?: string;
@@ -80,7 +81,7 @@ export interface AccountingInvoiceInstallmentAgreement {
   installmentCount: number;
   frequency: "weekly" | "monthly";
   firstDueDate: string;
-  installments: Array<{ id: string; dueDate: string; amount: number }>;
+  installments: Array<{ id: string; dueDate: string; amount: number; movedAmount?: number; balanceAction?: "carry" | "reschedule" }>;
 }
 
 export interface AccountingInvoiceExtras {
