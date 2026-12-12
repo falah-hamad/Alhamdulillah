@@ -72,3 +72,29 @@ test("an eight-installment agreement continues numbering after the partially pai
   const regrouped = visibleInstallments(allocateInstallmentPayments(second.agreement, second.payments));
   assert.deepEqual(regrouped.map(row => row.remaining), [0, 0, 0, 180000, 180000, 180000]);
 });
+
+test("partial payment distributes only the remainder across later open rows", () => {
+  const plan = {
+    ...agreement, installmentCount: 8, invoiceTotal: 800000, financedAmount: 800000, netTotal: 800000,
+    installments: Array.from({ length: 8 }, (_, i) => ({
+      id: String(i + 1), dueDate: `2027-0${i + 1}-01`, amount: 100000,
+    })),
+  };
+  const paid = [100000, 100000, 60000].map((amount, i) => ({
+    id: "p" + i, installmentId: String(i + 1), amount, date: "2026-12-12",
+  }));
+  const action = { action: "distribute", installmentId: "3" } as const;
+  const result = changeInstallmentBalance(plan, paid, action);
+  assert.ok(result);
+  const rows = allocateInstallmentPayments(result.agreement, result.payments);
+  assert.deepEqual(rows.map(r => r.remaining), [0, 0, 0, 108000, 108000, 108000, 108000, 108000]);
+  assert.deepEqual(rows.map(r => r.dueDate), plan.installments.map(r => r.dueDate));
+  assert.equal(rows[2].movedAmount, 40000);
+  assert.equal(rows[2].allocated, 6000000);
+  const more = [...paid, { ...paid[0], id: "p4", installmentId: "4" }];
+  const mixed = changeInstallmentBalance(plan, more, action);
+  assert.ok(mixed);
+  assert.deepEqual(allocateInstallmentPayments(mixed.agreement, mixed.payments).map(r => r.remaining),
+    [0, 0, 0, 0, 110000, 110000, 110000, 110000]);
+  assert.equal(changeInstallmentBalance(plan, paid, { ...action, installmentId: "8" }), null);
+});

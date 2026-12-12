@@ -1,4 +1,4 @@
-import { AccountingInstallmentSchedule, allocateInstallmentPayments, changeInstallmentBalance, visibleInstallments } from "./AccountingInstallmentSchedule";
+import { AccountingInstallmentSchedule, allocateInstallmentPayments, changeInstallmentBalance, splitInstallmentRemainder, visibleInstallments } from "./AccountingInstallmentSchedule";
 import React, { useState, useEffect, useLayoutEffect, useMemo, useRef } from "react";
 import { createPortal } from "react-dom";
 import {
@@ -349,16 +349,19 @@ export default function LedgerView({
   const displayedInstallmentAgreement = installmentPreview.extras?.installmentAgreement;
   const [accountingInvoicePaymentDraft, setAccountingInvoicePaymentDraft] = useState({ amount: "", date: new Date().toISOString().slice(0, 10), method: "", notes: "", installmentId: "" });
   const [installmentAdjustment, setInstallmentAdjustment] = useState({
-    action: "keep" as "keep" | "carry" | "reschedule",
+    action: "keep" as "keep" | "carry" | "distribute" | "reschedule",
     only: false, count: "2", firstDate: "", frequency: "monthly" as "weekly" | "monthly",
   });
   const installmentRows = displayedInstallmentAgreement
     ? visibleInstallments(allocateInstallmentPayments(displayedInstallmentAgreement, accountingInvoiceExtrasDraft.installmentPayments || [])) : [];
   const selectedInstallmentIndex = installmentRows.findIndex(row => row.id === accountingInvoicePaymentDraft.installmentId);
   const selectedInstallment = installmentRows[selectedInstallmentIndex];
-  const followingInstallment = installmentRows.slice(selectedInstallmentIndex + 1).find(row => row.remaining > 0);
+  const followingInstallments = installmentRows.slice(selectedInstallmentIndex + 1).filter(row => row.remaining > 0);
+  const followingInstallment = followingInstallments[0];
   const enteredInstallmentAmount = installmentAdjustment.only ? 0 : Number(accountingInvoicePaymentDraft.amount);
   const remainingOnSelected = Math.round(((selectedInstallment?.remaining ?? 0) - enteredInstallmentAmount) * 100) / 100;
+  const distribution = installmentAdjustment.action === "distribute"
+    ? splitInstallmentRemainder(remainingOnSelected, followingInstallments) : null;
   const invoiceInstallmentBalance = installmentRows.reduce((sum, row) => sum + Math.round(row.remaining * 100), 0)
     - Math.round(enteredInstallmentAmount * 100);
   const showInstallmentOptions = installmentAdjustment.only ||
@@ -1291,11 +1294,11 @@ ${folderCustomers
     };
     const payments = only ? previousPayments : [...previousPayments, entry];
     if (action !== "keep" && agreement) {
-      const result = changeInstallmentBalance(agreement, payments, action === "carry"
+      const result = changeInstallmentBalance(agreement, payments, action !== "reschedule"
         ? { action, installmentId }
         : { action, count: Number(count), firstDate, frequency, id: "rescheduled-" + Date.now() });
       if (!result) {
-        showToast(action === "carry" ? "لا يوجد قسط لاحق يمكن ترحيل المبلغ إليه." : "حدد تاريخاً صحيحاً وعدداً مناسباً من الأقساط.");
+        showToast(action !== "reschedule" ? "لا يوجد قسط لاحق عليه مبلغ متبقٍ." : "حدد تاريخاً صحيحاً وعدداً مناسباً من الأقساط.");
         return;
       }
       setAccountingInvoiceExtrasDraft(current => ({ ...current, installmentAgreement: result.agreement, installmentPayments: result.payments }));
@@ -5693,8 +5696,8 @@ ${folderCustomers
                                       {!installmentAdjustment.only && ([
                                         ["keep", "إبقاء الباقي على نفس القسط"],
                                         ...(followingInstallment ? [["carry", "ترحيل الباقي للقسط التالي"]] : []),
-                                        ["reschedule", "إعادة جدولة كل الباقي من الفاتورة"],
-                                      ] as ["keep" | "carry" | "reschedule", string][]).map(([action, label]) => (
+                                        ...(followingInstallment ? [["distribute", "توزيع على الأقساط المتبقية الأخرى"]] : []),
+                                      ] as ["keep" | "carry" | "distribute", string][]).map(([action, label]) => (
                                         <label key={action} className="flex items-center gap-2 rounded-lg bg-white p-2">
                                           <input type="radio" name="installment-balance-action" checked={installmentAdjustment.action === action}
                                             onChange={() => setInstallmentAdjustment(current => ({ ...current, action }))} />
@@ -5703,6 +5706,24 @@ ${folderCustomers
                                       ))}
                                       {installmentAdjustment.action === "carry" && followingInstallment && (
                                         <p>مستحق القسط التالي بعد الترحيل <strong>{(followingInstallment.amount + remainingOnSelected).toLocaleString("en-US")} د.ع</strong></p>
+                                      )}
+                                      {distribution && (
+                                        <div className="rounded-lg bg-white p-3" aria-live="polite">
+                                          <p className="font-bold text-indigo-900">المتبقي على كل قسط بعد التوزيع</p>
+                                          <ul className="mt-1 max-h-52 divide-y overflow-y-auto">
+                                            {followingInstallments.map(row => {
+                                              const extra = distribution.get(row.id) ?? 0;
+                                              const balance = (Math.round(row.remaining * 100) + extra) / 100;
+                                              return (
+                                                <li key={row.id} className="flex flex-wrap justify-between gap-1 py-2">
+                                                  <span>القسط {installmentRows.indexOf(row) + 1}</span>
+                                                  <span>زيادة {(extra / 100).toLocaleString("en-US")} د.ع</span>
+                                                  <strong>{balance.toLocaleString("en-US")} د.ع</strong>
+                                                </li>
+                                              );
+                                            })}
+                                          </ul>
+                                        </div>
                                       )}
                                       {installmentAdjustment.action === "reschedule" && <>
                                         <p>كل المتبقي على الفاتورة <strong>{(invoiceInstallmentBalance / 100).toLocaleString("en-US")} د.ع</strong></p>

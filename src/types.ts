@@ -81,7 +81,7 @@ export interface AccountingInvoiceInstallmentAgreement {
   installmentCount: number;
   frequency: "weekly" | "monthly";
   firstDueDate: string;
-  installments: Array<{ id: string; dueDate: string; amount: number; movedAmount?: number; balanceAction?: "carry" | "reschedule" }>;
+  installments: Array<{ id: string; dueDate: string; amount: number; movedAmount?: number; balanceAction?: "carry" | "distribute" | "reschedule" }>;
 }
 
 export interface AccountingInvoiceExtras {

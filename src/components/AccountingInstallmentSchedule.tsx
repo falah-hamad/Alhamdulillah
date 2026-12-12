@@ -36,27 +36,49 @@ export function allocateInstallmentPayments(
   });
 }
 
+// Split whole dinars when possible, assigning a one-unit rounding difference to the last rows.
+export function splitInstallmentRemainder(amount: number, targets: { id: string }[]) {
+  const additions = new Map<string, number>();
+  if (!targets.length || amount <= 0) return additions;
+  const total = toMinorUnits(amount);
+  const unit = total % 100 === 0 ? 100 : 1;
+  const share = Math.floor(total / unit / targets.length);
+  const remainder = (total / unit) % targets.length;
+  targets.forEach(({ id }, index) => {
+    const extra = index >= targets.length - remainder ? 1 : 0;
+    additions.set(id, (share + extra) * unit);
+  });
+  return additions;
+}
+
 export function changeInstallmentBalance(
   agreement: AccountingInvoiceInstallmentAgreement,
   payments: AccountingInvoicePaymentEntry[],
-  adjustment: { action: "carry"; installmentId: string } | {
+  adjustment: { action: "carry" | "distribute"; installmentId: string } | {
     action: "reschedule"; count: number; firstDate: string; frequency: "weekly" | "monthly"; id: string;
   },
 ) {
   const rows = visibleInstallments(allocateInstallmentPayments(agreement, payments));
-  const sourceIndex = adjustment.action === "carry" ? rows.findIndex(row => row.id === adjustment.installmentId) : -1;
-  const source = rows[sourceIndex];
-  const next = rows.slice(sourceIndex + 1).find(row => row.remaining > 0);
-  const total = rows.reduce((sum, row) => sum + toMinorUnits(row.remaining), 0);
   let installments = agreement.installments;
-  if (adjustment.action === "carry") {
-    if (!source?.remaining || !next) return null;
+  if (adjustment.action !== "reschedule") {
+    const sourceIndex = rows.findIndex(row => row.id === adjustment.installmentId);
+    const source = rows[sourceIndex];
+    const following = rows.slice(sourceIndex + 1).filter(row => row.remaining > 0);
+    if (!source?.remaining || !following.length) return null;
+    const targets = adjustment.action === "carry" ? following.slice(0, 1) : following;
+    const additions = splitInstallmentRemainder(source.remaining, targets);
     installments = installments.map(item => {
-      if (item.id === source.id) return { ...item, amount: source.allocated / 100, movedAmount: (toMinorUnits(item.movedAmount ?? 0) + toMinorUnits(source.remaining)) / 100, balanceAction: "carry" };
-      if (item.id === next.id) return { ...item, amount: (toMinorUnits(item.amount) + toMinorUnits(source.remaining)) / 100 };
-      return item;
+      if (item.id === source.id) {
+        return {
+          ...item, amount: source.allocated / 100, balanceAction: adjustment.action,
+          movedAmount: (toMinorUnits(item.movedAmount ?? 0) + toMinorUnits(source.remaining)) / 100,
+        };
+      }
+      const extra = additions.get(item.id);
+      return extra ? { ...item, amount: (toMinorUnits(item.amount) + extra) / 100 } : item;
     });
   } else {
+    const total = rows.reduce((sum, row) => sum + toMinorUnits(row.remaining), 0);
     const { count, firstDate, frequency, id } = adjustment;
     const first = new Date(firstDate + "T12:00:00");
     if (!Number.isInteger(count) || count < 1 || count > 60 || count > total ||
@@ -174,7 +196,7 @@ export function AccountingInstallmentSchedule({ agreement, payments, onPay, paym
                 <td className="p-2">
                   {(!row.balanceAction || row.remaining > 0) && row.status}
                   {!!row.movedAmount && <span className="block text-indigo-800">
-                    {row.balanceAction === "carry" ? "مرحّل" : "أُعيدت جدولة الباقي"} {amountFormat.format(row.movedAmount)} د.ع
+                    {row.balanceAction === "distribute" ? "وُزّع على الأقساط اللاحقة" : row.balanceAction === "carry" ? "مرحّل" : "أُعيدت جدولة الباقي"} {amountFormat.format(row.movedAmount)} د.ع
                   </span>}
                 </td>
                 {onPay && <td className="p-2">
