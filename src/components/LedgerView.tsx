@@ -171,6 +171,40 @@ function AccountPickerDropdown({ anchor, label, onClose, children }: {
   );
 }
 
+function previewAccountingInstallmentIncrease(rows: AccountingSheetRow[], extras?: AccountingInvoiceExtras) {
+  const agreement = extras?.installmentAgreement;
+  const total = rows.reduce((sum, row) => sum + (row.isSeparator ? 0 : (Number(row.total) || (Number(row.quantity) || 0) * (Number(row.unitPrice) || 0))), 0);
+  if (agreement && total > agreement.invoiceTotal) {
+    const discount = Math.max(0, Number(extras?.discountValue) || 0);
+    const discountAmount = Math.min(total, extras?.discountMode === "percentage" ? total * Math.min(100, discount) / 100 : discount);
+    const netTotal = Math.round((total - discountAmount) * 100) / 100;
+    const financed = Math.round((netTotal - agreement.downPayment) * 100);
+    const paid = (extras?.installmentPayments || []).reduce((sum, payment) => sum + Math.round(payment.amount * 100), 0);
+    let unallocated = paid;
+    const open = [...agreement.installments].sort((a, b) => a.dueDate.localeCompare(b.dueDate)).flatMap(item => {
+      const due = Math.round(item.amount * 100);
+      const allocated = Math.min(due, unallocated);
+      unallocated -= allocated;
+      return allocated < due ? [{ ...item, allocated }] : [];
+    });
+    const balance = financed - paid;
+    if (!open.length || balance < open.length) {
+      return { extras, blocked: true };
+    }
+    const unit = balance % 100 === 0 && balance >= open.length * 100 ? 100 : 1;
+    const share = Math.floor(balance / (open.length * unit)) * unit;
+    const amounts = new Map(open.map((item, index) => [
+      item.id, index === open.length - 1 ? balance - share * index : share,
+    ] as const));
+    const installments = agreement.installments.map(item => {
+      const updated = open.find(row => row.id === item.id);
+      return updated ? { ...item, amount: (updated.allocated + amounts.get(item.id)!) / 100 } : item;
+    });
+    extras = { ...extras, installmentAgreement: { ...agreement, invoiceTotal: total, discountAmount, netTotal, financedAmount: financed / 100, installments } };
+  }
+  return { extras, blocked: false };
+}
+
 interface LedgerViewProps {
   customers: Customer[];
   products: Product[];
@@ -316,6 +350,8 @@ export default function LedgerView({
   const [accountingInvoiceExtrasDraft, setAccountingInvoiceExtrasDraft] = useState<AccountingInvoiceExtras>({ installmentPayments: [], attachments: [], discountMode: "amount", discountValue: 0 });
   const [savedAccountingExtras, setSavedAccountingExtras] = useState(accountingInvoiceExtrasDraft);
   const accountingExtrasDirty = JSON.stringify(accountingInvoiceExtrasDraft) !== JSON.stringify(savedAccountingExtras);
+  const installmentPreview = previewAccountingInstallmentIncrease(accountingDraftRows, accountingInvoiceExtrasDraft);
+  const displayedInstallmentAgreement = installmentPreview.extras?.installmentAgreement;
   const [accountingInvoicePaymentDraft, setAccountingInvoicePaymentDraft] = useState({ amount: "", date: new Date().toISOString().slice(0, 10), method: "", notes: "" });
   const [isInstallmentAgreementFormOpen, setIsInstallmentAgreementFormOpen] = useState(false);
   const [installmentAgreementCount, setInstallmentAgreementCount] = useState("3");
@@ -1601,43 +1637,13 @@ ${folderCustomers
       return isPurchase && !wasPurchase ? { ...row, createdAt: previous ? savedAt : (row.createdAt || savedAt) } : row;
     });
     let extras = accountingExtrasDirty ? accountingInvoiceExtrasDraft : activeAccountingSheet?.invoiceExtras;
-    const agreement = extras?.installmentAgreement;
-    const total = nextRows.reduce((sum, row) => sum + (row.isSeparator ? 0 : (Number(row.total) || (Number(row.quantity) || 0) * (Number(row.unitPrice) || 0))), 0);
-    if (agreement && total > agreement.invoiceTotal) {
-      const discount = Math.max(0, Number(extras?.discountValue) || 0);
-      const discountAmount = Math.min(total, extras?.discountMode === "percentage" ? total * Math.min(100, discount) / 100 : discount);
-      const netTotal = Math.round((total - discountAmount) * 100) / 100;
-      const financed = Math.round((netTotal - agreement.downPayment) * 100);
-      const paid = (extras?.installmentPayments || []).reduce((sum, payment) => sum + Math.round(payment.amount * 100), 0);
-      let unallocated = paid;
-      const open = [...agreement.installments].sort((a, b) => a.dueDate.localeCompare(b.dueDate)).flatMap(item => {
-        const due = Math.round(item.amount * 100);
-        const allocated = Math.min(due, unallocated);
-        unallocated -= allocated;
-        return allocated < due ? [{ ...item, allocated }] : [];
-      });
-      const balance = financed - paid;
-      if (!open.length || balance < open.length) {
-        showToast("تعذّر توزيع الرصيد على الأقساط المفتوحة. جهّز جدولاً جديداً أو سجّل الشراء بفاتورة مستقلة.");
-        return false;
-      }
-      const unit = balance % 100 === 0 && balance >= open.length * 100 ? 100 : 1;
-      const share = Math.floor(balance / (open.length * unit)) * unit;
-      const money = (minor: number) => (minor / 100).toLocaleString("en-US");
-      const amounts = new Map(open.map((item, index) => {
-        const remaining = index === open.length - 1 ? balance - share * index : share;
-        return [item.id, remaining] as const;
-      }));
-      const preview = open.map(item => `${item.dueDate}: ${money(amounts.get(item.id)!)} د.ع`).join("\n");
-      if (!window.confirm(`زاد إجمالي الفاتورة إلى ${money(Math.round(total * 100))} د.ع. الرصيد الجديد ${money(balance)} د.ع.\nالباقي على كل قسط بعد التوزيع:\n${preview}\nهل تريد حفظ الفاتورة والجدول الجديد؟`)) return false;
-      const installments = agreement.installments.map(item => {
-        const updated = open.find(row => row.id === item.id);
-        return updated ? { ...item, amount: (updated.allocated + amounts.get(item.id)!) / 100 } : item;
-      });
-      extras = { ...extras, installmentAgreement: { ...agreement, invoiceTotal: total, discountAmount, netTotal, financedAmount: financed / 100, installments } };
+    const preview = previewAccountingInstallmentIncrease(nextRows, extras);
+    if (preview.blocked) {
+      showToast("تعذّر توزيع الرصيد على الأقساط المفتوحة. جهّز جدولاً جديداً أو سجّل الشراء بفاتورة مستقلة.");
+      return false;
     }
-    if (extras && (accountingExtrasDirty || extras.installmentAgreement !== agreement)) {
-      extras = { ...extras, status: "saved", updatedAt: savedAt };
+    if (preview.extras && (accountingExtrasDirty || preview.extras !== extras)) {
+      extras = { ...preview.extras, status: "saved", updatedAt: savedAt };
     }
     const nextSheets = currentAccountingSheets.map(sheet => ({
       ...sheet,
@@ -5361,6 +5367,7 @@ ${folderCustomers
                             persistAccountingRows(validRows.map((row) => ({ ...row, total: (Number(row.quantity) || 0) * (Number(row.unitPrice) || 0) })));
                           };
                           const changeCell = (index: number, field: "details" | "quantity" | "unit" | "unitPrice", value: string) => {
+                            setAccountingRowsDirty(true);
                             setAccountingDraftRows((previous) => {
                               const next = [...previous];
                               while (next.length <= index) next.push({ id: `asr-${selectedCustomer.id}-${next.length}`, details: "", quantity: 0, unit: "", unitPrice: 0, total: 0 });
@@ -5579,9 +5586,13 @@ ${folderCustomers
                                         <button type="button" onClick={() => setIsInstallmentAgreementFormOpen(false)} className="rounded-xl border border-slate-300 bg-white px-4 py-2.5 text-sm font-bold text-slate-700">إلغاء</button>
                                       </div>
                                     </div>}
-                                    {accountingInvoiceExtrasDraft.installmentAgreement && (
+                                    {installmentPreview.blocked && <p role="status" className="text-sm text-amber-800">تعذّر توزيع الزيادة على الجدول الحالي.</p>}
+                                    {!installmentPreview.blocked && displayedInstallmentAgreement !== accountingInvoiceExtrasDraft.installmentAgreement && (
+                                      <p role="status" className="text-sm font-bold text-indigo-800">معاينة مؤقتة للأقساط بعد تعديل المجموع. اضغط «حفظ التغييرات» لتثبيتها.</p>
+                                    )}
+                                    {displayedInstallmentAgreement && (
                                       <AccountingInstallmentSchedule
-                                        agreement={accountingInvoiceExtrasDraft.installmentAgreement}
+                                        agreement={displayedInstallmentAgreement}
                                         payments={accountingInvoiceExtrasDraft.installmentPayments || []}
                                       />
                                     )}
