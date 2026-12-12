@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { allocateInstallmentPayments, changeInstallmentBalance } from "../src/components/AccountingInstallmentSchedule";
+import { allocateInstallmentPayments, changeInstallmentBalance, groupInstallmentSchedule } from "../src/components/AccountingInstallmentSchedule";
 import type { AccountingInvoiceInstallmentAgreement, AccountingInvoicePaymentEntry } from "../src/types";
 
 const agreement: AccountingInvoiceInstallmentAgreement = {
@@ -43,4 +43,36 @@ test("rescheduling leaves old payments on their original rows even with earlier 
     payments.map(({ id, amount, date }) => ({ id, amount, date })));
   const afterDeletion = allocateInstallmentPayments(result.agreement, result.payments.filter(payment => payment.id !== "first"));
   assert.equal(afterDeletion.reduce((sum, row) => sum + row.remaining, 0), 270000);
+});
+
+test("an eight-installment agreement displays six newly scheduled payments separately", () => {
+  const original: AccountingInvoiceInstallmentAgreement = {
+    ...agreement, invoiceTotal: 800000, netTotal: 800000, financedAmount: 800000, installmentCount: 8,
+    installments: Array.from({ length: 8 }, (_, index) => ({
+      id: "original-" + index, dueDate: `2027-0${index + 1}-12`, amount: 100000,
+    })),
+  };
+  const recorded = [100000, 100000, 60000].map((amount, index) => ({
+    id: "receipt-" + index, installmentId: "original-" + index, amount, date: "2027-03-12",
+  }));
+  const result = changeInstallmentBalance(original, recorded, {
+    action: "reschedule", count: 6, firstDate: "2027-01-12", frequency: "monthly", id: "rescheduled-100",
+  });
+  assert.ok(result);
+  const { current, previous } = groupInstallmentSchedule(result.agreement,
+    allocateInstallmentPayments(result.agreement, result.payments));
+  assert.deepEqual(current.map(row => [row.number, row.remaining]),
+    [[1, 90000], [2, 90000], [3, 90000], [4, 90000], [5, 90000], [6, 90000]]);
+  assert.equal(previous.length, 1);
+  assert.equal(previous[0].length, 8);
+  assert.equal(previous[0][2].number, 3);
+  assert.equal(previous[0][2].allocated, 6000000);
+  assert.equal(previous[0][2].movedAmount, 40000);
+  const second = changeInstallmentBalance(result.agreement, result.payments, {
+    action: "reschedule", count: 3, firstDate: "2027-05-12", frequency: "monthly", id: "rescheduled-200",
+  });
+  assert.ok(second);
+  const regrouped = groupInstallmentSchedule(second.agreement, allocateInstallmentPayments(second.agreement, second.payments));
+  assert.deepEqual(regrouped.current.map(row => row.remaining), [180000, 180000, 180000]);
+  assert.deepEqual(regrouped.previous.map(group => group.length), [8, 6]);
 });
