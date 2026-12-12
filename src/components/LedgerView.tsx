@@ -1150,7 +1150,10 @@ ${folderCustomers
     nextCategoryId: string = activeAccountingCategoryId,
   ) => {
     if (!selectedCustomer || !updateCustomer) return false;
-    if (accountingRowsDirty && sheets.some(sheet => sheet.id === activeAccountingSheetId)) await saveAccountingRows();
+    if (accountingRowsDirty && sheets.some(sheet => sheet.id === activeAccountingSheetId)) {
+      showToast("احفظ تعديلات القائمة أو ألغها قبل تغيير القائمة أو التصنيف.");
+      return false;
+    }
     const materializedSheets = sheets.map(sheet => ({
       ...sheet,
       ownerAccountId: selectedCustomer.id,
@@ -1188,6 +1191,7 @@ ${folderCustomers
   };
 
   const saveAccountingInvoiceExtras = async () => {
+    if (accountingRowsDirty) return saveAccountingRows();
     if (!selectedCustomer || !activeAccountingSheet || !currentAccountingSheets.length) return false;
     setIsSavingAccountingInvoiceExtras(true);
     try {
@@ -1596,10 +1600,49 @@ ${folderCustomers
       if (wasPurchase && previous.createdAt) return { ...row, createdAt: previous.createdAt };
       return isPurchase && !wasPurchase ? { ...row, createdAt: previous ? savedAt : (row.createdAt || savedAt) } : row;
     });
+    let extras = accountingExtrasDirty ? accountingInvoiceExtrasDraft : activeAccountingSheet?.invoiceExtras;
+    const agreement = extras?.installmentAgreement;
+    const total = nextRows.reduce((sum, row) => sum + (row.isSeparator ? 0 : (Number(row.total) || (Number(row.quantity) || 0) * (Number(row.unitPrice) || 0))), 0);
+    if (agreement && total > agreement.invoiceTotal) {
+      const discount = Math.max(0, Number(extras?.discountValue) || 0);
+      const discountAmount = Math.min(total, extras?.discountMode === "percentage" ? total * Math.min(100, discount) / 100 : discount);
+      const netTotal = Math.round((total - discountAmount) * 100) / 100;
+      const financed = Math.round((netTotal - agreement.downPayment) * 100);
+      const paid = (extras?.installmentPayments || []).reduce((sum, payment) => sum + Math.round(payment.amount * 100), 0);
+      let unallocated = paid;
+      const open = [...agreement.installments].sort((a, b) => a.dueDate.localeCompare(b.dueDate)).flatMap(item => {
+        const due = Math.round(item.amount * 100);
+        const allocated = Math.min(due, unallocated);
+        unallocated -= allocated;
+        return allocated < due ? [{ ...item, allocated }] : [];
+      });
+      const balance = financed - paid;
+      if (!open.length || balance < open.length) {
+        showToast("تعذّر توزيع الرصيد على الأقساط المفتوحة. جهّز جدولاً جديداً أو سجّل الشراء بفاتورة مستقلة.");
+        return false;
+      }
+      const unit = balance % 100 === 0 && balance >= open.length * 100 ? 100 : 1;
+      const share = Math.floor(balance / (open.length * unit)) * unit;
+      const money = (minor: number) => (minor / 100).toLocaleString("en-US");
+      const amounts = new Map(open.map((item, index) => {
+        const remaining = index === open.length - 1 ? balance - share * index : share;
+        return [item.id, remaining] as const;
+      }));
+      const preview = open.map(item => `${item.dueDate}: ${money(amounts.get(item.id)!)} د.ع`).join("\n");
+      if (!window.confirm(`زاد إجمالي الفاتورة إلى ${money(Math.round(total * 100))} د.ع. الرصيد الجديد ${money(balance)} د.ع.\nالباقي على كل قسط بعد التوزيع:\n${preview}\nهل تريد حفظ الفاتورة والجدول الجديد؟`)) return false;
+      const installments = agreement.installments.map(item => {
+        const updated = open.find(row => row.id === item.id);
+        return updated ? { ...item, amount: (updated.allocated + amounts.get(item.id)!) / 100 } : item;
+      });
+      extras = { ...extras, installmentAgreement: { ...agreement, invoiceTotal: total, discountAmount, netTotal, financedAmount: financed / 100, installments } };
+    }
+    if (extras && (accountingExtrasDirty || extras.installmentAgreement !== agreement)) {
+      extras = { ...extras, status: "saved", updatedAt: savedAt };
+    }
     const nextSheets = currentAccountingSheets.map(sheet => ({
       ...sheet,
       ownerAccountId: selectedCustomer.id,
-      ...(sheet.id === activeAccountingSheet?.id ? { rows: nextRows } : {}),
+      ...(sheet.id === activeAccountingSheet?.id ? { rows: nextRows, ...(extras ? { invoiceExtras: extras } : {}) } : {}),
     }));
     await Promise.resolve(updateCustomer({
       ...selectedCustomer,
@@ -1608,6 +1651,11 @@ ${folderCustomers
       activeAccountingSheetId: activeAccountingSheet?.id,
       accountingSheetRows: flattenAccountingSheets(nextSheets),
     }));
+
+    if (extras) {
+      setAccountingInvoiceExtrasDraft(extras);
+      setSavedAccountingExtras(extras);
+    }
 
     // Write accounting-list history independently from invoice/debt-sheet history.
     if (addChangeLog) {
