@@ -72,7 +72,7 @@ export function changeInstallmentBalance(
     const sourceIndex = rows.findIndex(row => row.id === adjustment.installmentId);
     const source = rows[sourceIndex];
     const following = rows.slice(sourceIndex + 1).filter(row => row.remaining > 0);
-    if (!source?.remaining || !following.length) return null;
+    if (!source?.allocated || !source.remaining || !following.length) return null;
     const targets = adjustment.action === "carry" ? following.slice(0, 1) : following;
     const additions = splitInstallmentRemainder(source.remaining, targets);
     installments = installments.map(item => {
@@ -231,10 +231,12 @@ export function AccountingInstallmentSchedule({ agreement, payments, onPay, paym
           {selected.remaining > 0 && !paymentDisabled && <>
             {onPay && <button type="button" className="w-full rounded-xl bg-blue-600 p-3 font-bold text-white"
               onClick={() => { dialog.current?.close(); onPay(selected.id, selected.remaining); }}>تسجيل تسديد</button>}
-            <button type="button" className={actionStyle} onClick={() => dialog.current?.close()}>إبقاء الباقي على نفس القسط</button>
-            {onAdjust && canMove && <>
-              <button type="button" className={actionStyle} onClick={() => { dialog.current?.close(); onAdjust("carry", selected.id); }}>ترحيل الباقي للقسط التالي</button>
-              <button type="button" className={actionStyle} onClick={() => { dialog.current?.close(); onAdjust("distribute", selected.id); }}>توزيع على الأقساط المتبقية الأخرى</button>
+            {selected.paid > 0 && <>
+              <button type="button" className={actionStyle} onClick={() => dialog.current?.close()}>إبقاء الباقي على نفس القسط</button>
+              {onAdjust && canMove && <>
+                <button type="button" className={actionStyle} onClick={() => { dialog.current?.close(); onAdjust("carry", selected.id); }}>ترحيل الباقي للقسط التالي</button>
+                <button type="button" className={actionStyle} onClick={() => { dialog.current?.close(); onAdjust("distribute", selected.id); }}>توزيع على الأقساط المتبقية الأخرى</button>
+              </>}
             </>}
             {onAdjust && <button type="button" className={actionStyle}
               onClick={() => { dialog.current?.close(); onAdjust("reschedule", selected.id); }}>إعادة تقسيط المتبقي من هذا القسط</button>}
