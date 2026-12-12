@@ -53,6 +53,7 @@ export interface AccountingSheetCategory {
 
 export interface AccountingInvoicePaymentEntry {
   id: string;
+  installmentId?: string;
   amount: number;
   date: string;
   method?: string;

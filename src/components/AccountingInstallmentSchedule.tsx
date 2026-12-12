@@ -4,25 +4,51 @@ const amountFormat = new Intl.NumberFormat("en-US", { maximumFractionDigits: 2 }
 const dateFormat = new Intl.DateTimeFormat("sv-SE", { year: "numeric", month: "2-digit", day: "2-digit" });
 const headers = ["القسط", "تاريخ الاستحقاق", "المستحق", "المسدّد لهذا القسط", "المتبقي عليه", "الحالة"];
 
-export function AccountingInstallmentSchedule({ agreement, payments }: {
+const toMinorUnits = (amount: number) => Math.round(amount * 100);
+
+export function allocateInstallmentPayments(
+  agreement: AccountingInvoiceInstallmentAgreement,
+  payments: AccountingInvoicePaymentEntry[],
+) {
+  const targeted = new Map(agreement.installments.map(item => [item.id, 0]));
+  let unallocated = 0;
+  for (const payment of payments) {
+    const amount = toMinorUnits(payment.amount);
+    const allocated = payment.installmentId ? targeted.get(payment.installmentId) : undefined;
+    if (allocated === undefined) unallocated += amount;
+    else targeted.set(payment.installmentId!, allocated + amount);
+  }
+
+  const installments = [...agreement.installments].sort((a, b) => a.dueDate.localeCompare(b.dueDate));
+  for (const item of installments) {
+    unallocated += Math.max(0, (targeted.get(item.id) ?? 0) - toMinorUnits(item.amount));
+  }
+
+  return installments.map(item => {
+    const due = toMinorUnits(item.amount);
+    const direct = Math.min(due, targeted.get(item.id) ?? 0);
+    const legacy = Math.min(due - direct, unallocated);
+    unallocated -= legacy;
+    return { ...item, allocated: direct + legacy, remaining: (due - direct - legacy) / 100 };
+  });
+}
+
+export function AccountingInstallmentSchedule({ agreement, payments, onPay, paymentDisabled }: {
   agreement: AccountingInvoiceInstallmentAgreement;
   payments: AccountingInvoicePaymentEntry[];
+  onPay?: (id: string, remaining: number) => void;
+  paymentDisabled?: boolean;
 }) {
-  const toMinorUnits = (amount: number) => Math.round(amount * 100);
   const totalPayments = payments.reduce((total, payment) => total + toMinorUnits(payment.amount), 0);
   const today = dateFormat.format(new Date());
-  // Payments belong to the invoice and cover installments in due-date order.
-  let unallocated = totalPayments;
-  const rows = [...agreement.installments].sort((a, b) => a.dueDate.localeCompare(b.dueDate)).map(item => {
-    const due = toMinorUnits(item.amount);
-    const paid = Math.min(due, unallocated);
-    unallocated -= paid;
-    const remaining = due - paid;
+  const rows = allocateInstallmentPayments(agreement, payments).map(item => {
+    const paid = item.allocated / 100;
+    const remaining = item.remaining;
     const overdue = item.dueDate < today;
     const status = remaining === 0 ? "مسدّد بالكامل" : paid > 0
       ? (overdue ? "مسدّد جزئياً ومتأخر" : "مسدّد جزئياً")
       : (overdue ? "متأخر" : "بانتظار التسديد");
-    return { ...item, paid: paid / 100, remaining: remaining / 100, status };
+    return { ...item, paid, status };
   });
   const totalPaid = toMinorUnits(agreement.downPayment) + totalPayments;
   const summary = [
@@ -40,7 +66,7 @@ export function AccountingInstallmentSchedule({ agreement, payments }: {
       <div className="overflow-x-auto rounded-lg border border-slate-200">
         <table aria-label="جدول الأقساط" className="w-full min-w-[520px] border-collapse text-center text-xs sm:text-sm">
           <thead className="bg-slate-50 text-slate-700">
-            <tr>{headers.map(header => <th key={header} scope="col" className="p-2">{header}</th>)}</tr>
+            <tr>{(onPay ? [...headers, "التسديد"] : headers).map(header => <th key={header} scope="col" className="p-2">{header}</th>)}</tr>
           </thead>
           <tbody>
             {rows.map((row, index) => (
@@ -51,6 +77,14 @@ export function AccountingInstallmentSchedule({ agreement, payments }: {
                 <td className="whitespace-nowrap p-2 text-emerald-800">{amountFormat.format(row.paid)} د.ع</td>
                 <td className="whitespace-nowrap p-2">{amountFormat.format(row.remaining)} د.ع</td>
                 <td className="p-2">{row.status}</td>
+                {onPay && <td className="p-2">
+                  <button type="button" disabled={paymentDisabled || row.remaining <= 0}
+                    aria-label={`تسديد القسط ${index + 1}`}
+                    onClick={() => onPay(row.id, row.remaining)}
+                    className="whitespace-nowrap rounded-lg bg-blue-600 px-3 py-2 font-bold text-white disabled:bg-slate-100 disabled:text-slate-500">
+                    تسديد
+                  </button>
+                </td>}
               </tr>
             ))}
           </tbody>
@@ -67,7 +101,7 @@ export function AccountingInstallmentSchedule({ agreement, payments }: {
           ))}
         </dl>
       </div>
-      <p className="text-xs text-slate-600">تُحتسب التسديدات على الأقساط بدءاً من أقدم تاريخ استحقاق.</p>
+      <p className="text-xs text-slate-600">تُوزّع التسديدات العامة بدءاً من أقدم تاريخ استحقاق.</p>
       <p className="text-xs text-slate-500">لتثبيت الاتفاقية والتسديدات، اضغط «حفظ التغييرات» أعلى القائمة.</p>
     </div>
   );
