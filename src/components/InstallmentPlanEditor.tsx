@@ -65,9 +65,9 @@ export function InstallmentPlanEditor({ agreement, payments, invoiceTotal, disco
   const [mode, setMode] = useState<Mode>(matching?.mode ?? (open.length ? "flexible" : "simple"));
   const [plans, setPlans] = useState<Record<Mode, Step[]>>({
     simple: [{ ...step(open.length || 3), date: open[0]?.dueDate ?? today, unit: agreement?.frequency === "weekly" ? "weeks" : "months" }],
-    flexible: open.length ? open.map(row => ({ ...step(), amount: String(row.remaining), date: row.dueDate })) : [step(), step()],
+    flexible: open.length ? open.map(row => ({ ...step(), amount: String(row.remaining), date: row.dueDate })) : [{ ...step(), date: today }, { ...step(), date: advance(today, 1, "months") }],
     stages: [step(2), step(2)],
-    ...(matching ? { [matching.mode]: matching.steps } : {}),
+    ...(matching && matching.mode !== "flexible" ? { [matching.mode]: matching.steps } : {}),
   });
   const steps = plans[mode];
   const replace = (next: Step[]) => setPlans({ ...plans, [mode]: next });
@@ -78,7 +78,7 @@ export function InstallmentPlanEditor({ agreement, payments, invoiceTotal, disco
   const balance = financed - paid;
   const rows = buildInstallmentPlan(steps, mode, start, balance);
   const difference = balance - rows.reduce((sum, row) => sum + cents(row.amount), 0);
-  const invalidDate = rows.some((row, i) => !row.dueDate || (i > 0 && row.dueDate < rows[i - 1].dueDate));
+  const invalidDate = (mode === "flexible" && steps.some(item => !item.date)) || rows.some((row, i) => !row.dueDate || (i > 0 && row.dueDate < rows[i - 1].dueDate));
   const invalidAmount = rows.some(row => row.amount <= 0 || cents(row.amount) / 100 !== row.amount);
   const error = balance <= 0 || Number(down) < 0 || cents(Number(down)) / 100 !== Number(down) ? "تحقق من الرصيد والدفعة المقدمة"
     : !rows.length || (!agreement && rows.length < 2) ? "تحقق من المدة وعدد الأقساط (حتى 60 قسطاً)"
@@ -118,7 +118,7 @@ export function InstallmentPlanEditor({ agreement, payments, invoiceTotal, disco
         className={`flex-1 rounded-lg py-2 font-bold ${mode === key ? "bg-indigo-700 text-white" : "text-slate-700"}`}
         onClick={() => setMode(key)}>{modes[key]}</button>)}
     </div>
-    {mode !== "simple" && <label className="block">بداية حساب المدة الأولى<input className={field} type="date" value={start} onChange={e => setStart(e.target.value)} /></label>}
+    {mode === "stages" && <label className="block">بداية حساب المدة الأولى<input className={field} type="date" value={start} onChange={e => setStart(e.target.value)} /></label>}
     {steps.map((item, i) => {
       const offset = mode === "flexible" ? i : steps.slice(0, i).reduce((sum, part) => sum + Number(part.count), 0);
       return <div key={i} className="space-y-2 rounded-xl bg-slate-50 p-3">
@@ -126,21 +126,27 @@ export function InstallmentPlanEditor({ agreement, payments, invoiceTotal, disco
           <span>{mode === "flexible" ? "القسط" : "المرحلة"} {mode === "flexible" ? retained + i + 1 : i + 1}</span>
           {steps.length > 1 && <button type="button" className="text-rose-700" onClick={() => replace(steps.filter((_, j) => i !== j))}>حذف</button>}
         </div>}
-        <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+        <div className={mode === "flexible" ? "grid grid-cols-2 gap-2" : "grid grid-cols-2 gap-2 sm:grid-cols-4"}>
           {mode !== "flexible" && <label>عدد الأقساط<input className={field} type="number" min="1" max="60" value={item.count} onChange={e => update(i, { count: e.target.value })} /></label>}
-          {mode !== "simple" && <label>مبلغ القسط<input className={field} type="number" min="0" value={item.amount} onChange={e => update(i, { amount: e.target.value })} /></label>}
-          <label>{mode === "flexible" ? "بعد" : "كل"}<input className={field} type="number" min="1" value={item.every}
+          {mode !== "simple" && <label className="min-w-0">مبلغ القسط<input className={field} type="number" min="0" value={item.amount} onChange={e => update(i, { amount: e.target.value })} /></label>}
+          {mode === "flexible" ? (
+            <label className="min-w-0">تاريخ الاستحقاق
+              <input className={field} type="date" value={item.date} onChange={e => update(i, { date: e.target.value })} />
+            </label>
+          ) : <>
+          <label>كل<input className={field} type="number" min="1" value={item.every}
             onChange={e => update(i, { every: e.target.value, ...(mode !== "simple" && { date: "" }) })} /></label>
           <label>المدة<select className={field} value={item.unit} onChange={e => update(i, { unit: e.target.value, ...(mode !== "simple" && { date: "" }) })}>
             <option value="days">يوم</option><option value="weeks">أسبوع</option><option value="months">شهر</option><option value="years">سنة</option>
           </select></label>
-          <label className="col-span-2">{mode === "flexible" ? "الاستحقاق" : "أول استحقاق"} {item.date ? "(محدد)" : "(تلقائي)"}
+          <label className="col-span-2">أول استحقاق {item.date ? "(محدد)" : "(تلقائي)"}
             <input className={field} type="date" value={item.date || rows[offset]?.dueDate || ""} onChange={e => update(i, { date: e.target.value })} />
           </label>
+          </>}
         </div>
       </div>;
     })}
-    {mode !== "simple" && steps.length < 60 && <button type="button" className="font-bold text-indigo-700" onClick={() => replace([...steps, step()])}>
+    {mode !== "simple" && steps.length < 60 && <button type="button" className="font-bold text-indigo-700" onClick={() => replace([...steps, mode === "flexible" ? { ...step(), date: advance(steps[steps.length - 1]?.date || today, 1, "months") } : step()])}>
       {mode === "flexible" ? "+ إضافة قسط" : "+ إضافة مرحلة"}
     </button>}
     <p className="font-bold">معاينة الأقساط · {rows.length}</p>
