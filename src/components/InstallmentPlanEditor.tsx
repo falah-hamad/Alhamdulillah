@@ -45,7 +45,7 @@ export function buildInstallmentPlan(steps: Step[], mode: Mode | "stages", start
 }
 
 const field = "mt-1 w-full min-w-0 rounded-lg border border-slate-200 bg-white p-2 text-slate-900";
-const modes = { simple: "بسيط", flexible: "مرن" };
+const modes = { simple: "أقساط موحّدة", flexible: "أقساط مخصّصة" };
 
 export function InstallmentPlanEditor({ agreement, payments, invoiceTotal, discountAmount, onApply, onClose }: {
   agreement?: Agreement; payments: Payment[]; invoiceTotal: number; discountAmount: number;
