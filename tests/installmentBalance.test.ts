@@ -140,3 +140,29 @@ test("cancel one receipt and keep the other receipts pinned to their original ro
   assert.deepEqual(allocateInstallmentPayments(agreement, shared).map(row => row.remaining), [100000, 70000, 100000]);
   assert.equal(payments.length, 2);
 });
+
+import { buildInstallmentPlan } from "../src/components/InstallmentPlanEditor";
+
+test("mixed stages replace the remaining 400000 after four receipts", () => {
+  const stages = [
+    { count: "2", amount: "25000", every: "1", unit: "weeks", date: "" },
+    { count: "3", amount: "50000", every: "15", unit: "days", date: "" },
+    { count: "2", amount: "100000", every: "1", unit: "months", date: "" },
+  ];
+  const plan = buildInstallmentPlan(stages, "stages", "2027-04-01", 40000000);
+  assert.deepEqual(plan.map(row => row.dueDate), [
+    "2027-04-08", "2027-04-15", "2027-04-30", "2027-05-15", "2027-05-30", "2027-06-30", "2027-07-30",
+  ]);
+  const original = { ...agreement, financedAmount: 800000, netTotal: 800000, invoiceTotal: 800000, installmentCount: 8,
+    installments: Array.from({ length: 8 }, (_, i) => ({ id: String(i), amount: 100000, dueDate: `2027-0${i+1}-01` })) };
+  const receipts = original.installments.slice(0, 4).map(row => ({ id: "p"+row.id, installmentId: row.id, amount: row.amount, date: row.dueDate }));
+  const result = changeInstallmentBalance(original, receipts, {
+    action: "reschedule", plan, count: 7, id: "rescheduled-500", firstDate: plan[0].dueDate, frequency: "weekly",
+  });
+  assert.ok(result);
+  assert.deepEqual(result.payments, receipts);
+  const rows = visibleInstallments(allocateInstallmentPayments(result.agreement, result.payments));
+  assert.deepEqual(rows.map(row => row.remaining), [0,0,0,0,25000,25000,50000,50000,50000,100000,100000]);
+  const flexible = buildInstallmentPlan(stages, "flexible", "2027-04-01", 17500000);
+  assert.deepEqual(flexible.map(row => row.dueDate), ["2027-04-08","2027-04-23","2027-05-23"]);
+});

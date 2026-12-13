@@ -70,7 +70,16 @@ export interface AccountingInvoiceAttachment {
   uploadedAt: string;
 }
 
+export interface InstallmentPlanStep {
+  count: string;
+  amount: string;
+  every: string;
+  unit: string;
+  date: string;
+}
+
 export interface AccountingInvoiceInstallmentAgreement {
+  planSettings?: { mode: "simple" | "flexible" | "stages"; start: string; steps: InstallmentPlanStep[] };
   id: string;
   createdAt: string;
   invoiceTotal: number;

@@ -56,7 +56,7 @@ export function changeInstallmentBalance(
   agreement: AccountingInvoiceInstallmentAgreement,
   payments: AccountingInvoicePaymentEntry[],
   adjustment: { action: "date"; installmentId: string; dueDate: string } | { action: "carry" | "distribute"; installmentId: string } | {
-    action: "reschedule"; installmentId?: string; count: number; firstDate: string; frequency: "weekly" | "monthly"; id: string;
+    action: "reschedule"; plan?: { amount: number; dueDate: string }[]; installmentId?: string; count: number; firstDate: string; frequency: "weekly" | "monthly"; id: string;
   },
 ) {
   const rows = visibleInstallments(allocateInstallmentPayments(agreement, payments));
@@ -101,7 +101,11 @@ export function changeInstallmentBalance(
       ...item, amount: allocated / 100, movedAmount: (toMinorUnits(item.movedAmount ?? 0) + toMinorUnits(remaining)) / 100,
       balanceAction: "reschedule" as const,
     } : item);
+    if (adjustment.plan && (adjustment.plan.length !== count ||
+        adjustment.plan.some(row => !row.dueDate || row.amount <= 0) ||
+        adjustment.plan.reduce((sum, row) => sum + toMinorUnits(row.amount), 0) !== total)) return null;
     const renewed = Array.from({ length: count }, (_, index) => {
+      if (adjustment.plan) return { ...adjustment.plan[index], id: id + "-" + (index + 1) };
       const due = new Date(first);
       if (frequency === "weekly") due.setDate(due.getDate() + index * 7);
       else {

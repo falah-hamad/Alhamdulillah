@@ -1,3 +1,4 @@
+import { InstallmentPlanEditor } from "./InstallmentPlanEditor";
 import { AccountingInstallmentSchedule, allocateInstallmentPayments, changeInstallmentBalance, splitInstallmentRemainder, visibleInstallments } from "./AccountingInstallmentSchedule";
 import React, { useState, useEffect, useLayoutEffect, useMemo, useRef } from "react";
 import { createPortal } from "react-dom";
@@ -349,8 +350,8 @@ export default function LedgerView({
   const displayedInstallmentAgreement = installmentPreview.extras?.installmentAgreement;
   const [accountingInvoicePaymentDraft, setAccountingInvoicePaymentDraft] = useState({ amount: "", date: new Date().toISOString().slice(0, 10), method: "", notes: "", installmentId: "" });
   const [installmentAdjustment, setInstallmentAdjustment] = useState({
-    action: "keep" as "keep" | "carry" | "distribute" | "reschedule",
-    only: false, count: "2", firstDate: "", frequency: "monthly" as "weekly" | "monthly",
+    action: "keep" as "keep" | "carry" | "distribute",
+    only: false,
   });
   const installmentRows = displayedInstallmentAgreement
     ? visibleInstallments(allocateInstallmentPayments(displayedInstallmentAgreement, accountingInvoiceExtrasDraft.installmentPayments || [])) : [];
@@ -362,17 +363,11 @@ export default function LedgerView({
   const remainingOnSelected = Math.round(((selectedInstallment?.remaining ?? 0) - enteredInstallmentAmount) * 100) / 100;
   const distribution = installmentAdjustment.action === "distribute"
     ? splitInstallmentRemainder(remainingOnSelected, followingInstallments) : null;
-  const invoiceInstallmentBalance = installmentRows.reduce((sum, row) => sum + Math.round(row.remaining * 100), 0)
-    - Math.round(enteredInstallmentAmount * 100);
   const showInstallmentOptions = installmentAdjustment.only ||
     (!!selectedInstallment && enteredInstallmentAmount > 0 && remainingOnSelected > 0);
   const adjustmentAvailable = !installmentPreview.blocked &&
     displayedInstallmentAgreement === accountingInvoiceExtrasDraft.installmentAgreement;
   const [isInstallmentAgreementFormOpen, setIsInstallmentAgreementFormOpen] = useState(false);
-  const [installmentAgreementCount, setInstallmentAgreementCount] = useState("3");
-  const [installmentAgreementFrequency, setInstallmentAgreementFrequency] = useState<"weekly" | "monthly">("monthly");
-  const [installmentAgreementFirstDate, setInstallmentAgreementFirstDate] = useState(new Date().toISOString().slice(0, 10));
-  const [installmentAgreementDownPayment, setInstallmentAgreementDownPayment] = useState("0");
   const [isSavingAccountingInvoiceExtras, setIsSavingAccountingInvoiceExtras] = useState(false);
   const [isUploadingAccountingInvoiceAttachment, setIsUploadingAccountingInvoiceAttachment] = useState(false);
   const [accountingFontSize, setAccountingFontSize] = useState(13);
@@ -1116,7 +1111,7 @@ ${folderCustomers
     setAccountingInvoiceExtrasDraft(extras);
     setSavedAccountingExtras(extras);
     setAccountingInvoicePaymentDraft({ amount: "", date: new Date().toISOString().slice(0, 10), method: "", notes: "", installmentId: "" });
-    setInstallmentAdjustment(current => ({ ...current, action: "keep", only: false, firstDate: "" }));
+    setInstallmentAdjustment(current => ({ ...current, action: "keep", only: false }));
     setIsInstallmentAgreementFormOpen(false);
   }, [selectedCustomer?.id, activeAccountingSheetId]);
 
@@ -1264,15 +1259,15 @@ ${folderCustomers
     }
   };
 
-  const openInstallmentAdjustment = (action: "carry" | "distribute" | "reschedule", installmentId = "") => {
+  const openInstallmentAdjustment = (action: "carry" | "distribute", installmentId: string) => {
     setAccountingInvoicePaymentDraft(current => ({ ...current, installmentId, amount: "" }));
-    setInstallmentAdjustment({ action, only: true, count: "2", firstDate: "", frequency: displayedInstallmentAgreement?.frequency ?? "monthly" });
+    setInstallmentAdjustment({ action, only: true });
     requestAnimationFrame(() => document.getElementById("installment-balance-options")?.scrollIntoView({ block: "center", behavior: "smooth" }));
   };
 
   const addAccountingInvoiceInstallment = () => {
     const { installmentId, date, method, notes } = accountingInvoicePaymentDraft;
-    const { only, count, firstDate, frequency } = installmentAdjustment;
+    const { only } = installmentAdjustment;
     const action = showInstallmentOptions ? installmentAdjustment.action : "keep";
     const amount = enteredInstallmentAmount;
     if (!only && (!Number.isFinite(amount) || amount <= 0)) {
@@ -1294,11 +1289,9 @@ ${folderCustomers
     };
     const payments = only ? previousPayments : [...previousPayments, entry];
     if (action !== "keep" && agreement) {
-      const result = changeInstallmentBalance(agreement, payments, action !== "reschedule"
-        ? { action, installmentId }
-        : { action, installmentId: installmentId || undefined, count: Number(count), firstDate, frequency, id: "rescheduled-" + Date.now() });
+      const result = changeInstallmentBalance(agreement, payments, { action, installmentId });
       if (!result) {
-        showToast(action !== "reschedule" ? "لا يوجد قسط لاحق عليه مبلغ متبقٍ." : "حدد تاريخاً صحيحاً وعدداً مناسباً من الأقساط.");
+        showToast("لا يوجد قسط لاحق عليه مبلغ متبقٍ.");
         return;
       }
       setAccountingInvoiceExtrasDraft(current => ({ ...current, installmentAgreement: result.agreement, installmentPayments: result.payments }));
@@ -1306,56 +1299,27 @@ ${folderCustomers
       updateAccountingInvoiceExtrasDraft("installmentPayments", payments);
     }
     setAccountingInvoicePaymentDraft(current => ({ ...current, amount: "", notes: "", installmentId: "" }));
-    setInstallmentAdjustment(current => ({ ...current, action: "keep", only: false, firstDate: "" }));
+    setInstallmentAdjustment(current => ({ ...current, action: "keep", only: false }));
     showToast("تم تحديث المعاينة. اضغط «حفظ التغييرات» للتثبيت.");
   };
 
-  const createAccountingInvoiceInstallmentAgreement = () => {
+  const renderInstallmentEditor = () => {
     const invoiceTotal = accountingDraftRows.reduce((sum, row) => sum + (row.isSeparator ? 0 : (Number(row.total) || (Number(row.quantity) || 0) * (Number(row.unitPrice) || 0))), 0);
     const rawDiscount = Number(accountingInvoiceExtrasDraft.discountValue) || 0;
     const discountAmount = Math.min(invoiceTotal, accountingInvoiceExtrasDraft.discountMode === "percentage" ? invoiceTotal * Math.min(100, Math.max(0, rawDiscount)) / 100 : Math.max(0, rawDiscount));
-    const netTotal = Math.max(0, invoiceTotal - discountAmount);
-    const downPayment = Math.max(0, Number(installmentAgreementDownPayment) || 0);
-    const count = Number(installmentAgreementCount);
-    if (invoiceTotal <= 0) { showToast("أضف بنوداً بمبلغ صحيح قبل إنشاء اتفاقية التقسيط."); return; }
-    if (!Number.isInteger(count) || count < 2 || count > 60) { showToast("حدد عدد أقساط من 2 إلى 60."); return; }
-    if (!installmentAgreementFirstDate) { showToast("حدد تاريخ استحقاق أول قسط."); return; }
-    if (downPayment >= netTotal) { showToast("يجب أن يكون المبلغ المقسط أكبر من صفر وأقل من صافي الفاتورة."); return; }
-
-    const financedAmount = netTotal - downPayment;
-    const firstDate = new Date(`${installmentAgreementFirstDate}T12:00:00`);
-    const installments = Array.from({ length: count }, (_, index) => {
-      let due = new Date(firstDate);
-      if (installmentAgreementFrequency === "weekly") due.setDate(firstDate.getDate() + index * 7);
-      else {
-        const monthIndex = firstDate.getMonth() + index;
-        const year = firstDate.getFullYear() + Math.floor(monthIndex / 12);
-        const month = monthIndex % 12;
-        const lastDay = new Date(year, month + 1, 0).getDate();
-        due = new Date(year, month, Math.min(firstDate.getDate(), lastDay), 12);
-      }
-      const amount = index === count - 1 ? financedAmount - Math.floor(financedAmount / count) * (count - 1) : Math.floor(financedAmount / count);
-      const dueDate = `${due.getFullYear()}-${String(due.getMonth() + 1).padStart(2, "0")}-${String(due.getDate()).padStart(2, "0")}`;
-      return { id: `agreement-${Date.now()}-${index + 1}`, dueDate, amount };
-    });
-    const agreement: AccountingInvoiceInstallmentAgreement = {
-      id: `installment-agreement-${Date.now()}`,
-      createdAt: new Date().toISOString(),
-      invoiceTotal,
-      discountAmount,
-      netTotal,
-      downPayment,
-      financedAmount,
-      installmentCount: count,
-      frequency: installmentAgreementFrequency,
-      firstDueDate: installmentAgreementFirstDate,
-      installments,
-    };
-    updateAccountingInvoiceExtrasDraft("installmentAgreement", agreement);
-    setAccountingInvoicePaymentDraft(current => ({ ...current, amount: "", installmentId: "" }));
-    setInstallmentAdjustment(current => ({ ...current, action: "keep", only: false, firstDate: "" }));
-    setIsInstallmentAgreementFormOpen(false);
-    showToast("تم إنشاء اتفاقية التقسيط. احفظ تفاصيل الفاتورة لتثبيتها.");
+    return <InstallmentPlanEditor
+      agreement={displayedInstallmentAgreement}
+      payments={accountingInvoiceExtrasDraft.installmentPayments || []}
+      invoiceTotal={invoiceTotal} discountAmount={discountAmount}
+      onClose={() => setIsInstallmentAgreementFormOpen(false)}
+      onApply={(installmentAgreement, installmentPayments) => {
+        setAccountingInvoiceExtrasDraft(current => ({ ...current, installmentAgreement, installmentPayments }));
+        setAccountingInvoicePaymentDraft(current => ({ ...current, amount: "", installmentId: "" }));
+        setInstallmentAdjustment(current => ({ ...current, action: "keep", only: false }));
+        setIsInstallmentAgreementFormOpen(false);
+        showToast("اضغط حفظ التغييرات لتثبيت جدول الأقساط.");
+      }}
+    />;
   };
 
   const uploadAccountingInvoiceAttachments = async (event: React.ChangeEvent<HTMLInputElement>) => {
@@ -5617,31 +5581,12 @@ ${folderCustomers
                                     <div className="flex flex-wrap items-center justify-between gap-2">
                                       <div><h4 className="font-extrabold text-indigo-950">اتفاقية التقسيط</h4><p className="mt-1 text-xs text-indigo-800">أنشئ جدول استحقاق مرتبطاً بهذه القائمة الحسابية واحفظه مع تفاصيل الفاتورة.</p></div>
                                       <button type="button" onClick={() => {
-                                        const current = accountingInvoiceExtrasDraft.installmentAgreement;
-                                        if (current) {
-                                          setInstallmentAgreementCount(String(current.installmentCount));
-                                          setInstallmentAgreementFrequency(current.frequency);
-                                          setInstallmentAgreementFirstDate(current.firstDueDate);
-                                          setInstallmentAgreementDownPayment(String(current.downPayment));
-                                        }
                                         setIsInstallmentAgreementFormOpen(value => !value);
                                       }} className="inline-flex items-center gap-2 rounded-xl bg-indigo-700 px-4 py-2.5 text-sm font-extrabold text-white shadow-sm hover:bg-indigo-800">
                                         <Plus className="h-4 w-4" />{accountingInvoiceExtrasDraft.installmentAgreement ? "تعديل اتفاقية التقسيط" : "إضافة اتفاقية تقسيط"}
                                       </button>
                                     </div>
-                                    {isInstallmentAgreementFormOpen && <div className="space-y-3 rounded-xl border border-indigo-100 bg-white p-3">
-                                      <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
-                                        <label className="space-y-1 text-sm font-semibold text-slate-700">عدد الأقساط<input type="number" min="2" max="60" step="1" value={installmentAgreementCount} onChange={event => setInstallmentAgreementCount(event.target.value)} className="w-full rounded-xl border border-slate-200 px-3 py-2.5 font-normal" /></label>
-                                        <label className="space-y-1 text-sm font-semibold text-slate-700">تكرار القسط<select value={installmentAgreementFrequency} onChange={event => setInstallmentAgreementFrequency(event.target.value as "weekly" | "monthly")} className="w-full rounded-xl border border-slate-200 px-3 py-2.5 font-normal"><option value="monthly">شهري</option><option value="weekly">أسبوعي</option></select></label>
-                                        <label className="space-y-1 text-sm font-semibold text-slate-700">أول استحقاق<input type="date" value={installmentAgreementFirstDate} onChange={event => setInstallmentAgreementFirstDate(event.target.value)} className="w-full rounded-xl border border-slate-200 px-3 py-2.5 font-normal" /></label>
-                                        <label className="space-y-1 text-sm font-semibold text-slate-700">الدفعة المقدمة (د.ع)<input type="number" min="0" step="1" value={installmentAgreementDownPayment} onChange={event => setInstallmentAgreementDownPayment(event.target.value)} className="w-full rounded-xl border border-slate-200 px-3 py-2.5 font-normal" /></label>
-                                      </div>
-                                      <p className="rounded-lg bg-slate-50 p-3 text-xs leading-5 text-slate-600">يُحسب مبلغ التقسيط من إجمالي القائمة بعد الخصم والدفعة المقدمة، ويُوزع المتبقي على الأقساط؛ يضاف فرق التقريب إلى القسط الأخير.</p>
-                                      <div className="flex flex-wrap gap-2">
-                                        <button type="button" onClick={createAccountingInvoiceInstallmentAgreement} className="rounded-xl bg-indigo-700 px-4 py-2.5 text-sm font-bold text-white">إنشاء الاتفاقية والجدول</button>
-                                        <button type="button" onClick={() => setIsInstallmentAgreementFormOpen(false)} className="rounded-xl border border-slate-300 bg-white px-4 py-2.5 text-sm font-bold text-slate-700">إلغاء</button>
-                                      </div>
-                                    </div>}
+                                    {isInstallmentAgreementFormOpen && renderInstallmentEditor()}
                                     {installmentPreview.blocked && <p role="status" className="text-sm text-amber-800">تعذّر توزيع الزيادة على الجدول الحالي.</p>}
                                     {!installmentPreview.blocked && displayedInstallmentAgreement !== accountingInvoiceExtrasDraft.installmentAgreement && (
                                       <p role="status" className="text-sm font-bold text-indigo-800">معاينة مؤقتة للأقساط بعد تعديل المجموع. احفظ التغييرات لتثبيت الجدول وتفعيل التسديد.</p>
@@ -5668,9 +5613,12 @@ ${folderCustomers
                                           }));
                                           showToast("تم تعديل الموعد مؤقتاً. اضغط حفظ التغييرات للتثبيت.");
                                         }}
-                                        onReschedule={() => openInstallmentAdjustment("reschedule")}
+                                        onReschedule={() => {
+                                          setIsInstallmentAgreementFormOpen(true);
+                                          requestAnimationFrame(() => document.getElementById("installment-plan")?.scrollIntoView({ block: "start" }));
+                                        }}
                                         onPay={(installmentId, remaining) => {
-                                          setInstallmentAdjustment({ action: "keep", only: false, count: "2", firstDate: "", frequency: displayedInstallmentAgreement.frequency });
+                                          setInstallmentAdjustment({ action: "keep", only: false });
                                           setAccountingInvoicePaymentDraft(current => ({ ...current, installmentId, amount: String(remaining), notes: "" }));
                                           const field = document.getElementById("accounting-invoice-payment-amount");
                                           requestAnimationFrame(() => {
@@ -5708,7 +5656,7 @@ ${folderCustomers
                                           ? ({
                                             carry: "ترحيل المتبقي للقسط التالي",
                                             distribute: "توزيع على الأقساط المتبقية الأخرى",
-                                            reschedule: "إعادة جدولة الباقي",
+
                                             keep: "إبقاء الباقي على نفس القسط",
                                           })[installmentAdjustment.action]
                                           : "شنسوي بالمبلغ المتبقّي؟"}
@@ -5746,19 +5694,6 @@ ${folderCustomers
                                           </ul>
                                         </div>
                                       )}
-                                      {installmentAdjustment.action === "reschedule" && <>
-                                        {!selectedInstallment && <p>كل المتبقي على الفاتورة <strong>{(invoiceInstallmentBalance / 100).toLocaleString("en-US")} د.ع</strong></p>}
-                                        <div className="grid gap-2 sm:grid-cols-3">
-                                          <label>عدد الأقساط<input className="block w-full rounded-lg border p-2" type="number" min="1" max="60" value={installmentAdjustment.count}
-                                            onChange={e => setInstallmentAdjustment(current => ({ ...current, count: e.target.value }))} /></label>
-                                          <label>أول استحقاق<input className="block w-full rounded-lg border p-2" type="date" value={installmentAdjustment.firstDate}
-                                            onChange={e => setInstallmentAdjustment(current => ({ ...current, firstDate: e.target.value }))} /></label>
-                                          <label>التكرار<select className="block w-full rounded-lg border p-2" value={installmentAdjustment.frequency}
-                                            onChange={e => setInstallmentAdjustment(current => ({ ...current, frequency: e.target.value === "weekly" ? "weekly" : "monthly" }))}>
-                                            <option value="monthly">شهري</option><option value="weekly">أسبوعي</option>
-                                          </select></label>
-                                        </div>
-                                      </>}
                                     </fieldset>
                                   )}
                                   <div className="my-2 flex flex-wrap gap-2">
