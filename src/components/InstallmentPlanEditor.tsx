@@ -2,7 +2,7 @@ import { useState } from "react";
 import type { AccountingInvoiceInstallmentAgreement as Agreement, AccountingInvoicePaymentEntry as Payment, InstallmentPlanStep as Step } from "../types";
 import { allocateInstallmentPayments, changeInstallmentBalance, visibleInstallments } from "./AccountingInstallmentSchedule";
 
-type Mode = "simple" | "flexible" | "stages";
+type Mode = "simple" | "flexible";
 
 const step = (count = 1): Step => ({ count: String(count), amount: "", every: "1", unit: "months", date: "" });
 const format = (amount: number) => amount.toLocaleString("en-US", { maximumFractionDigits: 2 });
@@ -23,7 +23,7 @@ function advance(start: string, every: number, unit: string) {
   return Number.isFinite(date.getTime()) && date.getUTCFullYear() <= 9999 ? iso(date) : "";
 }
 
-export function buildInstallmentPlan(steps: Step[], mode: Mode, start: string, balance: number) {
+export function buildInstallmentPlan(steps: Step[], mode: Mode | "stages", start: string, balance: number) {
   const rows: { amount: number; dueDate: string }[] = [];
   let previous = start;
   for (const item of steps) {
@@ -45,7 +45,7 @@ export function buildInstallmentPlan(steps: Step[], mode: Mode, start: string, b
 }
 
 const field = "mt-1 w-full min-w-0 rounded-lg border border-slate-200 bg-white p-2 text-slate-900";
-const modes = { simple: "بسيط", flexible: "مرن", stages: "متعدد المراحل" };
+const modes = { simple: "بسيط", flexible: "مرن" };
 
 export function InstallmentPlanEditor({ agreement, payments, invoiceTotal, discountAmount, onApply, onClose }: {
   agreement?: Agreement; payments: Payment[]; invoiceTotal: number; discountAmount: number;
@@ -55,7 +55,8 @@ export function InstallmentPlanEditor({ agreement, payments, invoiceTotal, disco
   const existing = agreement ? visibleInstallments(allocateInstallmentPayments(agreement, payments)) : [];
   const open = existing.filter(row => row.remaining > 0);
   const retained = existing.filter(row => row.allocated > 0 || row.balanceAction === "carry" || row.balanceAction === "distribute").length;
-  const saved = agreement?.planSettings;
+  // Open legacy stages from the actual outstanding rows, preserving amounts and dates.
+  const saved = agreement?.planSettings?.mode === "stages" ? undefined : agreement?.planSettings;
   const savedRows = saved && buildInstallmentPlan(saved.steps, saved.mode, saved.start,
     open.reduce((sum, row) => sum + cents(row.remaining), 0));
   const matching = savedRows?.length === open.length && savedRows?.every((row, i) =>
@@ -66,7 +67,6 @@ export function InstallmentPlanEditor({ agreement, payments, invoiceTotal, disco
   const [plans, setPlans] = useState<Record<Mode, Step[]>>({
     simple: [{ ...step(open.length || 3), date: open[0]?.dueDate ?? today, unit: agreement?.frequency === "weekly" ? "weeks" : "months" }],
     flexible: open.length ? open.map(row => ({ ...step(), amount: String(row.remaining), date: row.dueDate })) : [step(), step()],
-    stages: [step(2), step(2)],
     ...(matching ? { [matching.mode]: matching.steps } : {}),
   });
   const steps = plans[mode];
@@ -123,7 +123,7 @@ export function InstallmentPlanEditor({ agreement, payments, invoiceTotal, disco
       const offset = mode === "flexible" ? i : steps.slice(0, i).reduce((sum, part) => sum + Number(part.count), 0);
       return <div key={i} className="space-y-2 rounded-xl bg-slate-50 p-3">
         {mode !== "simple" && <div className="flex justify-between font-bold">
-          <span>{mode === "flexible" ? "القسط" : "المرحلة"} {mode === "flexible" ? retained + i + 1 : i + 1}</span>
+          <span>القسط {retained + i + 1}</span>
           {steps.length > 1 && <button type="button" className="text-rose-700" onClick={() => replace(steps.filter((_, j) => i !== j))}>حذف</button>}
         </div>}
         <div className={mode === "flexible"
@@ -143,7 +143,7 @@ export function InstallmentPlanEditor({ agreement, payments, invoiceTotal, disco
       </div>;
     })}
     {mode !== "simple" && steps.length < 60 && <button type="button" className="font-bold text-indigo-700" onClick={() => replace([...steps, step()])}>
-      {mode === "flexible" ? "+ إضافة قسط" : "+ إضافة مرحلة"}
+      + إضافة قسط
     </button>}
     <p className="font-bold">معاينة الأقساط · {rows.length}</p>
     <ol className="max-h-52 divide-y overflow-auto">{rows.map((row, i) => <li key={i} className="flex justify-between gap-1 py-2">
