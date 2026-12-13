@@ -5651,6 +5651,12 @@ ${folderCustomers
                                         agreement={displayedInstallmentAgreement}
                                         payments={accountingInvoiceExtrasDraft.installmentPayments || []}
                                         paymentDisabled={!adjustmentAvailable}
+                                        onCorrect={updated => {
+                                          updateAccountingInvoiceExtrasDraft("installmentPayments", updated);
+                                          setAccountingInvoicePaymentDraft(current => ({ ...current, amount: "", installmentId: "", notes: "" }));
+                                          setInstallmentAdjustment(current => ({ ...current, only: false, action: "keep" }));
+                                          showToast("تم تصحيح الدفعة مؤقتاً. اضغط حفظ التغييرات للتثبيت.");
+                                        }}
                                         onAdjust={openInstallmentAdjustment}
                                         onDateChange={(id, dueDate) => {
                                           const updated = changeInstallmentBalance(displayedInstallmentAgreement,
@@ -5701,7 +5707,7 @@ ${folderCustomers
                                           ? ({
                                             carry: "ترحيل المتبقي للقسط التالي",
                                             distribute: "توزيع على الأقساط المتبقية الأخرى",
-                                            reschedule: selectedInstallment ? "إعادة تقسيط المتبقي من هذا القسط" : "إعادة جدولة الباقي",
+                                            reschedule: "إعادة جدولة الباقي",
                                             keep: "إبقاء الباقي على نفس القسط",
                                           })[installmentAdjustment.action]
                                           : "شنسوي بالمبلغ المتبقّي؟"}

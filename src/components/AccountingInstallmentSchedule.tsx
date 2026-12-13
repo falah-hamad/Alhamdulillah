@@ -119,11 +119,16 @@ export function changeInstallmentBalance(
       : { ...agreement, installmentCount: count, firstDueDate: firstDate, frequency };
   }
 
-  // Pin existing general payments to their original rows before moving any balances.
+  return { agreement: { ...agreement, installments }, payments: pinPayments(agreement, payments) };
+}
+
+// Preserve how older invoice-wide receipts were allocated before changing a row.
+function pinPayments(agreement: AccountingInvoiceInstallmentAgreement, payments: AccountingInvoicePaymentEntry[]) {
+  const rows = allocateInstallmentPayments(agreement, payments);
   const ids = new Set(rows.map(row => row.id));
   const alreadyPinned = payments.filter(payment => payment.installmentAllocations || (payment.installmentId && ids.has(payment.installmentId)));
   let preceding = allocateInstallmentPayments({ ...agreement, installments: rows }, alreadyPinned);
-  const pinnedPayments = payments.map(payment => {
+  return payments.map(payment => {
     if (alreadyPinned.includes(payment)) return payment;
     alreadyPinned.push(payment);
     const current = allocateInstallmentPayments({ ...agreement, installments: rows }, alreadyPinned);
@@ -137,7 +142,36 @@ export function changeInstallmentBalance(
     preceding = current;
     return { ...payment, installmentAllocations: allocations };
   });
-  return { agreement: { ...agreement, installments }, payments: pinnedPayments };
+
+}
+
+function paymentPortion(payment: AccountingInvoicePaymentEntry, installmentId: string) {
+  if (!payment.installmentAllocations) return payment.installmentId === installmentId ? payment.amount : 0;
+  return payment.installmentAllocations.find(split => split.installmentId === installmentId)?.amount ?? 0;
+}
+
+export function correctInstallmentPayment(
+  agreement: AccountingInvoiceInstallmentAgreement, payments: AccountingInvoicePaymentEntry[],
+  installmentId: string, paymentId: string, amount: number,
+) {
+  const pinned = pinPayments(agreement, payments);
+  const row = allocateInstallmentPayments(agreement, pinned).find(item => item.id === installmentId);
+  const payment = pinned.find(entry => entry.id === paymentId);
+  if (!row || !payment || !Number.isFinite(amount) || amount <= 0 || amount !== toMinorUnits(amount) / 100) return null;
+  const previous = paymentPortion(payment, installmentId);
+  const delta = toMinorUnits(amount) - toMinorUnits(previous);
+  if (previous <= 0 || delta > toMinorUnits(row.remaining) || delta === 0) return null;
+  const updated = pinned.map(entry => {
+    if (entry !== payment) return entry;
+    const corrected = { ...entry, amount: (toMinorUnits(entry.amount) + delta) / 100 };
+    if (entry.installmentAllocations) {
+      corrected.installmentAllocations = entry.installmentAllocations.map(split =>
+        split.installmentId === installmentId ? { ...split, amount } : split);
+    }
+    return corrected;
+  });
+  const after = allocateInstallmentPayments(agreement, updated).find(item => item.id === installmentId);
+  return after?.allocated === row.allocated + delta ? updated : null;
 }
 
 // Older agreements retain zero-value placeholders for replaced installments.
@@ -149,12 +183,13 @@ export function visibleInstallments<T extends ReturnType<typeof allocateInstallm
     .sort((left, right) => generation(left.id) - generation(right.id) || left.dueDate.localeCompare(right.dueDate));
 }
 
-export function AccountingInstallmentSchedule({ agreement, payments, onPay, paymentDisabled, onAdjust, onReschedule, onDateChange }: {
+export function AccountingInstallmentSchedule({ agreement, payments, onPay, paymentDisabled, onAdjust, onReschedule, onDateChange, onCorrect }: {
   agreement: AccountingInvoiceInstallmentAgreement;
   payments: AccountingInvoicePaymentEntry[];
   onPay?: (id: string, remaining: number) => void;
   paymentDisabled?: boolean;
-  onAdjust?: (action: "carry" | "distribute" | "reschedule", id: string) => void;
+  onCorrect?: (updated: AccountingInvoicePaymentEntry[]) => void;
+  onAdjust?: (action: "carry" | "distribute", id: string) => void;
   onDateChange?: (id: string, date: string) => void;
   onReschedule?: () => void;
 }) {
@@ -184,9 +219,16 @@ export function AccountingInstallmentSchedule({ agreement, payments, onPay, paym
   const hold = useRef<ReturnType<typeof setTimeout> | null>(null);
   const suppressClick = useRef(false);
   const [selectedId, setSelectedId] = useState("");
+  const [correction, setCorrection] = useState<{ id: string; amount: string } | null>(null);
   const [newDate, setNewDate] = useState("");
   const selectedIndex = rows.findIndex(row => row.id === selectedId);
   const selected = rows[selectedIndex];
+  const receipts = selected?.paid ? pinPayments(agreement, payments)
+    .map(entry => ({ entry, portion: paymentPortion(entry, selectedId) }))
+    .filter(receipt => receipt.portion > 0) : [];
+  const receipt = receipts.find(item => item.entry.id === correction?.id);
+  const revised = correction && receipt && selected && !paymentDisabled
+    ? correctInstallmentPayment(agreement, payments, selectedId, correction.id, Number(correction.amount)) : null;
   const canMove = rows.slice(selectedIndex + 1).some(row => row.remaining > 0);
   const stopHold = () => {
     if (hold.current !== null) clearTimeout(hold.current);
@@ -195,6 +237,7 @@ export function AccountingInstallmentSchedule({ agreement, payments, onPay, paym
   useEffect(() => stopHold, []);
   const openActions = (row: typeof rows[number]) => {
     stopHold();
+    setCorrection(null);
     setSelectedId(row.id);
     setNewDate(row.dueDate);
     dialog.current?.showModal();
@@ -228,7 +271,44 @@ export function AccountingInstallmentSchedule({ agreement, payments, onPay, paym
             <strong>المتبقي {amountFormat.format(selected.remaining)} د.ع</strong>
             {!!selected.movedAmount && <p>المبلغ المنقول من القسط {amountFormat.format(selected.movedAmount)} د.ع</p>}
           </div>
-          {selected.remaining > 0 && !paymentDisabled && <>
+          {receipts.length > 0 && onCorrect && !paymentDisabled && (
+            correction ? <div className="space-y-3">
+              <h6 className="font-bold">إعادة التسديد</h6>
+              {receipts.length > 1 && <label className="block">اختر الدفعة المطلوب تصحيحها
+                <select className="mt-1 w-full rounded-lg border p-2" value={correction.id}
+                  onChange={event => {
+                    const choice = receipts.find(item => item.entry.id === event.target.value);
+                    if (choice) setCorrection({ id: choice.entry.id, amount: String(choice.portion) });
+                  }}>
+                  {receipts.map(({ entry, portion }, index) => (
+                    <option key={entry.id} value={entry.id}>{index + 1} · {entry.date} · {amountFormat.format(portion)} د.ع {entry.method} {entry.notes}</option>
+                  ))}
+                </select>
+              </label>}
+              {receipt && <>
+                <p>الدفعة المسجّلة لهذا القسط يوم <bdi>{receipt.entry.date}</bdi> · {amountFormat.format(receipt.portion)} د.ع</p>
+                <label className="block">المبلغ الصحيح لهذه الدفعة (د.ع)
+                  <input type="number" inputMode="decimal" min="0.01" step="0.01" value={correction.amount}
+                    className="mt-1 w-full rounded-lg border p-3" onFocus={event => event.target.select()}
+                    onChange={event => setCorrection({ ...correction, amount: event.target.value })} />
+                </label>
+                <p>أقصى مبلغ لهذه الدفعة {amountFormat.format(receipt.portion + selected.remaining)} د.ع</p>
+                {revised && <p className="font-bold text-indigo-800">المتبقي بعد التصحيح {amountFormat.format(selected.remaining + receipt.portion - Number(correction.amount))} د.ع</p>}
+                <p>أدخل المبلغ الكامل للدفعة. يثبت التصحيح عند حفظ التغييرات.</p>
+                <button type="button" disabled={!revised} className="w-full rounded-xl bg-blue-600 p-3 font-bold text-white disabled:opacity-50"
+                  onClick={() => {
+                    if (!revised) return;
+                    dialog.current?.close();
+                    onCorrect(revised);
+                  }}>تطبيق التصحيح</button>
+              </>}
+              <button type="button" className={actionStyle} onClick={() => setCorrection(null)}>إلغاء التصحيح</button>
+            </div> : <button type="button" className={actionStyle} onClick={() => {
+              const last = receipts[receipts.length - 1];
+              setCorrection({ id: last.entry.id, amount: String(last.portion) });
+            }}>إعادة التسديد</button>
+          )}
+          {!correction && selected.remaining > 0 && !paymentDisabled && <>
             {onPay && <button type="button" className="w-full rounded-xl bg-blue-600 p-3 font-bold text-white"
               onClick={() => { dialog.current?.close(); onPay(selected.id, selected.remaining); }}>تسجيل تسديد</button>}
             {selected.paid > 0 && <>
@@ -238,8 +318,6 @@ export function AccountingInstallmentSchedule({ agreement, payments, onPay, paym
                 <button type="button" className={actionStyle} onClick={() => { dialog.current?.close(); onAdjust("distribute", selected.id); }}>توزيع على الأقساط المتبقية الأخرى</button>
               </>}
             </>}
-            {onAdjust && <button type="button" className={actionStyle}
-              onClick={() => { dialog.current?.close(); onAdjust("reschedule", selected.id); }}>إعادة تقسيط المتبقي من هذا القسط</button>}
             {onDateChange && <div className="pt-2">
               <label>تغيير موعد الاستحقاق
                 <input type="date" value={newDate} onChange={event => setNewDate(event.target.value)}

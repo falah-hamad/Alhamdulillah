@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { allocateInstallmentPayments, changeInstallmentBalance, visibleInstallments } from "../src/components/AccountingInstallmentSchedule";
+import { correctInstallmentPayment, allocateInstallmentPayments, changeInstallmentBalance, visibleInstallments } from "../src/components/AccountingInstallmentSchedule";
 import type { AccountingInvoiceInstallmentAgreement, AccountingInvoicePaymentEntry } from "../src/types";
 
 const agreement: AccountingInvoiceInstallmentAgreement = {
@@ -109,4 +109,22 @@ test("rescheduling a single row preserves other outstanding amounts and receipts
   assert.deepEqual(rows.map(row => row.remaining), [0, 0, 100000, 20000, 20000]);
   assert.equal(rows[1].allocated, 6000000);
   assert.equal(rows[2].dueDate, agreement.installments[2].dueDate);
+});
+
+test("correct a saved receipt without adding a payment, including a fully paid row", () => {
+  const original = [{ id: "saved", installmentId: "2", amount: 75000, date: "2026-12-12" }];
+  const fixed = correctInstallmentPayment(agreement, original, "2", "saved", 100000);
+  assert.deepEqual(fixed, [{ ...original[0], amount: 100000 }]);
+  assert.equal(original[0].amount, 75000);
+  assert.ok(fixed);
+  assert.deepEqual(correctInstallmentPayment(agreement, fixed, "2", "saved", 75000), original);
+  assert.equal(correctInstallmentPayment(agreement, original, "2", "saved", 100001), null);
+  assert.equal(correctInstallmentPayment(agreement, original, "1", "saved", 40000), null);
+});
+
+test("correcting part of a shared receipt preserves the other installments and payments", () => {
+  const fixed = correctInstallmentPayment(agreement, payments, "2", "first", 70000);
+  assert.ok(fixed);
+  assert.deepEqual(fixed.map(item => item.amount), [170000, 30000]);
+  assert.deepEqual(allocateInstallmentPayments(agreement, fixed).map(row => row.remaining), [0, 0, 100000]);
 });
