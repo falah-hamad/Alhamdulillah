@@ -126,9 +126,7 @@ export function InstallmentPlanEditor({ agreement, payments, invoiceTotal, disco
           <span>القسط {retained + i + 1}</span>
           {steps.length > 1 && <button type="button" className="text-rose-700" onClick={() => replace(steps.filter((_, j) => i !== j))}>حذف</button>}
         </div>}
-        <div className={mode === "flexible"
-          ? "grid grid-cols-[minmax(5rem,1fr)_minmax(2.5rem,0.5fr)_minmax(4rem,0.8fr)_minmax(8.5rem,1.4fr)] gap-1 overflow-x-auto whitespace-nowrap text-xs sm:gap-2 sm:text-base [&>label]:min-w-0 [&_input]:block [&_select]:block [&_input]:h-11 [&_select]:h-11 [&_input]:px-1 [&_select]:px-1"
-          : "grid grid-cols-2 gap-2 sm:grid-cols-4"}>
+        <div className="grid grid-cols-[minmax(5rem,1fr)_minmax(2.5rem,0.5fr)_minmax(4rem,0.8fr)_minmax(8.5rem,1.4fr)] gap-1 overflow-x-auto whitespace-nowrap text-xs sm:gap-2 sm:text-base [&>label]:min-w-0 [&_input]:block [&_select]:block [&_input]:h-11 [&_select]:h-11 [&_input]:px-1 [&_select]:px-1">
           {mode !== "flexible" && <label>عدد الأقساط<input className={field} type="number" min="1" max="60" value={item.count} onChange={e => update(i, { count: e.target.value })} /></label>}
           {mode !== "simple" && <label>مبلغ القسط<input className={field} type="number" min="0" value={item.amount} onChange={e => update(i, { amount: e.target.value })} /></label>}
           <label>{mode === "flexible" ? "بعد" : "كل"}<input className={field} type="number" min="1" value={item.every}
@@ -136,7 +134,7 @@ export function InstallmentPlanEditor({ agreement, payments, invoiceTotal, disco
           <label>المدة<select className={field} value={item.unit} onChange={e => update(i, { unit: e.target.value, ...(mode !== "simple" && { date: "" }) })}>
             <option value="days">يوم</option><option value="weeks">أسبوع</option><option value="months">شهر</option><option value="years">سنة</option>
           </select></label>
-          <label className={mode === "flexible" ? "" : "col-span-2"}>{mode === "flexible" ? "تاريخ الاستحقاق" : "أول استحقاق " + (item.date ? "(محدد)" : "(تلقائي)")}
+          <label>{mode === "flexible" ? "تاريخ الاستحقاق" : "أول استحقاق"}
             <input className={field} type="date" value={item.date || rows[offset]?.dueDate || ""} onChange={e => update(i, { date: e.target.value })} />
           </label>
         </div>
