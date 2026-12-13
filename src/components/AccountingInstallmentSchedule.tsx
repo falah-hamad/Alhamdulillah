@@ -150,6 +150,16 @@ function paymentPortion(payment: AccountingInvoicePaymentEntry, installmentId: s
   return payment.installmentAllocations.find(split => split.installmentId === installmentId)?.amount ?? 0;
 }
 
+export function cancelInstallmentPayment(
+  agreement: AccountingInvoiceInstallmentAgreement, payments: AccountingInvoicePaymentEntry[],
+  installmentId: string, paymentId: string,
+) {
+  const pinned = pinPayments(agreement, payments);
+  const receipt = pinned.find(entry => entry.id === paymentId);
+  if (!receipt || paymentPortion(receipt, installmentId) <= 0) return null;
+  return pinned.filter(entry => entry !== receipt);
+}
+
 export function correctInstallmentPayment(
   agreement: AccountingInvoiceInstallmentAgreement, payments: AccountingInvoicePaymentEntry[],
   installmentId: string, paymentId: string, amount: number,
@@ -183,12 +193,13 @@ export function visibleInstallments<T extends ReturnType<typeof allocateInstallm
     .sort((left, right) => generation(left.id) - generation(right.id) || left.dueDate.localeCompare(right.dueDate));
 }
 
-export function AccountingInstallmentSchedule({ agreement, payments, onPay, paymentDisabled, onAdjust, onReschedule, onDateChange, onCorrect }: {
+export function AccountingInstallmentSchedule({ agreement, payments, onPay, paymentDisabled, onAdjust, onReschedule, onDateChange, customerName, onPaymentChange }: {
   agreement: AccountingInvoiceInstallmentAgreement;
   payments: AccountingInvoicePaymentEntry[];
   onPay?: (id: string, remaining: number) => void;
   paymentDisabled?: boolean;
-  onCorrect?: (updated: AccountingInvoicePaymentEntry[]) => void;
+  customerName?: string;
+  onPaymentChange?: (updated: AccountingInvoicePaymentEntry[], action: "correct" | "cancel") => void;
   onAdjust?: (action: "carry" | "distribute", id: string) => void;
   onDateChange?: (id: string, date: string) => void;
   onReschedule?: () => void;
@@ -219,7 +230,7 @@ export function AccountingInstallmentSchedule({ agreement, payments, onPay, paym
   const hold = useRef<ReturnType<typeof setTimeout> | null>(null);
   const suppressClick = useRef(false);
   const [selectedId, setSelectedId] = useState("");
-  const [correction, setCorrection] = useState<{ id: string; amount: string } | null>(null);
+  const [correction, setCorrection] = useState<{ id: string; amount: string; cancel?: boolean } | null>(null);
   const [newDate, setNewDate] = useState("");
   const selectedIndex = rows.findIndex(row => row.id === selectedId);
   const selected = rows[selectedIndex];
@@ -227,7 +238,9 @@ export function AccountingInstallmentSchedule({ agreement, payments, onPay, paym
     .map(entry => ({ entry, portion: paymentPortion(entry, selectedId) }))
     .filter(receipt => receipt.portion > 0) : [];
   const receipt = receipts.find(item => item.entry.id === correction?.id);
-  const revised = correction && receipt && selected && !paymentDisabled
+  const cancellation = correction?.cancel && receipt && !paymentDisabled
+    ? cancelInstallmentPayment(agreement, payments, selectedId, receipt.entry.id) : null;
+  const revised = correction && !correction.cancel && receipt && selected && !paymentDisabled
     ? correctInstallmentPayment(agreement, payments, selectedId, correction.id, Number(correction.amount)) : null;
   const canMove = rows.slice(selectedIndex + 1).some(row => row.remaining > 0);
   const stopHold = () => {
@@ -271,21 +284,41 @@ export function AccountingInstallmentSchedule({ agreement, payments, onPay, paym
             <strong>المتبقي {amountFormat.format(selected.remaining)} د.ع</strong>
             {!!selected.movedAmount && <p>المبلغ المنقول من القسط {amountFormat.format(selected.movedAmount)} د.ع</p>}
           </div>
-          {receipts.length > 0 && onCorrect && !paymentDisabled && (
+          {receipts.length > 0 && onPaymentChange && !paymentDisabled && (
             correction ? <div className="space-y-3">
-              <h6 className="font-bold">إعادة التسديد</h6>
-              {receipts.length > 1 && <label className="block">اختر الدفعة المطلوب تصحيحها
+              <h6 className="font-bold">{correction.cancel ? "إلغاء التسديد" : "إعادة التسديد"}</h6>
+              {receipts.length > 1 && <label className="block">اختر الدفعة
                 <select className="mt-1 w-full rounded-lg border p-2" value={correction.id}
                   onChange={event => {
                     const choice = receipts.find(item => item.entry.id === event.target.value);
-                    if (choice) setCorrection({ id: choice.entry.id, amount: String(choice.portion) });
+                    if (choice) setCorrection({ ...correction, id: choice.entry.id, amount: String(choice.portion) });
                   }}>
+                  {correction.cancel && <option value="" disabled>اختر الدفعة المراد إلغاؤها</option>}
                   {receipts.map(({ entry, portion }, index) => (
                     <option key={entry.id} value={entry.id}>{index + 1} · {entry.date} · {amountFormat.format(portion)} د.ع {entry.method} {entry.notes}</option>
                   ))}
                 </select>
               </label>}
-              {receipt && <>
+              {correction.cancel && receipt && cancellation && (
+                <div className="space-y-2 rounded-xl bg-rose-50 p-3 text-rose-950">
+                  <p>العميل <strong>{customerName}</strong></p>
+                  <p>تاريخ التسديد <bdi>{receipt.entry.date}</bdi> {receipt.entry.method}</p>
+                  {receipt.entry.notes && <p>{receipt.entry.notes}</p>}
+                  <p>هل تريد إلغاء الدفعة كاملة بمبلغ <strong>{amountFormat.format(receipt.entry.amount)} د.ع</strong>؟</p>
+                  {receipt.entry.amount !== receipt.portion && <p>هذه الدفعة موزّعة. يشمل الإلغاء كامل الدفعة على كل الأقساط المرتبطة بها.</p>}
+                  {visibleInstallments(allocateInstallmentPayments(agreement, cancellation)).map((row, index) =>
+                    row.remaining !== rows[index]?.remaining && (
+                      <p key={row.id}>المتبقي على القسط {index + 1} بعد الإلغاء <strong>{amountFormat.format(row.remaining)} د.ع</strong></p>
+                    ))}
+                  <p>يثبت الإلغاء عند الضغط على «حفظ التغييرات».</p>
+                  <button type="button" className="w-full rounded-xl bg-rose-700 p-3 font-bold text-white"
+                    onClick={() => {
+                      dialog.current?.close();
+                      onPaymentChange(cancellation, "cancel");
+                    }}>تأكيد إلغاء التسديد</button>
+                </div>
+              )}
+              {!correction.cancel && receipt && <>
                 <p>الدفعة المسجّلة لهذا القسط يوم <bdi>{receipt.entry.date}</bdi> · {amountFormat.format(receipt.portion)} د.ع</p>
                 <label className="block">المبلغ الصحيح لهذه الدفعة (د.ع)
                   <input type="number" inputMode="decimal" min="0.01" step="0.01" value={correction.amount}
@@ -299,14 +332,20 @@ export function AccountingInstallmentSchedule({ agreement, payments, onPay, paym
                   onClick={() => {
                     if (!revised) return;
                     dialog.current?.close();
-                    onCorrect(revised);
+                    onPaymentChange(revised, "correct");
                   }}>تطبيق التصحيح</button>
               </>}
-              <button type="button" className={actionStyle} onClick={() => setCorrection(null)}>إلغاء التصحيح</button>
-            </div> : <button type="button" className={actionStyle} onClick={() => {
-              const last = receipts[receipts.length - 1];
-              setCorrection({ id: last.entry.id, amount: String(last.portion) });
-            }}>إعادة التسديد</button>
+              <button type="button" className={actionStyle} onClick={() => setCorrection(null)}>{correction.cancel ? "رجوع" : "إلغاء التصحيح"}</button>
+            </div> : <>
+              <button type="button" className={actionStyle} onClick={() => {
+                const last = receipts[receipts.length - 1];
+                setCorrection({ id: last.entry.id, amount: String(last.portion) });
+              }}>إعادة التسديد</button>
+              <button type="button" className="w-full rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-start font-semibold text-rose-700"
+                onClick={() => setCorrection({ id: receipts.length === 1 ? receipts[0].entry.id : "", amount: "", cancel: true })}>
+                إلغاء التسديد
+              </button>
+            </>
           )}
           {!correction && selected.remaining > 0 && !paymentDisabled && <>
             {onPay && <button type="button" className="w-full rounded-xl bg-blue-600 p-3 font-bold text-white"

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { correctInstallmentPayment, allocateInstallmentPayments, changeInstallmentBalance, visibleInstallments } from "../src/components/AccountingInstallmentSchedule";
+import { cancelInstallmentPayment, correctInstallmentPayment, allocateInstallmentPayments, changeInstallmentBalance, visibleInstallments } from "../src/components/AccountingInstallmentSchedule";
 import type { AccountingInvoiceInstallmentAgreement, AccountingInvoicePaymentEntry } from "../src/types";
 
 const agreement: AccountingInvoiceInstallmentAgreement = {
@@ -127,4 +127,16 @@ test("correcting part of a shared receipt preserves the other installments and p
   assert.ok(fixed);
   assert.deepEqual(fixed.map(item => item.amount), [170000, 30000]);
   assert.deepEqual(allocateInstallmentPayments(agreement, fixed).map(row => row.remaining), [0, 0, 100000]);
+});
+
+test("cancel one receipt and keep the other receipts pinned to their original rows", () => {
+  const result = cancelInstallmentPayment(agreement, payments, "2", "second");
+  assert.ok(result);
+  assert.deepEqual(allocateInstallmentPayments(agreement, result).map(row => row.remaining), [0, 70000, 100000]);
+  assert.equal(cancelInstallmentPayment(agreement, result, "2", "second"), null);
+  assert.equal(cancelInstallmentPayment(agreement, payments, "1", "second"), null);
+  const shared = cancelInstallmentPayment(agreement, payments, "1", "first");
+  assert.ok(shared);
+  assert.deepEqual(allocateInstallmentPayments(agreement, shared).map(row => row.remaining), [100000, 70000, 100000]);
+  assert.equal(payments.length, 2);
 });

@@ -5651,11 +5651,12 @@ ${folderCustomers
                                         agreement={displayedInstallmentAgreement}
                                         payments={accountingInvoiceExtrasDraft.installmentPayments || []}
                                         paymentDisabled={!adjustmentAvailable}
-                                        onCorrect={updated => {
+                                        customerName={selectedCustomer.name}
+                                        onPaymentChange={(updated, action) => {
                                           updateAccountingInvoiceExtrasDraft("installmentPayments", updated);
                                           setAccountingInvoicePaymentDraft(current => ({ ...current, amount: "", installmentId: "", notes: "" }));
                                           setInstallmentAdjustment(current => ({ ...current, only: false, action: "keep" }));
-                                          showToast("تم تصحيح الدفعة مؤقتاً. اضغط حفظ التغييرات للتثبيت.");
+                                          showToast(action === "cancel" ? "اضغط حفظ التغييرات لتثبيت إلغاء التسديد." : "تم تصحيح الدفعة مؤقتاً. اضغط حفظ التغييرات للتثبيت.");
                                         }}
                                         onAdjust={openInstallmentAdjustment}
                                         onDateChange={(id, dueDate) => {
