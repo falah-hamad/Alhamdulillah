@@ -1,4 +1,4 @@
-import { Pencil, Trash2, Wallet, Bookmark, ArrowLeft, Split, CalendarPlus, CalendarDays, X } from "lucide-react";
+import { Pencil, Trash2, Wallet, Coins, ChevronLeft, CalendarDays, X } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import type { AccountingInvoiceInstallmentAgreement, AccountingInvoicePaymentEntry } from "../types";
 
@@ -198,15 +198,14 @@ export function visibleInstallments<T extends ReturnType<typeof allocateInstallm
     .sort((left, right) => generation(left.id) - generation(right.id) || left.dueDate.localeCompare(right.dueDate));
 }
 
-export function AccountingInstallmentSchedule({ agreement, payments, onPay, paymentDisabled, onAdjust, onSplit, onReschedule, onDateChange, customerName, onPaymentChange }: {
+export function AccountingInstallmentSchedule({ agreement, payments, onPay, paymentDisabled, onBalanceChange, onReschedule, onDateChange, customerName, onPaymentChange }: {
   agreement: AccountingInvoiceInstallmentAgreement;
   payments: AccountingInvoicePaymentEntry[];
   onPay?: (id: string, remaining: number) => void;
   paymentDisabled?: boolean;
   customerName?: string;
   onPaymentChange?: (updated: AccountingInvoicePaymentEntry[], action: "correct" | "cancel") => void;
-  onSplit?: (updated: { agreement: AccountingInvoiceInstallmentAgreement; payments: AccountingInvoicePaymentEntry[] }) => void;
-  onAdjust?: (action: "carry" | "distribute", id: string) => void;
+  onBalanceChange?: (updated: { agreement: AccountingInvoiceInstallmentAgreement; payments: AccountingInvoicePaymentEntry[] }) => void;
   onDateChange?: (id: string, date: string) => void;
   onReschedule?: () => void;
 }) {
@@ -237,7 +236,8 @@ export function AccountingInstallmentSchedule({ agreement, payments, onPay, paym
   const suppressClick = useRef(false);
   const [selectedId, setSelectedId] = useState("");
   const [correction, setCorrection] = useState<{ id: string; amount: string; cancel?: boolean } | null>(null);
-  const [splitDate, setSplitDate] = useState<string | null>(null);
+  const [splitDate, setSplitDate] = useState("");
+  const [choice, setChoice] = useState<"keep" | "carry" | "distribute" | "split" | null>(null);
   const lastDue = rows.reduce((last, row) => row.dueDate > last ? row.dueDate : last, "");
   const [newDate, setNewDate] = useState("");
   const selectedIndex = rows.findIndex(row => row.id === selectedId);
@@ -250,7 +250,30 @@ export function AccountingInstallmentSchedule({ agreement, payments, onPay, paym
     ? cancelInstallmentPayment(agreement, payments, selectedId, receipt.entry.id) : null;
   const revised = correction && !correction.cancel && receipt && selected && !paymentDisabled
     ? correctInstallmentPayment(agreement, payments, selectedId, correction.id, Number(correction.amount)) : null;
-  const canMove = rows.slice(selectedIndex + 1).some(row => row.remaining > 0);
+  const following = rows.slice(selectedIndex + 1).filter(row => row.remaining > 0);
+  const targets = choice === "carry" ? following.slice(0, 1) : choice === "distribute" ? following : [];
+  const additions = selected && targets.length ? splitInstallmentRemainder(selected.remaining, targets) : null;
+  const canApply = selected?.isPartial && !paymentDisabled && (choice === "keep" ||
+    (choice === "split" ? splitDate > lastDue : targets.length > 0));
+  const applyBalance = () => {
+    if (!canApply || !selected || !choice || !onBalanceChange) return;
+    if (choice !== "keep") {
+      const result = changeInstallmentBalance(agreement, payments, choice === "split" ? {
+        action: "reschedule", installmentId: selected.id, count: 1, firstDate: splitDate,
+        frequency: "monthly", id: "rescheduled-" + Date.now(),
+      } : { action: choice, installmentId: selected.id });
+      if (!result) return;
+      onBalanceChange(result);
+    }
+    dialog.current?.close();
+  };
+  const returnToActions = () => { setChoice(null); setSplitDate(""); };
+  useEffect(() => {
+    if (dialog.current?.open) {
+      dialog.current.scrollTop = 0;
+      dialog.current.querySelector<HTMLElement>(choice ? "input:checked" : "[data-balance]")?.focus({ preventScroll: true });
+    }
+  }, [!!choice]);
   const stopHold = () => {
     if (hold.current !== null) clearTimeout(hold.current);
     hold.current = null;
@@ -259,7 +282,8 @@ export function AccountingInstallmentSchedule({ agreement, payments, onPay, paym
   const openActions = (row: typeof rows[number]) => {
     stopHold();
     setCorrection(null);
-    setSplitDate(null);
+    setSplitDate("");
+    setChoice(null);
     setSelectedId(row.id);
     setNewDate(row.dueDate);
     dialog.current?.showModal();
@@ -285,8 +309,50 @@ export function AccountingInstallmentSchedule({ agreement, payments, onPay, paym
         const box = event.currentTarget.getBoundingClientRect();
         if (event.clientX < box.left || event.clientX > box.right || event.clientY < box.top || event.clientY > box.bottom) event.currentTarget.close();
       }} onClose={() => setSelectedId("")}
-        aria-label="إجراءات القسط" className="m-auto max-h-[85dvh] overflow-y-auto overscroll-contain w-[96%] max-w-sm rounded-3xl bg-white border border-slate-200 p-4 sm:p-5 text-right font-sans text-sm shadow-2xl backdrop:bg-slate-900/20">
-        {selected && <div className="space-y-1.5">
+        onCancel={event => { if (choice) { event.preventDefault(); returnToActions(); } }}
+        aria-label={choice ? "إجراءات المبلغ المتبقي" : "إجراءات القسط"} className="m-auto max-h-[85dvh] overflow-y-auto overscroll-contain w-[96%] max-w-sm rounded-3xl bg-white border border-slate-200 p-4 sm:p-5 text-right font-sans text-sm shadow-2xl backdrop:bg-slate-900/20">
+        {selected && choice && <div className="space-y-3">
+          <div className="flex items-center justify-between">
+            <h5 className="text-base font-extrabold">إجراءات المبلغ المتبقي</h5>
+            <button type="button" aria-label="إغلاق" className="p-2" onClick={returnToActions}><X size={18} /></button>
+          </div>
+          <div className="rounded-xl bg-violet-100 p-3 text-center text-violet-950">
+            المتبقي من القسط {selectedIndex + 1}
+            <strong className="block text-lg">{amountFormat.format(selected.remaining)} د.ع</strong>
+          </div>
+          <fieldset className="min-w-0 divide-y divide-slate-100">
+            <legend className="sr-only">اختر إجراءً واحداً</legend>
+            {([
+              ["keep", "إبقاء الباقي على نفس القسط"],
+              ["carry", "ترحيل الباقي للقسط التالي"],
+              ["distribute", "توزيع الباقي على الأقساط المتبقية الأخرى"],
+              ["split", "تحويل الباقي إلى قسط جديد"],
+            ] as const).map(([value, label]) => {
+              const disabled = !following.length && (value === "carry" || value === "distribute");
+              return <label key={value} className={`flex items-center gap-3 rounded-xl px-3 py-3 font-semibold ${choice === value ? "bg-violet-50 text-violet-950" : ""} ${disabled ? "text-slate-400" : "cursor-pointer"}`}>
+                <input type="radio" name="remainder-choice" className="size-5 shrink-0 accent-violet-700" disabled={disabled}
+                  checked={choice === value} onChange={() => setChoice(value)} />{label}
+              </label>;
+            })}
+          </fieldset>
+          {!following.length && <p className="text-xs text-slate-600">لا توجد أقساط لاحقة غير مسدّدة للترحيل أو التوزيع.</p>}
+          {additions && <div className="rounded-xl bg-slate-50 p-3">
+            <strong>المبالغ بعد {choice === "carry" ? "الترحيل" : "التوزيع"}</strong>
+            {targets.map(row => <p key={row.id} className="flex justify-between gap-2 py-1">
+              <span>القسط {rows.indexOf(row) + 1}</span>
+              <b>{amountFormat.format((toMinorUnits(row.amount) + (additions.get(row.id) ?? 0)) / 100)} د.ع</b>
+            </p>)}
+          </div>}
+          {choice === "split" && <label className="block">موعد القسط الجديد بعد آخر استحقاق <bdi>{lastDue}</bdi>
+            <input type="date" min={lastDue} value={splitDate} onChange={e => setSplitDate(e.target.value)} className="mt-1 block w-full min-w-0 rounded-lg border p-2" />
+            {splitDate && splitDate <= lastDue && <span role="alert">اختر تاريخاً بعد آخر قسط.</span>}
+          </label>}
+          <div className="flex gap-2">
+            <button type="button" className="flex-1 rounded-xl bg-indigo-700 py-3 font-bold text-white disabled:opacity-40" disabled={!canApply} onClick={applyBalance}>تطبيق الإجراء</button>
+            <button type="button" className="flex-1 rounded-xl border border-indigo-700 py-3 font-bold" onClick={returnToActions}>إلغاء</button>
+          </div>
+        </div>}
+        {selected && !choice && <div className="space-y-1.5">
           <div className="border-b border-slate-100 px-3 py-2 text-xs text-slate-500">
             <div className="flex items-center justify-between">
               <div>
@@ -367,35 +433,13 @@ export function AccountingInstallmentSchedule({ agreement, payments, onPay, paym
           {!correction && selected.remaining > 0 && !paymentDisabled && <>
             {onPay && <button type="button" className={actionStyle + " !text-blue-600"}
               onClick={() => { dialog.current?.close(); onPay(selected.id, selected.remaining); }}><Wallet aria-hidden="true" className="text-blue-600" />{selected.isPartial ? "إكمال التسديد" : "تسجيل تسديد"}</button>}
-            {selected.paid > 0 && <>
-              <button type="button" className={actionStyle} onClick={() => dialog.current?.close()}><Bookmark aria-hidden="true" className="text-amber-600" />إبقاء الباقي على نفس القسط</button>
-              {onAdjust && canMove && <>
-                <button type="button" className={actionStyle} onClick={() => { dialog.current?.close(); onAdjust("carry", selected.id); }}><ArrowLeft aria-hidden="true" className="text-blue-600" />ترحيل الباقي للقسط التالي</button>
-                <button type="button" className={actionStyle} onClick={() => { dialog.current?.close(); onAdjust("distribute", selected.id); }}><Split aria-hidden="true" className="text-violet-600" />توزيع على الأقساط المتبقية الأخرى</button>
-              </>}
-              {onSplit && (splitDate === null ?
-                <button type="button" className={actionStyle} onClick={() => setSplitDate("")}><CalendarPlus aria-hidden="true" className="text-emerald-600" />تحويل الباقي إلى قسط جديد</button>
-                : <div className="space-y-2 rounded-xl bg-indigo-50 p-3">
-                  <strong>قسط جديد بمبلغ {amountFormat.format(selected.remaining)} د.ع</strong>
-                  <label className="block">موعد القسط الجديد بعد آخر استحقاق <bdi>{lastDue}</bdi>
-                    <input type="date" min={lastDue} value={splitDate} onChange={e => setSplitDate(e.target.value)}
-                      className="mt-1 block w-full rounded-lg border p-2" />
-                  </label>
-                  {splitDate && splitDate <= lastDue && <p role="alert">اختر تاريخاً بعد آخر قسط.</p>}
-                  <button type="button" className="w-full rounded-lg bg-indigo-700 p-2 text-white disabled:opacity-40"
-                    disabled={!splitDate || splitDate <= lastDue} onClick={() => {
-                      if (!selected.isPartial || !splitDate || splitDate <= lastDue) return;
-                      const result = changeInstallmentBalance(agreement, payments, {
-                        action: "reschedule", installmentId: selected.id, count: 1, firstDate: splitDate,
-                        frequency: "monthly", id: "rescheduled-" + Date.now(),
-                      });
-                      if (!result) return;
-                      dialog.current?.close();
-                      onSplit(result);
-                    }}>إضافة القسط الجديد</button>
-                  <button type="button" className={actionStyle} onClick={() => setSplitDate(null)}>تراجع</button>
-                </div>)}
-            </>}
+            {selected.isPartial && onBalanceChange && (
+              <button type="button" data-balance className={actionStyle + " bg-violet-50 !text-violet-900"} onClick={() => setChoice("keep")}>
+                <Coins className="text-violet-600" aria-hidden="true" />
+                <span>إجراءات المبلغ المتبقي<small className="block text-slate-600">{amountFormat.format(selected.remaining)} د.ع</small></span>
+                <ChevronLeft className="ms-auto text-violet-600" aria-hidden="true" />
+              </button>
+            )}
             {onDateChange && <details>
               <summary className={actionStyle + " cursor-pointer list-none [&::-webkit-details-marker]:hidden"}><CalendarDays aria-hidden="true" className="text-indigo-600" />تغيير موعد الاستحقاق</summary>
               <label className="block px-4"><span className="sr-only">موعد الاستحقاق</span>
