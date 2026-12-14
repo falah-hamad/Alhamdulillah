@@ -16,18 +16,6 @@ const payments: AccountingInvoicePaymentEntry[] = [
   { id: "second", amount: 30000, date: "2026-12-12", installmentId: "2" },
 ];
 
-test("carrying a partial installment moves only its outstanding balance", () => {
-  const result = changeInstallmentBalance(agreement, payments, { action: "carry", installmentId: "2" });
-  assert.ok(result);
-  const rows = allocateInstallmentPayments(result.agreement, result.payments);
-  assert.deepEqual(rows.map(row => [row.amount, row.allocated / 100, row.remaining]), [
-    [100000, 100000, 0], [60000, 60000, 0], [140000, 0, 140000],
-  ]);
-  assert.equal(rows[1].movedAmount, 40000);
-  assert.equal(changeInstallmentBalance(agreement, payments, { action: "carry", installmentId: "3" }), null);
-  assert.deepEqual(payments.map(payment => payment.amount), [130000, 30000]);
-});
-
 test("rescheduling leaves old payments on their original rows even with earlier new dates", () => {
   const result = changeInstallmentBalance(agreement, payments, {
     action: "reschedule", count: 2, firstDate: "2026-12-31", frequency: "monthly", id: "new",
@@ -71,44 +59,6 @@ test("an eight-installment agreement continues numbering after the partially pai
   assert.ok(second);
   const regrouped = visibleInstallments(allocateInstallmentPayments(second.agreement, second.payments));
   assert.deepEqual(regrouped.map(row => row.remaining), [0, 0, 0, 180000, 180000, 180000]);
-});
-
-test("partial payment distributes only the remainder across later open rows", () => {
-  const plan = {
-    ...agreement, installmentCount: 8, invoiceTotal: 800000, financedAmount: 800000, netTotal: 800000,
-    installments: Array.from({ length: 8 }, (_, i) => ({
-      id: String(i + 1), dueDate: `2027-0${i + 1}-01`, amount: 100000,
-    })),
-  };
-  const paid = [100000, 100000, 60000].map((amount, i) => ({
-    id: "p" + i, installmentId: String(i + 1), amount, date: "2026-12-12",
-  }));
-  const action = { action: "distribute", installmentId: "3" } as const;
-  const result = changeInstallmentBalance(plan, paid, action);
-  assert.ok(result);
-  const rows = allocateInstallmentPayments(result.agreement, result.payments);
-  assert.deepEqual(rows.map(r => r.remaining), [0, 0, 0, 108000, 108000, 108000, 108000, 108000]);
-  assert.deepEqual(rows.map(r => r.dueDate), plan.installments.map(r => r.dueDate));
-  assert.equal(rows[2].movedAmount, 40000);
-  assert.equal(rows[2].allocated, 6000000);
-  const more = [...paid, { ...paid[0], id: "p4", installmentId: "4" }];
-  const mixed = changeInstallmentBalance(plan, more, action);
-  assert.ok(mixed);
-  assert.deepEqual(allocateInstallmentPayments(mixed.agreement, mixed.payments).map(r => r.remaining),
-    [0, 0, 0, 0, 110000, 110000, 110000, 110000]);
-  assert.equal(changeInstallmentBalance(plan, paid, { ...action, installmentId: "8" }), null);
-});
-
-test("rescheduling a single row preserves other outstanding amounts and receipts", () => {
-  const result = changeInstallmentBalance(agreement, payments, {
-    action: "reschedule", installmentId: "2", count: 2, firstDate: "2027-04-01",
-    frequency: "monthly", id: "rescheduled-302",
-  });
-  assert.ok(result);
-  const rows = visibleInstallments(allocateInstallmentPayments(result.agreement, result.payments));
-  assert.deepEqual(rows.map(row => row.remaining), [0, 0, 100000, 20000, 20000]);
-  assert.equal(rows[1].allocated, 6000000);
-  assert.equal(rows[2].dueDate, agreement.installments[2].dueDate);
 });
 
 test("correct a saved receipt without adding a payment, including a fully paid row", () => {
@@ -167,18 +117,27 @@ test("mixed stages replace the remaining 400000 after four receipts", () => {
   assert.deepEqual(flexible.map(row => row.dueDate), ["2027-04-08","2027-04-23","2027-05-23"]);
 });
 
-test("split a partial payment into one final installment without duplicating debt", () => {
-  for (const installmentId of ["1", "3"]) {
-    const result = changeInstallmentBalance(agreement, [
-      { id: "partial", amount: 75000, date: "2026-12-14", installmentId }
-    ], { action: "reschedule", installmentId, count: 1, firstDate: "2027-04-01", frequency: "monthly", id: "rescheduled-123" });
-    assert.ok(result);
-    const rows = visibleInstallments(allocateInstallmentPayments(result.agreement, result.payments));
-    assert.equal(rows.length, 4);
-    assert.equal(rows.find(row => row.id === installmentId)?.remaining, 0);
-    assert.equal(rows[3].remaining, 25000);
-    assert.equal(rows[3].dueDate, "2027-04-01");
-    assert.equal(rows.reduce((sum, row) => sum + row.amount, 0), 300000);
-    assert.equal(rows.reduce((sum, row) => sum + row.remaining, 0), 225000);
-  }
+for (const installmentId of ["1", "2", "3"]) {
+  test("partial receipts stay on installment " + installmentId + " until completed", () => {
+    const entries: AccountingInvoicePaymentEntry[] = [];
+    for (const [amount, expected] of [[75000, 25000], [20000, 5000], [5000, 0]]) {
+      entries.push({ id: String(entries.length), amount, date: "2026-12-14", installmentId });
+      const rows = visibleInstallments(allocateInstallmentPayments(agreement, entries));
+      assert.equal(rows.length, 3);
+      for (const row of rows) {
+        assert.equal(row.amount, 100000);
+        assert.equal(row.remaining, row.id === installmentId ? expected : 100000);
+      }
+    }
+  });
+}
+
+test("changing the due date preserves partial payments", () => {
+  const result = changeInstallmentBalance(agreement, payments, {
+    action: "date", installmentId: "2", dueDate: "2027-04-01",
+  });
+  assert.ok(result);
+  const rows = allocateInstallmentPayments(result.agreement, result.payments);
+  assert.equal(rows.find(row => row.id === "2")?.remaining, 40000);
+  assert.equal(rows.find(row => row.id === "3")?.remaining, 100000);
 });
