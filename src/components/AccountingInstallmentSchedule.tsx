@@ -197,13 +197,14 @@ export function visibleInstallments<T extends ReturnType<typeof allocateInstallm
     .sort((left, right) => generation(left.id) - generation(right.id) || left.dueDate.localeCompare(right.dueDate));
 }
 
-export function AccountingInstallmentSchedule({ agreement, payments, onPay, paymentDisabled, onAdjust, onReschedule, onDateChange, customerName, onPaymentChange }: {
+export function AccountingInstallmentSchedule({ agreement, payments, onPay, paymentDisabled, onAdjust, onSplit, onReschedule, onDateChange, customerName, onPaymentChange }: {
   agreement: AccountingInvoiceInstallmentAgreement;
   payments: AccountingInvoicePaymentEntry[];
   onPay?: (id: string, remaining: number) => void;
   paymentDisabled?: boolean;
   customerName?: string;
   onPaymentChange?: (updated: AccountingInvoicePaymentEntry[], action: "correct" | "cancel") => void;
+  onSplit?: (updated: { agreement: AccountingInvoiceInstallmentAgreement; payments: AccountingInvoicePaymentEntry[] }) => void;
   onAdjust?: (action: "carry" | "distribute", id: string) => void;
   onDateChange?: (id: string, date: string) => void;
   onReschedule?: () => void;
@@ -235,6 +236,8 @@ export function AccountingInstallmentSchedule({ agreement, payments, onPay, paym
   const suppressClick = useRef(false);
   const [selectedId, setSelectedId] = useState("");
   const [correction, setCorrection] = useState<{ id: string; amount: string; cancel?: boolean } | null>(null);
+  const [splitDate, setSplitDate] = useState<string | null>(null);
+  const lastDue = rows.reduce((last, row) => row.dueDate > last ? row.dueDate : last, "");
   const [newDate, setNewDate] = useState("");
   const selectedIndex = rows.findIndex(row => row.id === selectedId);
   const selected = rows[selectedIndex];
@@ -255,6 +258,7 @@ export function AccountingInstallmentSchedule({ agreement, payments, onPay, paym
   const openActions = (row: typeof rows[number]) => {
     stopHold();
     setCorrection(null);
+    setSplitDate(null);
     setSelectedId(row.id);
     setNewDate(row.dueDate);
     dialog.current?.showModal();
@@ -360,6 +364,28 @@ export function AccountingInstallmentSchedule({ agreement, payments, onPay, paym
                 <button type="button" className={actionStyle} onClick={() => { dialog.current?.close(); onAdjust("carry", selected.id); }}>ترحيل الباقي للقسط التالي</button>
                 <button type="button" className={actionStyle} onClick={() => { dialog.current?.close(); onAdjust("distribute", selected.id); }}>توزيع على الأقساط المتبقية الأخرى</button>
               </>}
+              {onSplit && (splitDate === null ?
+                <button type="button" className={actionStyle} onClick={() => setSplitDate("")}>تحويل الباقي إلى قسط جديد</button>
+                : <div className="space-y-2 rounded-xl bg-indigo-50 p-3">
+                  <strong>قسط جديد بمبلغ {amountFormat.format(selected.remaining)} د.ع</strong>
+                  <label className="block">موعد القسط الجديد بعد آخر استحقاق <bdi>{lastDue}</bdi>
+                    <input type="date" min={lastDue} value={splitDate} onChange={e => setSplitDate(e.target.value)}
+                      className="mt-1 block w-full rounded-lg border p-2" />
+                  </label>
+                  {splitDate && splitDate <= lastDue && <p role="alert">اختر تاريخاً بعد آخر قسط.</p>}
+                  <button type="button" className="w-full rounded-lg bg-indigo-700 p-2 text-white disabled:opacity-40"
+                    disabled={!splitDate || splitDate <= lastDue} onClick={() => {
+                      if (!selected.isPartial || !splitDate || splitDate <= lastDue) return;
+                      const result = changeInstallmentBalance(agreement, payments, {
+                        action: "reschedule", installmentId: selected.id, count: 1, firstDate: splitDate,
+                        frequency: "monthly", id: "rescheduled-" + Date.now(),
+                      });
+                      if (!result) return;
+                      dialog.current?.close();
+                      onSplit(result);
+                    }}>إضافة القسط الجديد</button>
+                  <button type="button" className={actionStyle} onClick={() => setSplitDate(null)}>تراجع</button>
+                </div>)}
             </>}
             {onDateChange && <div className="pt-2">
               <label>تغيير موعد الاستحقاق
