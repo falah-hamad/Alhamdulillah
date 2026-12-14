@@ -1,3 +1,4 @@
+import { Pencil, Trash2, Wallet, Bookmark, ArrowLeft, Split, CalendarPlus, CalendarDays, X } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import type { AccountingInvoiceInstallmentAgreement, AccountingInvoicePaymentEntry } from "../types";
 
@@ -263,7 +264,7 @@ export function AccountingInstallmentSchedule({ agreement, payments, onPay, paym
     setNewDate(row.dueDate);
     dialog.current?.showModal();
   };
-  const actionStyle = "w-full rounded-xl border border-slate-200 bg-white px-4 py-3 text-start font-semibold text-slate-800 hover:bg-indigo-50";
+  const actionStyle = "w-full flex items-center gap-2 px-4 py-3 text-start text-sm font-bold rounded-xl hover:bg-slate-100 text-slate-700 [&>svg]:size-5 [&>svg]:shrink-0";
   const outstandingCount = rows.filter(row => row.remaining > 0).length;
   return (
     <div className="space-y-4 rounded-xl border border-indigo-100 bg-white p-3" dir="rtl">
@@ -279,17 +280,25 @@ export function AccountingInstallmentSchedule({ agreement, payments, onPay, paym
           </button>
         )}
       </div>
-      <dialog ref={dialog} onClose={() => setSelectedId("")}
-        aria-label="إجراءات القسط" className="m-auto max-h-[85dvh] w-[92%] max-w-md rounded-2xl bg-white p-4 text-sm shadow-xl backdrop:bg-slate-950/40">
-        {selected && <div className="space-y-2">
-          <div className="flex items-center justify-between">
-            <h5 className="text-lg font-bold">إجراءات القسط {selectedIndex + 1}</h5>
-            <button type="button" className="p-2" onClick={() => dialog.current?.close()}>إغلاق</button>
-          </div>
-          <div className="space-y-1 rounded-xl bg-indigo-50 p-3 text-indigo-950">
-            <p>تاريخ الاستحقاق <bdi>{selected.dueDate}</bdi></p>
-            <p>المسدّد {amountFormat.format(selected.paid)} د.ع</p>
-            <strong>المتبقي {amountFormat.format(selected.remaining)} د.ع</strong>
+      <dialog ref={dialog} dir="rtl" onClick={event => {
+        if (event.target !== event.currentTarget) return;
+        const box = event.currentTarget.getBoundingClientRect();
+        if (event.clientX < box.left || event.clientX > box.right || event.clientY < box.top || event.clientY > box.bottom) event.currentTarget.close();
+      }} onClose={() => setSelectedId("")}
+        aria-label="إجراءات القسط" className="m-auto max-h-[85dvh] overflow-y-auto overscroll-contain w-[96%] max-w-sm rounded-3xl bg-white border border-slate-200 p-4 sm:p-5 text-right font-sans text-sm shadow-2xl backdrop:bg-slate-900/20">
+        {selected && <div className="space-y-1.5">
+          <div className="border-b border-slate-100 px-3 py-2 text-xs text-slate-500">
+            <div className="flex items-center justify-between">
+              <div>
+                <span className="text-[10px] font-bold">إجراءات القسط</span>
+                <h5 className="font-black text-slate-800">القسط {selectedIndex + 1} · <bdi>{selected.dueDate}</bdi></h5>
+              </div>
+              <button type="button" aria-label="إغلاق" className="rounded-xl p-2 hover:bg-slate-100" onClick={() => dialog.current?.close()}><X size={18} /></button>
+            </div>
+            <div className="flex flex-wrap gap-x-3 gap-y-1">
+              <span>المسدّد {amountFormat.format(selected.paid)} د.ع</span>
+              <strong className="text-slate-800">المتبقي {amountFormat.format(selected.remaining)} د.ع</strong>
+            </div>
             {!!selected.movedAmount && <p>المبلغ المنقول من القسط {amountFormat.format(selected.movedAmount)} د.ع</p>}
           </div>
           {receipts.length > 0 && onPaymentChange && !paymentDisabled && (
@@ -348,24 +357,24 @@ export function AccountingInstallmentSchedule({ agreement, payments, onPay, paym
               <button type="button" className={actionStyle} onClick={() => {
                 const last = receipts[receipts.length - 1];
                 setCorrection({ id: last.entry.id, amount: String(last.portion) });
-              }}>إعادة التسديد</button>
-              <button type="button" className="w-full rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-start font-semibold text-rose-700"
+              }}><Pencil aria-hidden="true" className="text-blue-600" />إعادة التسديد</button>
+              <button type="button" className={actionStyle + " !text-rose-600"}
                 onClick={() => setCorrection({ id: receipts.length === 1 ? receipts[0].entry.id : "", amount: "", cancel: true })}>
-                إلغاء التسديد
+                <Trash2 aria-hidden="true" className="text-rose-600" />إلغاء التسديد
               </button>
             </>
           )}
           {!correction && selected.remaining > 0 && !paymentDisabled && <>
-            {onPay && <button type="button" className="w-full rounded-xl bg-blue-600 p-3 font-bold text-white"
-              onClick={() => { dialog.current?.close(); onPay(selected.id, selected.remaining); }}>{selected.isPartial ? "إكمال التسديد" : "تسجيل تسديد"}</button>}
+            {onPay && <button type="button" className={actionStyle + " !text-blue-600"}
+              onClick={() => { dialog.current?.close(); onPay(selected.id, selected.remaining); }}><Wallet aria-hidden="true" className="text-blue-600" />{selected.isPartial ? "إكمال التسديد" : "تسجيل تسديد"}</button>}
             {selected.paid > 0 && <>
-              <button type="button" className={actionStyle} onClick={() => dialog.current?.close()}>إبقاء الباقي على نفس القسط</button>
+              <button type="button" className={actionStyle} onClick={() => dialog.current?.close()}><Bookmark aria-hidden="true" className="text-amber-600" />إبقاء الباقي على نفس القسط</button>
               {onAdjust && canMove && <>
-                <button type="button" className={actionStyle} onClick={() => { dialog.current?.close(); onAdjust("carry", selected.id); }}>ترحيل الباقي للقسط التالي</button>
-                <button type="button" className={actionStyle} onClick={() => { dialog.current?.close(); onAdjust("distribute", selected.id); }}>توزيع على الأقساط المتبقية الأخرى</button>
+                <button type="button" className={actionStyle} onClick={() => { dialog.current?.close(); onAdjust("carry", selected.id); }}><ArrowLeft aria-hidden="true" className="text-blue-600" />ترحيل الباقي للقسط التالي</button>
+                <button type="button" className={actionStyle} onClick={() => { dialog.current?.close(); onAdjust("distribute", selected.id); }}><Split aria-hidden="true" className="text-violet-600" />توزيع على الأقساط المتبقية الأخرى</button>
               </>}
               {onSplit && (splitDate === null ?
-                <button type="button" className={actionStyle} onClick={() => setSplitDate("")}>تحويل الباقي إلى قسط جديد</button>
+                <button type="button" className={actionStyle} onClick={() => setSplitDate("")}><CalendarPlus aria-hidden="true" className="text-emerald-600" />تحويل الباقي إلى قسط جديد</button>
                 : <div className="space-y-2 rounded-xl bg-indigo-50 p-3">
                   <strong>قسط جديد بمبلغ {amountFormat.format(selected.remaining)} د.ع</strong>
                   <label className="block">موعد القسط الجديد بعد آخر استحقاق <bdi>{lastDue}</bdi>
@@ -387,14 +396,15 @@ export function AccountingInstallmentSchedule({ agreement, payments, onPay, paym
                   <button type="button" className={actionStyle} onClick={() => setSplitDate(null)}>تراجع</button>
                 </div>)}
             </>}
-            {onDateChange && <div className="pt-2">
-              <label>تغيير موعد الاستحقاق
+            {onDateChange && <details>
+              <summary className={actionStyle + " cursor-pointer list-none [&::-webkit-details-marker]:hidden"}><CalendarDays aria-hidden="true" className="text-indigo-600" />تغيير موعد الاستحقاق</summary>
+              <label className="block px-4"><span className="sr-only">موعد الاستحقاق</span>
                 <input type="date" value={newDate} onChange={event => setNewDate(event.target.value)}
                   className="mt-1 block w-full rounded-lg border p-2" />
               </label>
               {newDate && newDate !== selected.dueDate && <button type="button" className={actionStyle}
                 onClick={() => { dialog.current?.close(); onDateChange(selected.id, newDate); }}>تطبيق الموعد على القسط</button>}
-            </div>}
+            </details>}
           </>}
         </div>}
       </dialog>
