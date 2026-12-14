@@ -1276,12 +1276,6 @@ ${folderCustomers
       field?.select();
     });
   };
-  const openInstallmentAdjustment = (action: "carry" | "distribute", installmentId: string) => {
-    setAccountingInvoicePaymentDraft(current => ({ ...current, installmentId, amount: "" }));
-    setInstallmentAdjustment({ action, only: true });
-    paymentDialog.current?.showModal();
-  };
-
   const addAccountingInvoiceInstallment = () => {
     const { installmentId, date, method, notes } = accountingInvoicePaymentDraft;
     const { only } = installmentAdjustment;
@@ -5620,14 +5614,13 @@ ${folderCustomers
                                           setInstallmentAdjustment(current => ({ ...current, only: false, action: "keep" }));
                                           showToast(action === "cancel" ? "اضغط حفظ التغييرات لتثبيت إلغاء التسديد." : "تم تصحيح الدفعة مؤقتاً. اضغط حفظ التغييرات للتثبيت.");
                                         }}
-                                        onAdjust={openInstallmentAdjustment}
-                                      onSplit={updated => {
+                                        onBalanceChange={updated => {
                                         setAccountingInvoiceExtrasDraft(current => ({
                                           ...current, installmentAgreement: updated.agreement, installmentPayments: updated.payments,
                                         }));
                                         setAccountingInvoicePaymentDraft(current => ({ ...current, amount: "", installmentId: "", notes: "" }));
                                         setInstallmentAdjustment(current => ({ ...current, only: false, action: "keep" }));
-                                        showToast("أُضيف الباقي كقسط جديد مؤقتاً. اضغط حفظ التغييرات للتثبيت.");
+                                        showToast("تم تحديث جدول الأقساط مؤقتاً. اضغط حفظ التغييرات للتثبيت.");
                                       }}
                                         onDateChange={(id, dueDate) => {
                                           const updated = changeInstallmentBalance(displayedInstallmentAgreement,
