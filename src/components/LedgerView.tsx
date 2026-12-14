@@ -5604,6 +5604,14 @@ ${folderCustomers
                                           showToast(action === "cancel" ? "اضغط حفظ التغييرات لتثبيت إلغاء التسديد." : "تم تصحيح الدفعة مؤقتاً. اضغط حفظ التغييرات للتثبيت.");
                                         }}
                                         onAdjust={openInstallmentAdjustment}
+                                      onSplit={updated => {
+                                        setAccountingInvoiceExtrasDraft(current => ({
+                                          ...current, installmentAgreement: updated.agreement, installmentPayments: updated.payments,
+                                        }));
+                                        setAccountingInvoicePaymentDraft(current => ({ ...current, amount: "", installmentId: "", notes: "" }));
+                                        setInstallmentAdjustment(current => ({ ...current, only: false, action: "keep" }));
+                                        showToast("أُضيف الباقي كقسط جديد مؤقتاً. اضغط حفظ التغييرات للتثبيت.");
+                                      }}
                                         onDateChange={(id, dueDate) => {
                                           const updated = changeInstallmentBalance(displayedInstallmentAgreement,
                                             accountingInvoiceExtrasDraft.installmentPayments || [], { action: "date", installmentId: id, dueDate });
