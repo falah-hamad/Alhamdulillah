@@ -166,3 +166,19 @@ test("mixed stages replace the remaining 400000 after four receipts", () => {
   const flexible = buildInstallmentPlan(stages, "flexible", "2027-04-01", 17500000);
   assert.deepEqual(flexible.map(row => row.dueDate), ["2027-04-08","2027-04-23","2027-05-23"]);
 });
+
+test("split a partial payment into one final installment without duplicating debt", () => {
+  for (const installmentId of ["1", "3"]) {
+    const result = changeInstallmentBalance(agreement, [
+      { id: "partial", amount: 75000, date: "2026-12-14", installmentId }
+    ], { action: "reschedule", installmentId, count: 1, firstDate: "2027-04-01", frequency: "monthly", id: "rescheduled-123" });
+    assert.ok(result);
+    const rows = visibleInstallments(allocateInstallmentPayments(result.agreement, result.payments));
+    assert.equal(rows.length, 4);
+    assert.equal(rows.find(row => row.id === installmentId)?.remaining, 0);
+    assert.equal(rows[3].remaining, 25000);
+    assert.equal(rows[3].dueDate, "2027-04-01");
+    assert.equal(rows.reduce((sum, row) => sum + row.amount, 0), 300000);
+    assert.equal(rows.reduce((sum, row) => sum + row.remaining, 0), 225000);
+  }
+});
