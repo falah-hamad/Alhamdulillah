@@ -217,7 +217,7 @@ export function AccountingInstallmentSchedule({ agreement, payments, onPay, paym
     const status = remaining === 0 ? "مسدّد بالكامل" : paid > 0
       ? (overdue ? "مسدّد جزئياً ومتأخر" : "مسدّد جزئياً")
       : (overdue ? "متأخر" : "بانتظار التسديد");
-    return { ...item, paid, status };
+    return { ...item, paid, status, isPartial: paid > 0 && remaining > 0 };
   });
   const totalPaid = toMinorUnits(agreement.downPayment) + totalPayments;
   const summary = [
@@ -353,7 +353,7 @@ export function AccountingInstallmentSchedule({ agreement, payments, onPay, paym
           )}
           {!correction && selected.remaining > 0 && !paymentDisabled && <>
             {onPay && <button type="button" className="w-full rounded-xl bg-blue-600 p-3 font-bold text-white"
-              onClick={() => { dialog.current?.close(); onPay(selected.id, selected.remaining); }}>تسجيل تسديد</button>}
+              onClick={() => { dialog.current?.close(); onPay(selected.id, selected.remaining); }}>{selected.isPartial ? "إكمال التسديد" : "تسجيل تسديد"}</button>}
             {selected.paid > 0 && <>
               <button type="button" className={actionStyle} onClick={() => dialog.current?.close()}>إبقاء الباقي على نفس القسط</button>
               {onAdjust && canMove && <>
@@ -419,10 +419,10 @@ export function AccountingInstallmentSchedule({ agreement, payments, onPay, paym
                 </td>
                 {onPay && <td className="p-2">
                   <button type="button" disabled={paymentDisabled || row.remaining <= 0}
-                    aria-label={`تسديد القسط ${index + 1}`}
+                    aria-label={`${row.isPartial ? "إكمال التسديد للقسط" : "تسديد القسط"} ${index + 1}`}
                     onClick={() => onPay(row.id, row.remaining)}
                     className="disabled:pointer-events-none whitespace-nowrap rounded-lg bg-blue-600 px-3 py-2 font-bold text-white disabled:bg-slate-100 disabled:text-slate-500">
-                    تسديد
+                    {row.isPartial ? "إكمال التسديد" : "تسديد"}
                   </button>
                 </td>}
               </tr>
