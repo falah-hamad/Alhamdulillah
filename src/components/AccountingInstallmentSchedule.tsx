@@ -1,4 +1,4 @@
-import { Pencil, Trash2, Wallet, CalendarDays, X } from "lucide-react";
+import { History, Pencil, Trash2, Wallet, CalendarDays, X } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import type { AccountingInvoiceInstallmentAgreement, AccountingInvoicePaymentEntry } from "../types";
 
@@ -90,7 +90,7 @@ export function changeInstallmentBalance(
 }
 
 // Preserve how older invoice-wide receipts were allocated before changing a row.
-function pinPayments(agreement: AccountingInvoiceInstallmentAgreement, payments: AccountingInvoicePaymentEntry[]) {
+export function pinPayments(agreement: AccountingInvoiceInstallmentAgreement, payments: AccountingInvoicePaymentEntry[]) {
   const rows = allocateInstallmentPayments(agreement, payments);
   const ids = new Set(rows.map(row => row.id));
   const alreadyPinned = payments.filter(payment => payment.installmentAllocations || (payment.installmentId && ids.has(payment.installmentId)));
@@ -112,7 +112,7 @@ function pinPayments(agreement: AccountingInvoiceInstallmentAgreement, payments:
 
 }
 
-function paymentPortion(payment: AccountingInvoicePaymentEntry, installmentId: string) {
+export function paymentPortion(payment: AccountingInvoicePaymentEntry, installmentId: string) {
   if (!payment.installmentAllocations) return payment.installmentId === installmentId ? payment.amount : 0;
   return payment.installmentAllocations.find(split => split.installmentId === installmentId)?.amount ?? 0;
 }
@@ -160,9 +160,10 @@ export function visibleInstallments<T extends ReturnType<typeof allocateInstallm
     .sort((left, right) => generation(left.id) - generation(right.id) || left.dueDate.localeCompare(right.dueDate));
 }
 
-export function AccountingInstallmentSchedule({ agreement, payments, onPay, paymentDisabled, onReschedule, onDateChange, customerName, onPaymentChange }: {
+export function AccountingInstallmentSchedule({ onHistory, agreement, payments, onPay, paymentDisabled, onReschedule, onDateChange, customerName, onPaymentChange }: {
   agreement: AccountingInvoiceInstallmentAgreement;
   payments: AccountingInvoicePaymentEntry[];
+  onHistory?: (id: string) => void;
   onPay?: (id: string, remaining: number) => void;
   paymentDisabled?: boolean;
   customerName?: string;
@@ -170,7 +171,6 @@ export function AccountingInstallmentSchedule({ agreement, payments, onPay, paym
   onDateChange?: (id: string, date: string) => void;
   onReschedule?: () => void;
 }) {
-  const totalPayments = payments.reduce((total, payment) => total + toMinorUnits(payment.amount), 0);
   const today = dateFormat.format(new Date());
   const rows = visibleInstallments(allocateInstallmentPayments(agreement, payments)).map(item => {
     const paid = item.allocated / 100;
@@ -181,17 +181,6 @@ export function AccountingInstallmentSchedule({ agreement, payments, onPay, paym
       : (overdue ? "متأخر" : "بانتظار التسديد");
     return { ...item, paid, status, isPartial: paid > 0 && remaining > 0 };
   });
-  const totalPaid = toMinorUnits(agreement.downPayment) + totalPayments;
-  const summary = [
-    ["إجمالي البنود", agreement.invoiceTotal],
-    ["الخصم", agreement.discountAmount],
-    ["الصافي بعد الخصم", agreement.netTotal],
-    ["الدفعة المقدمة", agreement.downPayment],
-    ["المبلغ المقسط", agreement.financedAmount],
-    ["إجمالي المسدّد للفاتورة", totalPaid / 100],
-    ["المتبقي على الفاتورة", Math.max(0, toMinorUnits(agreement.netTotal) - totalPaid) / 100],
-  ] as const;
-
   const dialog = useRef<HTMLDialogElement>(null);
   const hold = useRef<ReturnType<typeof setTimeout> | null>(null);
   const suppressClick = useRef(false);
@@ -257,6 +246,10 @@ export function AccountingInstallmentSchedule({ agreement, payments, onPay, paym
             </div>
             {!!selected.movedAmount && <p>المبلغ المنقول من القسط {amountFormat.format(selected.movedAmount)} د.ع</p>}
           </div>
+          {!correction && onHistory && <button type="button" className={actionStyle}
+            onClick={() => { dialog.current?.close(); onHistory(selected.id); }}>
+            <History className="text-indigo-600" />سجل تسديدات القسط
+          </button>}
           {receipts.length > 0 && onPaymentChange && !paymentDisabled && (
             correction ? <div className="space-y-3">
               <h6 className="font-bold">{correction.cancel ? "إلغاء التسديد" : "إعادة التسديد"}</h6>
@@ -393,19 +386,6 @@ export function AccountingInstallmentSchedule({ agreement, payments, onPay, paym
           </tbody>
         </table>
       </div>
-      <div>
-        <h5 className="mb-2 text-sm font-extrabold text-slate-800">ملخص الفاتورة</h5>
-        <dl className="grid grid-cols-2 gap-2 lg:grid-cols-4">
-          {summary.map(([label, amount]) => (
-            <div key={label} className="rounded-lg bg-slate-50 p-2.5">
-              <dt className="text-xs text-slate-600">{label}</dt>
-              <dd className="mt-1 whitespace-nowrap font-bold text-slate-900">{amountFormat.format(amount)} د.ع</dd>
-            </div>
-          ))}
-        </dl>
-      </div>
-      <p className="text-xs text-slate-600">تُوزّع التسديدات العامة بدءاً من أقدم تاريخ استحقاق.</p>
-      <p className="text-xs text-slate-500">لتثبيت الاتفاقية والتسديدات، اضغط «حفظ التغييرات» أعلى القائمة.</p>
     </div>
   );
 }

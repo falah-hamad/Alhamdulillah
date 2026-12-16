@@ -1,6 +1,7 @@
+import { settlementSummary } from "../src/components/InvoiceSettlements";
 import assert from "node:assert/strict";
 import test from "node:test";
-import { cancelInstallmentPayment, correctInstallmentPayment, allocateInstallmentPayments, changeInstallmentBalance, visibleInstallments } from "../src/components/AccountingInstallmentSchedule";
+import { pinPayments, paymentPortion, cancelInstallmentPayment, correctInstallmentPayment, allocateInstallmentPayments, changeInstallmentBalance, visibleInstallments } from "../src/components/AccountingInstallmentSchedule";
 import type { AccountingInvoiceInstallmentAgreement, AccountingInvoicePaymentEntry } from "../src/types";
 
 const agreement: AccountingInvoiceInstallmentAgreement = {
@@ -140,4 +141,34 @@ test("changing the due date preserves partial payments", () => {
   const rows = allocateInstallmentPayments(result.agreement, result.payments);
   assert.equal(rows.find(row => row.id === "2")?.remaining, 40000);
   assert.equal(rows.find(row => row.id === "3")?.remaining, 100000);
+});
+
+
+test("five separate receipts settle one installment and partly pay two others", () => {
+  const plan = { ...agreement, installmentCount: 8, financedAmount: 800000, netTotal: 800000, invoiceTotal: 800000,
+    installments: Array.from({length: 8}, (_, i) => ({
+      id: String(i+1), dueDate: "2027-0" + (i+1) + "-01", amount: 100000,
+    })) };
+  const receipts = [75000,25000,50000,25000,30000].map((amount,i) => ({
+    amount, id: String(i+1), date: "2027-01-01", installmentId: ["1","1","2","2","3"][i],
+  }));
+  assert.deepEqual(settlementSummary(800000,0,receipts,plan), {
+    net:800000, paid:205000, balance:595000, receipts:5, count:8, full:1, partial:2, unpaid:5,
+  });
+  assert.deepEqual(allocateInstallmentPayments(plan,receipts).slice(0,3).map(r => r.remaining),[0,25000,70000]);
+  const corrected = correctInstallmentPayment(plan,receipts,"2","4",50000)!;
+  assert.equal(settlementSummary(800000,0,corrected,plan).full,2);
+  const cancelled = cancelInstallmentPayment(plan,corrected,"1","2")!;
+  assert.equal(settlementSummary(800000,0,cancelled,plan).balance,595000);
+  assert.deepEqual(cancelled.map(p => p.id),["1","3","4","5"]);
+});
+
+test("free receipts have no installments, general receipt retains each installment share", () => {
+  const entries = [{id:"p",amount:175000,date:"2026-12-16"}];
+  assert.deepEqual(settlementSummary(800000,5000,entries), {
+    net:795000, paid:175000, balance:620000, receipts:1, count:0, full:0, partial:0, unpaid:0,
+  });
+  const pinned = pinPayments(agreement,entries);
+  assert.deepEqual(["1","2"].map(id => paymentPortion(pinned[0],id)), [100000,75000]);
+  assert.equal(settlementSummary(300000,0,pinned,agreement).receipts,1);
 });
