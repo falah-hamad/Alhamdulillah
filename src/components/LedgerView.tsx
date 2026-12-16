@@ -1,3 +1,4 @@
+import { recordReceiptChanges } from "../lib/receiptHistory";
 import { InvoiceSettlements, settlementSummary } from "./InvoiceSettlements";
 import { InstallmentPlanEditor } from "./InstallmentPlanEditor";
 import { AccountingInstallmentSchedule, pinPayments, allocateInstallmentPayments, changeInstallmentBalance, visibleInstallments } from "./AccountingInstallmentSchedule";
@@ -171,6 +172,14 @@ function AccountPickerDropdown({ anchor, label, onClose, children }: {
       {children}
     </div>, document.body
   );
+}
+
+function newPaymentDraft() {
+  const now = new Date();
+  return {
+    amount: "", date: now.toLocaleDateString("sv-SE"), time: now.toTimeString().slice(0, 5),
+    method: "", notes: "", installmentId: "", receivedBy: auth.currentUser?.displayName || "",
+  };
 }
 
 function previewAccountingInstallmentIncrease(rows: AccountingSheetRow[], extras?: AccountingInvoiceExtras) {
@@ -349,7 +358,7 @@ export default function LedgerView({
   const accountingExtrasDirty = JSON.stringify(accountingInvoiceExtrasDraft) !== JSON.stringify(savedAccountingExtras);
   const installmentPreview = previewAccountingInstallmentIncrease(accountingDraftRows, accountingInvoiceExtrasDraft);
   const displayedInstallmentAgreement = installmentPreview.extras?.installmentAgreement;
-  const [accountingInvoicePaymentDraft, setAccountingInvoicePaymentDraft] = useState({ amount: "", date: new Date().toISOString().slice(0, 10), method: "", notes: "", installmentId: "" });
+  const [accountingInvoicePaymentDraft, setAccountingInvoicePaymentDraft] = useState(newPaymentDraft);
   const paymentDialog = useRef<HTMLDialogElement>(null);
   const [paymentError, setPaymentError] = useState("");
   const installmentRows = displayedInstallmentAgreement
@@ -1103,7 +1112,7 @@ ${folderCustomers
     const extras: AccountingInvoiceExtras = { installmentPayments: [], attachments: [], discountMode: "amount", discountValue: 0, ...(chosen?.invoiceExtras || {}) };
     setAccountingInvoiceExtrasDraft(extras);
     setSavedAccountingExtras(extras);
-    setAccountingInvoicePaymentDraft({ amount: "", date: new Date().toISOString().slice(0, 10), method: "", notes: "", installmentId: "" });
+    setAccountingInvoicePaymentDraft(newPaymentDraft());
     setIsInstallmentAgreementFormOpen(false);
   }, [selectedCustomer?.id, activeAccountingSheetId]);
 
@@ -1253,7 +1262,7 @@ ${folderCustomers
 
   const resetPaymentForm = () => {
     setPaymentError("");
-    setAccountingInvoicePaymentDraft({ amount: "", date: new Date().toLocaleDateString("sv-SE"), method: "", notes: "", installmentId: "" });
+    setAccountingInvoicePaymentDraft(newPaymentDraft());
   };
   const openPaymentForm = (installmentId = "", remaining?: number) => {
     resetPaymentForm();
@@ -1268,10 +1277,13 @@ ${folderCustomers
   const paymentInvoiceTotal = accountingDraftRows.reduce((sum, row) => sum + (row.isSeparator ? 0 : (Number(row.total) || (Number(row.quantity) || 0) * (Number(row.unitPrice) || 0))), 0);
   const paymentRawDiscount = Number(accountingInvoiceExtrasDraft.discountValue) || 0;
   const paymentDiscount = Math.min(paymentInvoiceTotal, accountingInvoiceExtrasDraft.discountMode === "percentage" ? paymentInvoiceTotal * Math.min(100, Math.max(0, paymentRawDiscount)) / 100 : Math.max(0, paymentRawDiscount));
+  const changeReceipts = (updated: AccountingInvoicePaymentEntry[]) => {
+    setAccountingInvoiceExtrasDraft(current => recordReceiptChanges(current, updated, new Date().toISOString()));
+  };
   const addAccountingInvoiceInstallment = () => {
     const paymentSummary = settlementSummary(paymentInvoiceTotal, paymentDiscount,
       accountingInvoiceExtrasDraft.installmentPayments || [], displayedInstallmentAgreement);
-    const { installmentId, date, method, notes } = accountingInvoicePaymentDraft;
+    const { installmentId, date, method, notes, time, receivedBy } = accountingInvoicePaymentDraft;
     const amount = enteredInstallmentAmount;
     if (!Number.isFinite(amount) || amount <= 0) {
       setPaymentError("أدخل مبلغ تسديد صحيح.");
@@ -1295,6 +1307,7 @@ ${folderCustomers
     }
     const previousPayments = accountingInvoiceExtrasDraft.installmentPayments || [];
     const entry: AccountingInvoicePaymentEntry = {
+      recordedAt: new Date().toISOString(), time, receivedBy,
       id: "invoice-payment-" + Date.now() + "-" + crypto.getRandomValues(new Uint32Array(1))[0], ...(installmentId ? { installmentId } : {}), amount, date, method, notes,
     };
     const pinned = displayedInstallmentAgreement ? pinPayments(displayedInstallmentAgreement, previousPayments) : previousPayments;
@@ -1313,7 +1326,7 @@ ${folderCustomers
       invoiceTotal={paymentInvoiceTotal} discountAmount={paymentDiscount}
       onClose={() => setIsInstallmentAgreementFormOpen(false)}
       onApply={(installmentAgreement, installmentPayments) => {
-        setAccountingInvoiceExtrasDraft(current => ({ ...current, installmentAgreement, installmentPayments }));
+        setAccountingInvoiceExtrasDraft(current => ({ ...current, settlementMode: "scheduled", installmentAgreement, installmentPayments }));
         setAccountingInvoicePaymentDraft(current => ({ ...current, amount: "", installmentId: "" }));
         setIsInstallmentAgreementFormOpen(false);
         showToast("اضغط حفظ التغييرات لتثبيت جدول الأقساط.");
@@ -5577,12 +5590,16 @@ ${folderCustomers
                                 </div>}
                                 {accountingInvoiceExtraTab === "installments" && <div key={activeAccountingSheet?.id} className="space-y-3">
                                   {accountEntityLabel !== "المورد" && <InvoiceSettlements
+                                    title={[settings.companyName,selectedCustomer.name,activeAccountingSheet?.name].filter(Boolean).join(" · ")}
+                                    freeMode={accountingInvoiceExtrasDraft.settlementMode === "free"}
+                                    cancelled={accountingInvoiceExtrasDraft.cancelledPayments || []}
+                                    onMode={mode => updateAccountingInvoiceExtrasDraft("settlementMode", mode)}
                                     agreement={displayedInstallmentAgreement}
                                     payments={accountingInvoiceExtrasDraft.installmentPayments || []}
                                     total={paymentInvoiceTotal} discount={paymentDiscount}
                                     editing={isInstallmentAgreementFormOpen} disabled={!adjustmentAvailable}
                                     onEdit={setIsInstallmentAgreementFormOpen} onPay={() => openPaymentForm()}
-                                    onUpdate={updated => updateAccountingInvoiceExtrasDraft("installmentPayments", updated)}>
+                                    onUpdate={changeReceipts}>
                                     {showHistory => <>
                                     {displayedInstallmentAgreement && !isInstallmentAgreementFormOpen && (
                                       <div className="flex flex-wrap items-center justify-between gap-2">
@@ -5605,7 +5622,7 @@ ${folderCustomers
                                         paymentDisabled={!adjustmentAvailable}
                                         customerName={selectedCustomer.name}
                                         onPaymentChange={(updated, action) => {
-                                          updateAccountingInvoiceExtrasDraft("installmentPayments", updated);
+                                          changeReceipts(updated);
                                           setAccountingInvoicePaymentDraft(current => ({ ...current, amount: "", installmentId: "", notes: "" }));
                                           showToast(action === "cancel" ? "اضغط حفظ التغييرات لتثبيت إلغاء التسديد." : "تم تصحيح الدفعة مؤقتاً. اضغط حفظ التغييرات للتثبيت.");
                                         }}
@@ -5645,6 +5662,10 @@ ${folderCustomers
                                       <label className="grid min-w-0 gap-1 text-sm col-span-2">مبلغ التسديد<input id="accounting-invoice-payment-amount" aria-label="مبلغ التسديد" type="number" min="0" step="0.01" value={accountingInvoicePaymentDraft.amount} onChange={e => setAccountingInvoicePaymentDraft(current => ({ ...current, amount: e.target.value }))} className="min-w-0 rounded-xl border border-slate-200 px-2 py-2.5 text-base" placeholder="مبلغ التسديد" /></label>
                                       <label className="grid min-w-0 gap-1 text-sm ">تاريخ التسديد<input aria-label="تاريخ التسديد" type="date" value={accountingInvoicePaymentDraft.date} onChange={e => setAccountingInvoicePaymentDraft(current => ({ ...current, date: e.target.value }))} className="min-w-0 rounded-xl border border-slate-200 px-2 py-2.5 text-base" /></label>
                                       <label className="grid min-w-0 gap-1 text-sm ">طريقة التسديد<input value={accountingInvoicePaymentDraft.method} onChange={e => setAccountingInvoicePaymentDraft(current => ({ ...current, method: e.target.value }))} className="min-w-0 rounded-xl border border-slate-200 px-2 py-2.5 text-base" placeholder="طريقة التسديد" /></label>
+                                      {accountEntityLabel !== "المورد" && <>
+                                        <label className="grid min-w-0 gap-1 text-sm">وقت التسديد<input className="min-w-0 rounded-xl border p-2" type="time" value={accountingInvoicePaymentDraft.time} onChange={e => setAccountingInvoicePaymentDraft(current => ({...current,time:e.target.value}))}/></label>
+                                        <label className="grid min-w-0 gap-1 text-sm">مستلم المبلغ<input className="min-w-0 rounded-xl border p-2" value={accountingInvoicePaymentDraft.receivedBy} onChange={e => setAccountingInvoicePaymentDraft(current => ({...current,receivedBy:e.target.value}))}/></label>
+                                      </>}
                                     </div>
                                     <label className="grid min-w-0 gap-1 text-sm mt-3">ملاحظة (اختياري)<input value={accountingInvoicePaymentDraft.notes} onChange={e => setAccountingInvoicePaymentDraft(current => ({ ...current, notes: e.target.value }))} className="w-full rounded-xl border border-slate-200 px-2 py-2.5 text-base" placeholder="ملاحظة (اختياري)" /></label>
                                     {selectedInstallment && enteredInstallmentAmount > 0 && remainingOnSelected > 0 && (
