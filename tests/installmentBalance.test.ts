@@ -1,4 +1,4 @@
-import { settlementSummary } from "../src/components/InvoiceSettlements";
+import { invoiceSummaryRows, settlementSummary } from "../src/components/InvoiceSettlements";
 import assert from "node:assert/strict";
 import test from "node:test";
 import { pinPayments, paymentPortion, cancelInstallmentPayment, correctInstallmentPayment, allocateInstallmentPayments, changeInstallmentBalance, visibleInstallments } from "../src/components/AccountingInstallmentSchedule";
@@ -184,6 +184,10 @@ test("financial sheet includes the advance once and only active receipts", () =>
   }));
   const result = settlementSummary(850000,50000,active,plan);
   assert.deepEqual([result.net, result.paid, result.balance], [800000,280000,520000]);
+  assert.deepEqual(invoiceSummaryRows(850000,50000,result), [
+    ["المجموع الكلي",850000], ["الخصم",50000], ["الصافي بعد الخصم",800000],
+    ["المسدّد",280000], ["المتبقي",520000],
+  ]);
   const free = settlementSummary(850000,50000,active);
   assert.deepEqual([free.net, free.paid, free.balance], [800000,180000,620000]);
 });

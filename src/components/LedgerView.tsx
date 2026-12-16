@@ -1,5 +1,5 @@
 import { recordReceiptChanges } from "../lib/receiptHistory";
-import { InvoiceSettlements, settlementSummary } from "./InvoiceSettlements";
+import { InvoiceSettlements, invoiceSummaryRows, settlementSummary } from "./InvoiceSettlements";
 import { InstallmentPlanEditor } from "./InstallmentPlanEditor";
 import { AccountingInstallmentSchedule, pinPayments, allocateInstallmentPayments, changeInstallmentBalance, visibleInstallments } from "./AccountingInstallmentSchedule";
 import React, { useState, useEffect, useLayoutEffect, useMemo, useRef } from "react";
@@ -1280,9 +1280,9 @@ ${folderCustomers
   const changeReceipts = (updated: AccountingInvoicePaymentEntry[]) => {
     setAccountingInvoiceExtrasDraft(current => recordReceiptChanges(current, updated, new Date().toISOString()));
   };
+  const paymentSummary = settlementSummary(paymentInvoiceTotal, paymentDiscount,
+    accountingInvoiceExtrasDraft.installmentPayments || [], displayedInstallmentAgreement);
   const addAccountingInvoiceInstallment = () => {
-    const paymentSummary = settlementSummary(paymentInvoiceTotal, paymentDiscount,
-      accountingInvoiceExtrasDraft.installmentPayments || [], displayedInstallmentAgreement);
     const { installmentId, date, method, notes, time, receivedBy } = accountingInvoicePaymentDraft;
     const amount = enteredInstallmentAmount;
     if (!Number.isFinite(amount) || amount <= 0) {
@@ -5532,9 +5532,17 @@ ${folderCustomers
                                       <div className="flex min-h-10 items-center justify-between px-2"><span className="text-[#C2185B]">{supplierBalance >= 0 ? "الرصيد المتبقي" : "رصيد لك لدى المورد"}</span><span className="text-[#0018A8]">{formatThousands(Math.abs(supplierBalance))} {settings.currency}</span></div>
                                     </div>
                                   ) : (
-                                    <div className="mt-2 grid grid-cols-1 gap-[3px]">
-                                      <div className="flex min-h-12 items-center justify-between rounded border-2 border-[#0018A8] px-3 text-sm font-black"><span className="text-[#C2185B]">المجموع</span><span className="text-[#0018A8]">{formatThousands(invoiceTotal)} {settings.currency}</span></div>
-                                    </div>
+                                    <dl dir="rtl" aria-label="ملخص الفاتورة"
+                                      className="mt-2 break-inside-avoid rounded border-2 border-[#0018A8] text-sm font-bold">
+                                      {invoiceSummaryRows(paymentInvoiceTotal, paymentDiscount, paymentSummary).map(([label, amount]) => (
+                                        <div key={label} className="flex items-center justify-between gap-2 border-b border-[#0018A8]/15 px-3 py-1.5 last:border-b-0 last:border-t last:border-t-[#0018A8] last:bg-blue-50 last:font-black">
+                                          <dt className="text-[#C2185B]">{label}</dt>
+                                          <dd className="whitespace-nowrap tabular-nums text-[#0018A8]">
+                                            <bdi>{formatThousands(amount, { maximumFractionDigits: 2 })}</bdi> {settings.currency || "د.ع"}
+                                          </dd>
+                                        </div>
+                                      ))}
+                                    </dl>
                                   )}
                                 </div>
                                 {accountEntityLabel === "المورد" ? (

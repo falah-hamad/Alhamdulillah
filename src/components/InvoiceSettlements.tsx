@@ -31,6 +31,16 @@ export function settlementSummary(
   };
 }
 
+export function invoiceSummaryRows(total: number, discount: number, summary: ReturnType<typeof settlementSummary>) {
+  return [
+    ["المجموع الكلي", total],
+    ["الخصم", discount],
+    ["الصافي بعد الخصم", summary.net],
+    ["المسدّد", summary.paid],
+    [summary.balance < 0 ? "زيادة في التسديد" : "المتبقي", Math.abs(summary.balance)],
+  ] as const;
+}
+
 type Props = {
   title: string;
   freeMode: boolean;
@@ -78,13 +88,7 @@ export function InvoiceSettlements({
   const paper = useRef<HTMLElement>(null);
   const [output, setOutput] = useState<"print" | "pdf" | null>(null);
   const [outputError, setOutputError] = useState("");
-  const amounts = [
-    ["المجموع الكلي", money(total)],
-    ["الخصم", money(discount)],
-    ["الصافي بعد الخصم", money(summary.net)],
-    ["المسدّد", money(summary.paid)],
-    [summary.balance < 0 ? "زيادة في التسديد" : "المتبقي", money(Math.abs(summary.balance))],
-  ];
+  const amounts = invoiceSummaryRows(total, discount, summary);
   async function issueSummary(kind: "print" | "pdf") {
     if (!paper.current || output) return;
     const name = "الملخص المالي للفاتورة - " + title;
@@ -228,7 +232,7 @@ export function InvoiceSettlements({
                     ? "border-t-2 border-indigo-700 bg-indigo-50 font-extrabold text-indigo-950"
                     : "border-t border-slate-200"}>
                     <th scope="row" className="px-2 py-3 text-right">{label}</th>
-                    <td className="whitespace-nowrap px-2 py-3 text-left tabular-nums"><bdi>{amount}</bdi></td>
+                    <td className="whitespace-nowrap px-2 py-3 text-left tabular-nums"><bdi>{money(amount)}</bdi></td>
                   </tr>
                 ))}
               </tbody>
