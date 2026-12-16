@@ -1,3 +1,5 @@
+import { Printer, Download } from "lucide-react";
+import { printElement, exportElementToPDF } from "../utils/printUtils";
 import { ReceiptLedger } from "./ReceiptLedger";
 import { money } from "../lib/receiptHistory";
 import { useRef, useState, type ReactNode } from "react";
@@ -73,28 +75,30 @@ export function InvoiceSettlements({
     ["history", "سجل التسديدات"],
     ["summary", "ملخص الفاتورة"],
   ];
+  const paper = useRef<HTMLElement>(null);
+  const [output, setOutput] = useState<"print" | "pdf" | null>(null);
+  const [outputError, setOutputError] = useState("");
   const amounts = [
-    ["إجمالي البنود", money(total)],
+    ["المجموع الكلي", money(total)],
     ["الخصم", money(discount)],
     ["الصافي بعد الخصم", money(summary.net)],
-    ...(agreement
-      ? [
-          ["الدفعة المقدمة", money(agreement.downPayment)],
-          ["المبلغ المقسط", money(agreement.financedAmount)],
-        ]
-      : []),
-    ["إجمالي المسدّد للفاتورة", money(summary.paid)],
-    [summary.balance < 0 ? "زيادة في التسديد" : "المتبقي على الفاتورة", money(Math.abs(summary.balance))],
-    ["عدد التسديدات", summary.receipts],
-    ...(agreement && fixed
-      ? [
-          ["عدد الأقساط", summary.count],
-          ["مسدّدة بالكامل", summary.full],
-          ["مسدّدة جزئياً", summary.partial],
-          ["غير مسدّدة", summary.unpaid],
-        ]
-      : []),
+    ["المسدّد", money(summary.paid)],
+    [summary.balance < 0 ? "زيادة في التسديد" : "المتبقي", money(Math.abs(summary.balance))],
   ];
+  async function issueSummary(kind: "print" | "pdf") {
+    if (!paper.current || output) return;
+    const name = "الملخص المالي للفاتورة - " + title;
+    setOutput(kind);
+    setOutputError("");
+    try {
+      if (kind === "print") await printElement(paper.current, { title: name });
+      else await exportElementToPDF(paper.current, { filename: name });
+    } catch {
+      setOutputError(kind === "print" ? "تعذّرت طباعة الملخص. حاول مجدداً." : "تعذّر تنزيل الملف. يمكنك اختيار الحفظ من نافذة الطباعة.");
+    } finally {
+      setOutput(null);
+    }
+  }
   function navigate(next: string, id = "") {
     setTab(next);
     setFilter(id);
@@ -196,14 +200,41 @@ export function InvoiceSettlements({
         </div>
       )}
       {active === "summary" && (
-        <dl className="grid grid-cols-2 gap-2 lg:grid-cols-4">
-          {amounts.map(([label, amount]) => (
-            <div key={label} className="rounded-xl bg-white p-3">
-              <dt className="text-xs text-slate-600">{label}</dt>
-              <dd className="mt-1 font-bold text-slate-900">{amount}</dd>
-            </div>
-          ))}
-        </dl>
+        <div className="space-y-3">
+          <div className="flex flex-wrap gap-2 text-sm font-bold">
+            <button type="button" disabled={!!output} onClick={() => issueSummary("print")}
+              className="flex items-center gap-2 rounded-lg bg-indigo-700 px-4 py-2.5 text-white disabled:opacity-60">
+              <Printer size={17} />{output === "print" ? "جارٍ التحضير" : "طباعة الملخص"}
+            </button>
+            <button type="button" disabled={!!output} onClick={() => issueSummary("pdf")}
+              className="flex items-center gap-2 rounded-lg border border-indigo-200 bg-white px-4 py-2.5 text-indigo-800 disabled:opacity-60">
+              <Download size={17} />{output === "pdf" ? "جارٍ التنزيل" : "تنزيل PDF"}
+            </button>
+          </div>
+          {outputError && <p role="alert" className="text-sm text-rose-700">{outputError}</p>}
+          <article ref={paper} dir="rtl" aria-label="الملخص المالي للفاتورة"
+            className="mx-auto max-w-xl break-inside-avoid rounded-xl border border-slate-200 bg-white p-3 text-slate-900 sm:p-6">
+            <header className="border-b-2 border-indigo-700 pb-4 text-center">
+              <h3 className="text-lg font-extrabold text-indigo-950">الملخص المالي للفاتورة</h3>
+              <p className="mt-1 break-words text-sm text-slate-600">{title}</p>
+            </header>
+            <table className="w-full border-collapse text-sm sm:text-base">
+              <thead className="bg-slate-50 text-xs text-slate-600">
+                <tr><th className="p-2 text-right">البيان</th><th className="p-2 text-left">المبلغ</th></tr>
+              </thead>
+              <tbody>
+                {amounts.map(([label, amount], index) => (
+                  <tr key={label} className={index === 4
+                    ? "border-t-2 border-indigo-700 bg-indigo-50 font-extrabold text-indigo-950"
+                    : "border-t border-slate-200"}>
+                    <th scope="row" className="px-2 py-3 text-right">{label}</th>
+                    <td className="whitespace-nowrap px-2 py-3 text-left tabular-nums"><bdi>{amount}</bdi></td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </article>
+        </div>
       )}
       {active === "history" && (
         <ReceiptLedger

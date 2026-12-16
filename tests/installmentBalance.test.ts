@@ -172,3 +172,18 @@ test("free receipts have no installments, general receipt retains each installme
   assert.deepEqual(["1","2"].map(id => paymentPortion(pinned[0],id)), [100000,75000]);
   assert.equal(settlementSummary(300000,0,pinned,agreement).receipts,1);
 });
+
+test("financial sheet includes the advance once and only active receipts", () => {
+  const plan = { ...agreement, invoiceTotal: 850000, discountAmount: 50000, netTotal: 800000,
+    downPayment: 100000, financedAmount: 700000, installmentCount: 7,
+    installments: Array.from({length: 7}, (_, i) => ({
+      id: String(i+1), dueDate: "2027-0" + (i+1) + "-01", amount: 100000,
+    })) };
+  const active = [75000,25000,50000,30000].map((amount,i) => ({
+    amount, id: String(i+1), date: "2027-01-01",
+  }));
+  const result = settlementSummary(850000,50000,active,plan);
+  assert.deepEqual([result.net, result.paid, result.balance], [800000,280000,520000]);
+  const free = settlementSummary(850000,50000,active);
+  assert.deepEqual([free.net, free.paid, free.balance], [800000,180000,620000]);
+});
