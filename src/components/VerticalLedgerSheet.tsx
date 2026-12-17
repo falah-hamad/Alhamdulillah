@@ -1,5 +1,5 @@
 import { SheetPicker, SheetName } from "./SheetPicker";
-import { statementAmount } from "../lib/sheetReferences";
+import { statementAmount, statementKey, isStatementKey } from "../lib/sheetReferences";
 import React, { useState, useEffect, useRef } from "react";
 import { createPortal } from "react-dom";
 import {
@@ -171,6 +171,7 @@ interface VerticalLedgerSheetProps {
   key?: React.Key;
   isSupplierLedger?: boolean;
   invoice: Invoice;
+  statements?: Invoice[];
   customer: Customer;
   settings: SystemSettings;
   productUnits?: string[];
@@ -187,6 +188,7 @@ interface VerticalLedgerSheetProps {
 
 export default function VerticalLedgerSheet({
   isSupplierLedger = false,
+  statements = [],
   invoice,
   customer,
   settings,
@@ -641,7 +643,7 @@ export default function VerticalLedgerSheet({
     return () => { cartDraftRef.current.mounted = false; };
   }, []);
   const isEmptyCartRow = (row?: InvoiceItem) => Boolean(row &&
-    !row.isSeparator && !row.isPaymentRow && !row.isRemainingRow &&
+    !row.sheetReference && !row.isSeparator && !row.isPaymentRow && !row.isRemainingRow &&
     !row.details.trim() && !row.productId && !Number(row.total || 0) && !Number(row.unitPrice || 0));
   const openLedgerProductCart = () => {
     if (rowSelectionMode && actionRowIds.length !== 1) {
@@ -707,7 +709,7 @@ export default function VerticalLedgerSheet({
     const savedAt = new Date().toISOString();
     const latestItems = items.map(row => {
       const previous = previousItems.get(row.id);
-      const isPurchase = !row.isSeparator && !row.isPaymentRow && !row.isRemainingRow && (row.details.trim() || row.total !== 0);
+      const isPurchase = !row.sheetReference && !row.isSeparator && !row.isPaymentRow && !row.isRemainingRow && (row.details.trim() || row.total !== 0);
       const wasPurchase = previous && !previous.isSeparator && !previous.isPaymentRow && !previous.isRemainingRow && (previous.details.trim() || previous.total !== 0);
       if (wasPurchase && previous.createdAt) return { ...row, createdAt: previous.createdAt };
       return isPurchase && !wasPurchase ? { ...row, createdAt: previous ? savedAt : (row.createdAt || savedAt) } : row;
@@ -1966,22 +1968,14 @@ export default function VerticalLedgerSheet({
                           )}
                         </div>
 
-                        {item.sheetReference ? <>
-                          <div className="col-span-3 bg-sky-50 px-1 text-center font-mono font-bold text-sky-900">
-                            {formatThousands(item.sheetReference.amount)}
-                          </div>
-                          <div className="col-span-8 min-w-0 bg-sky-50 px-2">
-                            <SheetName customer={customer} row={item} currency={settings.currency}/>
-                          </div>
-                        </> : <>
                         {/* 2. المبلغ (Amount) */}
                         <div className="col-span-3 px-1">
-                          {sheetMode === "view" ? (
+                          {item.sheetReference || sheetMode === "view" ? (
                             <div
                               style={{ fontSize: `${defaultFontSize}px` }}
                               className="w-full text-center font-mono font-bold text-slate-900 py-0.5 select-text"
                             >
-                              {item.total !== undefined && item.total !== 0
+                              {item.sheetReference ? formatThousands(item.sheetReference.amount) : item.total !== undefined && item.total !== 0
                                 ? formatThousands(Number(item.total))
                                 : "—"}
                             </div>
@@ -2018,13 +2012,13 @@ export default function VerticalLedgerSheet({
                         </div>
 
                         {/* 3. التفاصيل (Details) */}
-                        <div className={`${showSingleUnitPrice && sheetMode === "edit" && !isSupplierLedger ? "col-span-4" : isSupplierLedger ? "col-span-8" : "col-span-5"} min-w-0 pr-1 pl-1 flex items-center justify-between`}>
+                        <div className={`${item.sheetReference ? "col-span-8" : showSingleUnitPrice && sheetMode === "edit" && !isSupplierLedger ? "col-span-4" : isSupplierLedger ? "col-span-8" : "col-span-5"} min-w-0 pr-1 pl-1 flex items-center justify-between`}>
                           {sheetMode === "view" ? (
                             <div
                               style={{ fontSize: `${defaultFontSize}px` }}
                               className="w-full text-right font-medium text-slate-800 py-0.5 select-text"
                             >
-                              {item.details || "—"}
+                              {item.sheetReference ? <SheetName statements={statements} customer={customer} row={item} currency={settings.currency}>{item.details || "—"}</SheetName> : item.details || "—"}
                             </div>
                           ) : (
                             <>
@@ -2051,6 +2045,7 @@ export default function VerticalLedgerSheet({
                           )}
                         </div>
 
+                        {!item.sheetReference && <>
                         {/* Per-unit price is optional and shown only in edit mode; the row amount remains independent. */}
                         {showSingleUnitPrice && sheetMode === "edit" && !isSupplierLedger && <div className="col-span-1 min-w-0 px-0.5 text-center" style={{ fontSize: `${defaultFontSize}px` }} onClick={event => { event.stopPropagation(); setSelectedRowId(item.id); setHasExplicitRowSelection(true); }}>
                           <FormattedNumberInput type="text" inputMode="numeric" dir="ltr" aria-label={`سعر المفرد للصف ${lineIndex}`} value={item.singleUnitPrice ? String(item.singleUnitPrice) : ""} placeholder="0" onChange={event => handleUpdateSingleUnitPrice(item.id, event.target.value)} className="w-full rounded border border-transparent bg-transparent px-1.5 py-0.5 text-center font-mono font-bold text-slate-900 hover:border-slate-300/70 focus:bg-white focus:outline-none focus:ring-1 focus:ring-blue-500" />
@@ -2539,7 +2534,7 @@ export default function VerticalLedgerSheet({
             {filteredLedgerRows.length ? <div className="overflow-x-auto"><table className="min-w-[760px] w-full border-collapse text-xs [&_th]:whitespace-nowrap [&_td]:whitespace-nowrap [&_th]:text-center [&_td]:text-center">
               <thead className="bg-blue-50"><tr><th className="border p-2">ت</th><th className="border p-2">نوع الحركة</th><th className="border p-2">المبلغ</th><th className="border p-2">التفاصيل والبيان</th><th className="border p-2">الطابع الزمني</th><th className="border p-2">البائع / المستلم</th></tr></thead>
               <tbody>{filteredLedgerRows.map(({ item, index }) => <tr key={item.id || index} className={index % 2 ? "bg-slate-50" : "bg-white"}>
-                <td className="border p-2">{index + 1}</td><td className="border p-2">{item.sheetReference ? "قائمة حسابية" : item.isSeparator || item.isPaymentRow ? "تسديد" : "دين"}</td><td className="border p-2">{formatThousands(Number(item.isSeparator ? item.paidAmount : statementAmount(item)))}</td><td className="border p-2">{item.details || "—"}</td>
+                <td className="border p-2">{index + 1}</td><td className="border p-2">{item.sheetReference ? (isStatementKey(item.sheetReference.id) ? "كشف حساب" : "قائمة حسابية") : item.isSeparator || item.isPaymentRow ? "تسديد" : "دين"}</td><td className="border p-2">{formatThousands(Number(item.isSeparator ? item.paidAmount : statementAmount(item)))}</td><td className="border p-2">{item.details || "—"}</td>
                 <td className="border p-2">{item.isSeparator ? [item.paidDay, item.paidTime, item.paidDate].filter(Boolean).join(" — ") : item.createdAt || invoice.date || "غير مسجل"}</td><td className="border p-2">{item.sellerName || "غير مسجل"}</td>
               </tr>)}</tbody>
             </table></div> : <p className="text-center text-sm text-slate-500">ماكو صفوف تطابق شروط التصفية.</p>}
@@ -2580,7 +2575,7 @@ export default function VerticalLedgerSheet({
               <button type="button" onClick={() => handleInsertRowAbove()} className="rounded-lg bg-emerald-600 px-3 py-2 text-[11px] font-bold text-white"><Plus className="inline h-3.5 w-3.5 me-1"/>إضافة صف أعلاه</button>
               <button type="button" onClick={() => handleInsertRowBelow()} className="rounded-lg bg-emerald-700 px-3 py-2 text-[11px] font-bold text-white"><Plus className="inline h-3.5 w-3.5 me-1"/>إضافة صف أدناه</button>
               <button type="button" onClick={openLedgerProductCart} className="rounded-lg bg-indigo-600 px-3 py-2 text-[11px] font-bold text-white"><ShoppingCart className="inline h-3.5 w-3.5 me-1"/>عربة التسوق</button>
-              {!isSupplierLedger && <SheetPicker customer={customer} rows={items} currency={settings.currency}
+              {!isSupplierLedger && <SheetPicker target={statementKey(invoice.id)} statements={statements} customer={customer} rows={items} currency={settings.currency}
                 onInsert={added => {
                   const index = hasExplicitRowSelection ? items.findIndex(row=>row.id===selectedRowId) : -1;
                   const target = items[index];

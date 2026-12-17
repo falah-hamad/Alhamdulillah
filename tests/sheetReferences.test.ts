@@ -7,6 +7,8 @@ import {
   sheetLineAmount,
   sheetNet,
   statementAmount,
+  statementKey,
+  statementSources,
 } from "../src/lib/sheetReferences";
 import { getCustomerLedgerTotals } from "../src/lib/debtLedgerSources";
 import { formatInvoiceAccountingText } from "../src/utils/separatorUtils";
@@ -80,4 +82,55 @@ test("reject self, duplicate, indirect overlap and cycles", () => {
   );
   assert.ok(choices.every((x) => x.reason));
   assert.ok(referenceOptions([a, b, c], [referenceRow(c)]).every((x) => x.reason));
+});
+
+test("statements and sheets can be mixed in either destination, without cycles or duplicate debt", () => {
+  const customer = { id: "c", accountingSheetRows: [] } as unknown as Customer;
+  const a = sheet("a", 150000);
+  const payment = { ...a.rows[0], id: "pay", isSeparator: true, paidAmount: 50000 };
+  const original: Invoice = {
+    id: "a",
+    displayName: "كشف قديم",
+    customerId: "c",
+    customerName: "فلاح",
+    customerPhone: "",
+    date: "2026-12-01",
+    createdAt: "2026-12-01",
+    invoiceNumber: "1",
+    items: [...sheet("b", 350000).rows, payment],
+    grandTotal: 350000,
+    paidAmount: 50000,
+    remainingAmount: 300000,
+  };
+  const sources = statementSources(customer, [
+    original,
+    { ...original, customerId: "other" },
+    { ...original, isDeleted: true },
+  ]);
+  assert.equal(sources.length, 1);
+  const [v] = sources;
+  const target = sheet("target", 250000);
+  const added = [referenceRow(a), referenceRow(v)];
+  added[1].details = "حساب قديم";
+  added[1].rowFontColor = "#ff0000";
+  assert.equal(original.displayName, "كشف قديم");
+  assert.equal(added[1].sheetReference!.amount, 350000);
+  target.rows.push(...added);
+  assert.equal(sheetNet(target), 750000);
+  assert.equal(
+    target.rows.reduce((n, r) => n + statementAmount(r), 0),
+    750000,
+  );
+  assert.equal(referenceOptions([a, v], [], statementKey("a"))[0].sheet.id, "a");
+  assert.ok(referenceOptions([target], [], v.id)[0].reason);
+  const combined = {
+    ...original,
+    id: "combined",
+    items: [...target.rows, { ...payment, paidAmount: 450000 }],
+  };
+  customer.accountingSheetRows = a.rows;
+  assert.equal(getCustomerLedgerTotals(customer, [original, combined]).remaining, 250000);
+  customer.accountingSheetRows = [referenceRow(v)];
+  customer.accountingSheetPayments = [{ id: "p", amount: 100000, date: "2026-12-02" }];
+  assert.equal(getCustomerLedgerTotals(customer, [original]).remaining, 200000);
 });

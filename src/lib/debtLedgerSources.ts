@@ -1,3 +1,4 @@
+import { isStatementKey, statementKey } from "./sheetReferences";
 import type { AccountingSheetPayment, AccountingSheetRow, Customer, Invoice, InvoiceItem, Payment } from "../types";
 
 export interface LedgerTotals {
@@ -35,18 +36,37 @@ export function getCustomerLedgerTotals(customer: Customer, invoices: Invoice[])
   const sheetSalesRows = rows.filter(row => !row.sheetReference && !row.isSeparator);
   const sheetSales = sheetSalesRows.reduce((sum, row) => sum + amount(row.total || row.unitPrice), 0);
   const sheetPaid: AccountingSheetPayment[] = Array.isArray(customer.accountingSheetPayments) ? customer.accountingSheetPayments : [];
-  // A payment on a combined statement can also cover its referenced sheet balance.
-  const paidTowardsSheets = customerInvoices.reduce((sum, invoice, index) => {
-    const {paid,sales} = invoiceTotals[index];
-    if (paid <= sales) return sum;
-    const linked = (invoice.items || []).reduce((n,row)=>n+amount(row.sheetReference?.amount),0);
-    return sum + Math.min(linked,paid-sales);
-  },0);
   const sheetPaidAmount = sheetPaid.reduce((sum, payment) => sum + amount(payment.amount), 0);
+  const outstanding = new Map(customerInvoices.map((inv, i) => [statementKey(inv.id), invoiceTotals[i].remaining]));
+  let sheetBalance = Math.max(0, sheetSales - sheetPaidAmount);
+  // Apply only payments exceeding local sales, capped by the linked sources' outstanding amounts.
+  function coverReferences(items: (AccountingSheetRow | InvoiceItem)[], excess: number) {
+    for (const row of items) {
+      if (excess <= 0) break;
+      const ref = row.sheetReference;
+      if (!ref) continue;
+      let budget = Math.min(excess, ref.amount);
+      for (const id of [ref.id, ...ref.includedIds]) {
+        const statement = isStatementKey(id);
+        const balance = statement ? outstanding.get(id) ?? 0 : sheetBalance;
+        const applied = Math.min(budget, balance);
+        if (statement) outstanding.set(id, balance - applied);
+        else sheetBalance -= applied;
+        budget -= applied;
+        excess -= applied;
+        if (budget <= 0) break;
+      }
+    }
+  }
+  customerInvoices.forEach((invoice, index) => {
+    const { paid, sales } = invoiceTotals[index];
+    coverReferences(invoice.items || [], paid - sales);
+  });
+  coverReferences(rows, sheetPaidAmount - sheetSales);
   return {
     sales: invoiceTotals.reduce((sum, total) => sum + total.sales, 0) + sheetSales,
     paid: invoiceTotals.reduce((sum, total) => sum + total.paid, 0) + sheetPaidAmount,
-    remaining: invoiceTotals.reduce((sum, total) => sum + total.remaining, 0) + Math.max(0, sheetSales - sheetPaidAmount - paidTowardsSheets),
+    remaining: [...outstanding.values()].reduce((sum, value) => sum + value, sheetBalance),
     capital: invoiceTotals.reduce((sum, total) => sum + total.capital, 0) + sheetSalesRows.reduce((sum, row) => sum + amount(row.unitCost) * amount(row.quantity), 0),
     quantity: invoiceTotals.reduce((sum, total) => sum + total.quantity, 0) + sheetSalesRows.reduce((sum, row) => sum + amount(row.quantity), 0),
   };

@@ -1,4 +1,4 @@
-import type { AccountingSheet, AccountingSheetRow, InvoiceItem } from "../types";
+import type { AccountingSheet, AccountingSheetRow, InvoiceItem, Customer, Invoice } from "../types";
 
 type Line = AccountingSheetRow | InvoiceItem;
 export function sheetLineAmount(row: AccountingSheetRow) {
@@ -56,12 +56,39 @@ export function referenceOptions(sheets: AccountingSheet[], rows: Line[], target
       };
       const amount = sheetNet(sheet);
       const reason = ids.some((id) => used.has(id))
-        ? "مدرجة مسبقاً أو تتضمن قائمة مدرجة"
+        ? "سبق إدراجه كلياً أو جزئياً"
         : ids.includes(target ?? "") || reachesTarget(sheet.id)
-          ? "تتضمن القائمة الحالية"
+          ? "يتضمن الكشف أو القائمة الحالية"
           : !(amount > 0)
             ? "لا يوجد مبلغ"
             : "";
       return { sheet, amount, reason, ids };
     });
+}
+
+// Keep existing sheet IDs intact. Statement IDs have their own namespace.
+export const statementKey = (id: string) => "statement:" + id;
+export const isStatementKey = (id: string) => id.startsWith("statement:");
+
+export function statementSources(customer: Customer, statements: Invoice[]): AccountingSheet[] {
+  const categories = statementCategories(customer);
+  return statements
+    .filter((s) => s.customerId === customer.id && !s.isDeleted)
+    .map((s, index) => ({
+      id: statementKey(s.id),
+      name: s.displayName || `كشف الحساب ${index + 1}`,
+      createdAt: s.createdAt,
+      categoryId: categories.find((c) => c.id === s.verticalCategoryId)?.id ?? categories[0]?.id,
+      rows: (s.items || [])
+        .filter((r) => !r.isSeparator && !r.isPaymentRow && !r.isRemainingRow)
+        .map((r) => ({ ...r, unit: r.unit || "", total: statementAmount(r), unitPrice: 0 })),
+    }));
+}
+
+export function statementCategories(customer: Customer) {
+  return (customer.verticalLedgerCategories || []).filter(
+    (c) =>
+      (!c.ownerAccountId || c.ownerAccountId === customer.id) &&
+      (!c.id.startsWith("vertical-category-") || c.id.startsWith(`vertical-category-${customer.id}-`)),
+  );
 }

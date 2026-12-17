@@ -1,9 +1,17 @@
-import { useRef, useState } from "react";
+import { type ReactNode, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { ClipboardList, Search, X } from "lucide-react";
-import type { AccountingSheetRow, Customer, InvoiceItem } from "../types";
+import type { AccountingSheetRow, Customer, Invoice, InvoiceItem } from "../types";
 import { getCustomerAccountingCategories, getCustomerAccountingSheets } from "../lib/accountingSheets";
-import { referenceOptions, referenceRow, sheetLineAmount, sheetNet } from "../lib/sheetReferences";
+import {
+  statementCategories,
+  statementSources,
+  isStatementKey,
+  referenceOptions,
+  referenceRow,
+  sheetLineAmount,
+  sheetNet,
+} from "../lib/sheetReferences";
 import { formatThousands } from "../utils/numberFormatting";
 
 const panel =
@@ -11,12 +19,14 @@ const panel =
 const fmt = (amount: number) => formatThousands(amount, { maximumFractionDigits: 2 });
 
 export function SheetPicker({
+  statements,
   customer,
   rows,
   target,
   currency,
   onInsert,
 }: {
+  statements: Invoice[];
   customer: Customer;
   rows: (AccountingSheetRow | InvoiceItem)[];
   target?: string;
@@ -28,13 +38,21 @@ export function SheetPicker({
   const [category, setCategory] = useState("");
   const [chosen, setChosen] = useState<string[]>([]);
   const [open, setOpen] = useState(false);
-  const categories = getCustomerAccountingCategories(customer);
-  const options = open ? referenceOptions(getCustomerAccountingSheets(customer), rows, target) : [];
+  const [type, setType] = useState("all");
+  const categories = [
+    ...getCustomerAccountingCategories(customer).map((c) => ({ ...c, type: "sheet" })),
+    ...statementCategories(customer).map((c) => ({ ...c, type: "statement" })),
+  ];
+  const kind = (id: string) => (isStatementKey(id) ? "statement" : "sheet");
+  const categoryKey = (id: string, categoryId?: string) => kind(id) + ":" + categoryId;
+  const sources = () => [...getCustomerAccountingSheets(customer), ...statementSources(customer, statements)];
+  const options = open ? referenceOptions(sources(), rows, target) : [];
   const selected = chosen.flatMap((id) => options.filter((o) => o.sheet.id === id && !o.reason));
   const selectedIds = new Set(selected.flatMap((o) => o.ids));
   const shown = options.filter(
     ({ sheet }) =>
-      (!category || sheet.categoryId === category) &&
+      (type === "all" || type === kind(sheet.id)) &&
+      (!category || categoryKey(sheet.id, sheet.categoryId) === category) &&
       sheet.name.toLocaleLowerCase().includes(query.trim().toLocaleLowerCase()),
   );
   const sum = selected.reduce((n, o) => n + Math.round(o.amount * 100), 0) / 100;
@@ -45,6 +63,7 @@ export function SheetPicker({
         className="rounded-lg bg-sky-700 px-3 py-2 text-[11px] font-bold text-white"
         onClick={() => {
           setChosen([]);
+          setType("all");
           setQuery("");
           setCategory("");
           setOpen(true);
@@ -52,19 +71,19 @@ export function SheetPicker({
         }}
       >
         <ClipboardList className="me-1 inline size-4" />
-        إدراج قائمة حسابية
+        إدراج كشف أو قائمة
       </button>
       {createPortal(
         <dialog
           dir="rtl"
           ref={dialog}
           className={panel}
-          aria-label="إدراج قائمة حسابية"
+          aria-label="إدراج كشف أو قائمة"
           onClose={() => setOpen(false)}
         >
           <div className="sticky top-0 z-10 space-y-3 border-b bg-white p-4">
             <div className="flex items-center justify-between">
-              <strong>إدراج قائمة حسابية · {customer.name}</strong>
+              <strong>إدراج كشف أو قائمة · {customer.name}</strong>
               <button type="button" aria-label="إغلاق" onClick={() => dialog.current?.close()}>
                 <X size={20} />
               </button>
@@ -73,26 +92,50 @@ export function SheetPicker({
               <Search size={17} />
               <input
                 className="min-w-0 flex-1 outline-none"
-                placeholder="ابحث باسم القائمة"
+                placeholder="ابحث باسم الكشف أو القائمة"
                 value={query}
                 onChange={(e) => setQuery(e.target.value)}
               />
             </div>
+            <div className="flex gap-1 rounded-xl bg-slate-100 p-1 text-xs">
+              {[
+                ["all", "الكل"],
+                ["statement", "كشوف الحساب"],
+                ["sheet", "القوائم الحسابية"],
+              ].map(([id, label]) => (
+                <button
+                  key={id}
+                  type="button"
+                  aria-pressed={type === id}
+                  onClick={() => {
+                    setType(id);
+                    setCategory("");
+                  }}
+                  className={
+                    "flex-1 rounded-lg py-2 font-bold " + (type === id ? "bg-sky-700 text-white" : "")
+                  }
+                >
+                  {label}
+                </button>
+              ))}
+            </div>
             <select
-              aria-label="تصنيف القائمة"
+              aria-label="التصنيف"
               value={category}
               onChange={(e) => setCategory(e.target.value)}
               className="w-full rounded-xl border p-2"
             >
               <option value="">كل التصنيفات</option>
-              {categories.map((c) => (
-                <option key={c.id} value={c.id}>
-                  {c.name}
-                </option>
-              ))}
+              {categories
+                .filter((c) => type === "all" || type === c.type)
+                .map((c) => (
+                  <option key={c.type + ":" + c.id} value={c.type + ":" + c.id}>
+                    {c.name} · {c.type === "statement" ? "كشف" : "قائمة"}
+                  </option>
+                ))}
             </select>
             <p className="text-xs text-slate-600">
-              يُدرج الصافي بعد الخصم وقت الاختيار. يبقى المبلغ ثابتاً ولا يُسجّل كدين جديد.
+              مجموع الكشف قبل التسديدات، وصافي القائمة بعد الخصم. المبلغ ثابت عند الإدراج ولا يتكرر الدين.
             </p>
           </div>
           <div className="divide-y divide-slate-100 px-4">
@@ -117,7 +160,9 @@ export function SheetPicker({
                   <span className="min-w-0 flex-1 break-words font-bold">
                     {sheet.name}
                     <small className="block font-normal text-slate-600">
-                      {categories.find((c) => c.id === sheet.categoryId)?.name || "بدون تصنيف"}
+                      {isStatementKey(sheet.id) ? "كشف حساب" : "قائمة حسابية"} ·{" "}
+                      {categories.find((c) => c.type === kind(sheet.id) && c.id === sheet.categoryId)?.name ||
+                        "بدون تصنيف"}
                     </small>
                     {blocked && <small className="block text-amber-900">{blocked}</small>}
                   </span>
@@ -127,7 +172,9 @@ export function SheetPicker({
                 </label>
               );
             })}
-            {!shown.length && <p className="py-8 text-center">لا توجد قوائم أخرى مطابقة لهذا العميل.</p>}
+            {!shown.length && (
+              <p className="py-8 text-center">لا توجد كشوف أو قوائم أخرى مطابقة لهذا العميل.</p>
+            )}
           </div>
           <div className="sticky bottom-0 flex flex-wrap items-center justify-between gap-2 border-t bg-white p-4">
             <strong>
@@ -153,23 +200,32 @@ export function SheetPicker({
 }
 
 export function SheetName({
+  children,
+  statements,
   customer,
   row,
   currency,
 }: {
+  statements: Invoice[];
   customer: Customer;
+  children: ReactNode;
   row: AccountingSheetRow | InvoiceItem;
   currency: string;
 }) {
   const dialog = useRef<HTMLDialogElement>(null);
   const [open, setOpen] = useState(false);
-  const source = open && getCustomerAccountingSheets(customer).find((s) => s.id === row.sheetReference?.id);
+  const statement = isStatementKey(row.sheetReference!.id);
+  const source =
+    open &&
+    (statement ? statementSources(customer, statements) : getCustomerAccountingSheets(customer)).find(
+      (s) => s.id === row.sheetReference?.id,
+    );
   return (
     <>
       <span
         role="button"
         tabIndex={0}
-        className="flex w-full cursor-pointer items-center gap-1 break-words py-1 text-right font-bold text-sky-900"
+        className="block w-full min-w-0 cursor-pointer"
         onClick={() => {
           setOpen(true);
           dialog.current?.showModal();
@@ -181,15 +237,14 @@ export function SheetName({
           }
         }}
       >
-        <ClipboardList className="size-4 shrink-0" />
-        {row.details}
+        {children}
       </span>
       {createPortal(
         <dialog
           dir="rtl"
           ref={dialog}
           className={panel + " p-4"}
-          aria-label="تفاصيل القائمة الأصلية"
+          aria-label="تفاصيل الأصل"
           onClose={() => setOpen(false)}
         >
           <div className="mb-3 flex justify-between">
@@ -214,11 +269,11 @@ export function SheetName({
                   </div>
                 ))}
               <p className="pt-3 font-bold">
-                الصافي الحالي {fmt(sheetNet(source))} {currency}
+                {statement ? "مجموع الكشف الحالي" : "الصافي الحالي"} {fmt(sheetNet(source))} {currency}
               </p>
             </>
           ) : (
-            <p className="py-3">القائمة الأصلية غير متاحة.</p>
+            <p className="py-3">المصدر الأصلي غير متاح.</p>
           )}
         </dialog>,
         document.body,
