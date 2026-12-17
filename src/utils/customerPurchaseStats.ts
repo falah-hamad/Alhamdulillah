@@ -29,7 +29,7 @@ export function customerPurchaseStats(customer: Customer, invoices: Invoice[]) {
   const rows = [
     ...invoices.filter(inv => inv.customerId === customer.id && !inv.isDeleted).flatMap(inv => inv.items),
     ...(customer.accountingSheetRows || []),
-  ].filter(row => !row.isSeparator && !("isPaymentRow" in row && row.isPaymentRow) && !("isRemainingRow" in row && row.isRemainingRow)
+  ].filter(row => !row.sheetReference && !row.isSeparator && !("isPaymentRow" in row && row.isPaymentRow) && !("isRemainingRow" in row && row.isRemainingRow)
     && (plainName(row.details || "") || Number(row.total) !== 0));
   const dates = rows.map(row => row.createdAt).filter((value): value is string => typeof value === "string" && Number.isFinite(Date.parse(value))).sort((a,b) => Date.parse(a) - Date.parse(b));
   const counts = new Map<string, number>();

@@ -15,7 +15,7 @@ const amount = (value: unknown): number => {
 
 export function getInvoiceLedgerTotals(invoice: Invoice): LedgerTotals {
   const items: InvoiceItem[] = Array.isArray(invoice.items) ? invoice.items : [];
-  const saleItems = items.filter(item => !item.isSeparator && !item.isPaymentRow && !item.isRemainingRow);
+  const saleItems = items.filter(item => !item.sheetReference && !item.isSeparator && !item.isPaymentRow && !item.isRemainingRow);
   const sales = saleItems.reduce((sum, item) => sum + amount(item.total || item.unitPrice), 0);
   const paid = items.filter(item => item.isSeparator || item.isPaymentRow).reduce((sum, item) =>
     sum + amount(item.isSeparator ? item.paidAmount : item.total || item.unitPrice), 0);
@@ -32,14 +32,21 @@ export function getCustomerLedgerTotals(customer: Customer, invoices: Invoice[])
   const customerInvoices = invoices.filter(invoice => !invoice.isDeleted && invoice.customerId === customer.id);
   const invoiceTotals = customerInvoices.map(getInvoiceLedgerTotals);
   const rows: AccountingSheetRow[] = Array.isArray(customer.accountingSheetRows) ? customer.accountingSheetRows : [];
-  const sheetSalesRows = rows.filter(row => !row.isSeparator);
+  const sheetSalesRows = rows.filter(row => !row.sheetReference && !row.isSeparator);
   const sheetSales = sheetSalesRows.reduce((sum, row) => sum + amount(row.total || row.unitPrice), 0);
   const sheetPaid: AccountingSheetPayment[] = Array.isArray(customer.accountingSheetPayments) ? customer.accountingSheetPayments : [];
+  // A payment on a combined statement can also cover its referenced sheet balance.
+  const paidTowardsSheets = customerInvoices.reduce((sum, invoice, index) => {
+    const {paid,sales} = invoiceTotals[index];
+    if (paid <= sales) return sum;
+    const linked = (invoice.items || []).reduce((n,row)=>n+amount(row.sheetReference?.amount),0);
+    return sum + Math.min(linked,paid-sales);
+  },0);
   const sheetPaidAmount = sheetPaid.reduce((sum, payment) => sum + amount(payment.amount), 0);
   return {
     sales: invoiceTotals.reduce((sum, total) => sum + total.sales, 0) + sheetSales,
     paid: invoiceTotals.reduce((sum, total) => sum + total.paid, 0) + sheetPaidAmount,
-    remaining: invoiceTotals.reduce((sum, total) => sum + total.remaining, 0) + Math.max(0, sheetSales - sheetPaidAmount),
+    remaining: invoiceTotals.reduce((sum, total) => sum + total.remaining, 0) + Math.max(0, sheetSales - sheetPaidAmount - paidTowardsSheets),
     capital: invoiceTotals.reduce((sum, total) => sum + total.capital, 0) + sheetSalesRows.reduce((sum, row) => sum + amount(row.unitCost) * amount(row.quantity), 0),
     quantity: invoiceTotals.reduce((sum, total) => sum + total.quantity, 0) + sheetSalesRows.reduce((sum, row) => sum + amount(row.quantity), 0),
   };

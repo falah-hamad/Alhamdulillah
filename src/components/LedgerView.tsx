@@ -1,3 +1,5 @@
+import { SheetPicker, SheetName } from "./SheetPicker";
+import { sheetLineAmount } from "../lib/sheetReferences";
 import { recordReceiptChanges } from "../lib/receiptHistory";
 import { InvoiceSettlements, invoiceSummaryRows, settlementSummary } from "./InvoiceSettlements";
 import { InstallmentPlanEditor } from "./InstallmentPlanEditor";
@@ -184,7 +186,7 @@ function newPaymentDraft() {
 
 function previewAccountingInstallmentIncrease(rows: AccountingSheetRow[], extras?: AccountingInvoiceExtras) {
   const agreement = extras?.installmentAgreement;
-  const total = rows.reduce((sum, row) => sum + (row.isSeparator ? 0 : (Number(row.total) || (Number(row.quantity) || 0) * (Number(row.unitPrice) || 0))), 0);
+  const total = rows.reduce((sum, row) => sum + sheetLineAmount(row), 0);
   if (agreement && total > agreement.invoiceTotal) {
     const discount = Math.max(0, Number(extras?.discountValue) || 0);
     const discountAmount = Math.min(total, extras?.discountMode === "percentage" ? total * Math.min(100, discount) / 100 : discount);
@@ -1274,7 +1276,7 @@ ${folderCustomers
       field?.select();
     });
   };
-  const paymentInvoiceTotal = accountingDraftRows.reduce((sum, row) => sum + (row.isSeparator ? 0 : (Number(row.total) || (Number(row.quantity) || 0) * (Number(row.unitPrice) || 0))), 0);
+  const paymentInvoiceTotal = accountingDraftRows.reduce((sum, row) => sum + sheetLineAmount(row), 0);
   const paymentRawDiscount = Number(accountingInvoiceExtrasDraft.discountValue) || 0;
   const paymentDiscount = Math.min(paymentInvoiceTotal, accountingInvoiceExtrasDraft.discountMode === "percentage" ? paymentInvoiceTotal * Math.min(100, Math.max(0, paymentRawDiscount)) / 100 : Math.max(0, paymentRawDiscount));
   const changeReceipts = (updated: AccountingInvoicePaymentEntry[]) => {
@@ -1702,7 +1704,8 @@ ${folderCustomers
       const entries: Array<Parameters<NonNullable<typeof addChangeLog>>[0]> = [];
       for (const row of nextRows) {
         const previous = previousById.get(row.id);
-        const amount = Number(row.total) || (Number(row.quantity) || 0) * (Number(row.unitPrice) || 0);
+        if (row.sheetReference) continue;
+        const amount = sheetLineAmount(row);
         const details = `القائمة الحسابية: ${row.details || "بند بدون تفاصيل"} — ${row.quantity} ${row.unit || "قطعة"} × ${formatThousands(Number(row.unitPrice || 0))} = ${formatThousands(amount)} ${settings.currency}`;
         if (!previous) {
           entries.push({ customerId: selectedCustomer.id, actionType: "إضافة دين", details, rawAmount: amount, itemName: row.details, targetItemId: row.id, location: nextRows.findIndex((item) => item.id === row.id) + 1, previousState: { ...row, afterDetails: row.details, afterQuantity: row.quantity, afterUnit: row.unit, afterUnitPrice: row.unitPrice, afterTotal: amount } });
@@ -1715,7 +1718,8 @@ ${folderCustomers
       }
       for (const row of previousRows) {
         if (!nextById.has(row.id)) {
-          const amount = Number(row.total) || (Number(row.quantity) || 0) * (Number(row.unitPrice) || 0);
+          if (row.sheetReference) continue;
+          const amount = sheetLineAmount(row);
           entries.push({ customerId: selectedCustomer.id, actionType: "حذف دين", details: `القائمة الحسابية: حذف ${row.details || "بند بدون تفاصيل"} — ${formatThousands(amount)} ${settings.currency}`, rawAmount: amount, itemName: row.details, targetItemId: row.id, location: previousRows.findIndex((item) => item.id === row.id) + 1, previousState: row });
         }
       }
@@ -1835,7 +1839,7 @@ ${folderCustomers
     showToast("تم حذف الصف بالكامل من الجدول.");
   };
   const clearAccountingSelectedAmount = () => {
-    const selected = accountingDraftRows[accountingSelectedRow]; if (!selected || selected.isSeparator) return;
+    const selected = accountingDraftRows[accountingSelectedRow]; if (!selected || selected.isSeparator || selected.sheetReference) return;
     const rows = accountingDraftRows.map((row, index) => index === accountingSelectedRow ? { ...row, unitPrice: 0, total: 0 } : row);
     setAccountingDraftRows(rows); persistAccountingRows(rows); showToast("تم تفريغ مبلغ الصف المحدد.");
   };
@@ -5371,6 +5375,17 @@ ${folderCustomers
                             <button type="button" onClick={() => insertAccountingRow("above")} className="rounded-lg bg-emerald-600 px-3 py-2 text-[11px] font-bold text-white"><Plus className="inline h-3.5 w-3.5 me-1"/>إضافة صف أعلاه</button>
                             <button type="button" onClick={() => insertAccountingRow("below")} className="rounded-lg bg-emerald-700 px-3 py-2 text-[11px] font-bold text-white"><Plus className="inline h-3.5 w-3.5 me-1"/>إضافة صف أدناه</button>
                             <button type="button" onClick={() => handleOpenProductCart({ mode: "accounting", rowIndex: accountingSelectedRow })} className="rounded-lg bg-indigo-600 px-3 py-2 text-[11px] font-bold text-white"><ShoppingCart className="inline h-3.5 w-3.5 me-1"/>عربة التسوق</button>
+                            {accountEntityLabel !== "المورد" && <SheetPicker customer={selectedCustomer} currency={settings.currency}
+                              target={activeAccountingSheet.id} rows={accountingDraftRows} onInsert={added => {
+                                const rows = [...accountingDraftRowsRef.current];
+                                const row = rows[accountingSelectedRow];
+                                const blank = row && !row.isSeparator && !row.productId && !row.details.trim() && !row.unitPrice && !row.total;
+                                const index = blank ? accountingSelectedRow : accountingCursorSelected && row ? accountingSelectedRow + 1 : rows.length;
+                                rows.splice(index, blank ? 1 : 0, ...added);
+                                persistAccountingRows(rows);
+                                setAccountingSelectedRow(index);
+                                setAccountingCursorSelected(true);
+                              }}/>}
                           </div>}
                           {accountingSheetMode === "edit" && accountingToolbarTab === "delete" && accountingSheetMode === "edit" && <div className="flex flex-wrap items-center gap-2 rounded-lg bg-slate-50 p-2">
                             <button type="button" onClick={deleteAccountingSelectedRow} className="rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-[11px] font-bold text-rose-700"><Eraser className="inline h-3.5 w-3.5 me-1"/>حذف صف</button>
@@ -5507,13 +5522,17 @@ ${folderCustomers
                                   <div className="grid gap-0" style={{ gridTemplateColumns: "5fr 46fr 17fr 14fr 18fr" }}>
                                     {Array.from({ length: rowCount }, (_, index) => {
                                       const row = rows[index] || { id: `asr-${selectedCustomer.id}-${index}`, details: "", quantity: 0, unit: "", unitPrice: 0, total: 0 };
-                                       const cell = (field: string, content: React.ReactNode, extraClass = "") => { const borderColor = field === "sequence" || field === "quantity" || field === "quantityUnit" || field === "unitPrice" ? "#0018A8" : "#E91E63"; const isSelectedForBulk = accountingSelectionMode && accountingSelectedRowIds.includes(row.id); const selectedClass = isSelectedForBulk ? " !bg-blue-100 ring-1 ring-inset ring-blue-300" : ""; const formatted = row.rowFontSize || row.rowFontColor || row.rowFontBold !== undefined || row.rowFontItalic !== undefined || row.rowFontUnderline !== undefined || row.rowFontStrike !== undefined; return <div key={field} data-accounting-row-format={formatted ? "true" : undefined} data-row-font-color={row.rowFontColor ? "true" : undefined} data-row-font-size={row.rowFontSize ? "true" : undefined} data-row-font-bold={row.rowFontBold !== undefined ? "true" : undefined} data-row-font-italic={row.rowFontItalic !== undefined ? "true" : undefined} data-row-font-decoration={row.rowFontUnderline !== undefined || row.rowFontStrike !== undefined ? "true" : undefined} style={{ borderRight: field === "sequence" ? `1px solid ${borderColor}` : "none", borderLeft: `1px solid ${borderColor}`, backgroundColor: isSelectedForBulk ? undefined : row.rowBackgroundColor, color: row.rowFontColor, fontSize: row.rowFontSize ? `${row.rowFontSize}px` : undefined, fontWeight: row.rowFontBold === undefined ? undefined : row.rowFontBold ? 800 : 400, fontStyle: row.rowFontItalic ? "italic" : "normal", textDecoration: [row.rowFontUnderline ? "underline" : "", row.rowFontStrike ? "line-through" : ""].filter(Boolean).join(" ") || "none", "--row-font-color": row.rowFontColor || "#111827", "--row-font-size": `${row.rowFontSize || accountingFontSize}px`, "--row-font-weight": row.rowFontBold ? 800 : 400, "--row-font-style": row.rowFontItalic ? "italic" : "normal", "--row-text-decoration": [row.rowFontUnderline ? "underline" : "", row.rowFontStrike ? "line-through" : ""].filter(Boolean).join(" ") || "none" } as React.CSSProperties} className={`accounting-cell flex min-h-[28px] min-w-0 items-center justify-center border-b border-[#F8BBD0] px-0 text-[10px] sm:text-sm ${extraClass}${selectedClass}`}>{content}</div>; };
+                                       const cell = (field: string, content: React.ReactNode, extraClass = "") => { const borderColor = field === "sequence" || field === "quantity" || field === "quantityUnit" || field === "unitPrice" ? "#0018A8" : "#E91E63"; const isSelectedForBulk = accountingSelectionMode && accountingSelectedRowIds.includes(row.id); const selectedClass = isSelectedForBulk ? " !bg-blue-100 ring-1 ring-inset ring-blue-300" : ""; const formatted = row.rowFontSize || row.rowFontColor || row.rowFontBold !== undefined || row.rowFontItalic !== undefined || row.rowFontUnderline !== undefined || row.rowFontStrike !== undefined; return <div key={field} data-accounting-row-format={formatted ? "true" : undefined} data-row-font-color={row.rowFontColor ? "true" : undefined} data-row-font-size={row.rowFontSize ? "true" : undefined} data-row-font-bold={row.rowFontBold !== undefined ? "true" : undefined} data-row-font-italic={row.rowFontItalic !== undefined ? "true" : undefined} data-row-font-decoration={row.rowFontUnderline !== undefined || row.rowFontStrike !== undefined ? "true" : undefined} style={{ gridColumn: row.sheetReference && field === "details" ? "span 3" : undefined, borderRight: field === "sequence" ? `1px solid ${borderColor}` : "none", borderLeft: `1px solid ${borderColor}`, backgroundColor: isSelectedForBulk ? undefined : row.rowBackgroundColor, color: row.rowFontColor, fontSize: row.rowFontSize ? `${row.rowFontSize}px` : undefined, fontWeight: row.rowFontBold === undefined ? undefined : row.rowFontBold ? 800 : 400, fontStyle: row.rowFontItalic ? "italic" : "normal", textDecoration: [row.rowFontUnderline ? "underline" : "", row.rowFontStrike ? "line-through" : ""].filter(Boolean).join(" ") || "none", "--row-font-color": row.rowFontColor || "#111827", "--row-font-size": `${row.rowFontSize || accountingFontSize}px`, "--row-font-weight": row.rowFontBold ? 800 : 400, "--row-font-style": row.rowFontItalic ? "italic" : "normal", "--row-text-decoration": [row.rowFontUnderline ? "underline" : "", row.rowFontStrike ? "line-through" : ""].filter(Boolean).join(" ") || "none" } as React.CSSProperties} className={`accounting-cell ${row.sheetReference ? "bg-sky-50" : ""} flex min-h-[28px] min-w-0 items-center justify-center border-b border-[#F8BBD0] px-0 text-[10px] sm:text-sm ${extraClass}${selectedClass}`}>{content}</div>; };
                                       return <React.Fragment key={row.id}>
                                          {cell("sequence", <>{accountingSelectionMode ? (
                                             <button type="button" onClick={() => { if (accountingLongPressTriggered.current) { accountingLongPressTriggered.current = false; return; } toggleAccountingSelectedRow(row.id); }} aria-label={accountingSelectedRowIds.includes(row.id) ? `إلغاء تحديد السطر ${index + 1}` : `تحديد السطر ${index + 1}`} className={`flex items-center justify-center rounded-none border-2 ${accountingSelectedRowIds.includes(row.id) ? "border-blue-600 bg-blue-600 text-white" : "border-slate-400 bg-white text-transparent"}`} style={{ width: 24, height: 24, minWidth: 24, minHeight: 24, maxWidth: 24, maxHeight: 24, flex: "0 0 24px", aspectRatio: "1 / 1", boxSizing: "border-box" }}>{accountingSelectedRowIds.includes(row.id) ? <Check className="h-4 w-4" /> : <span className="text-transparent">✓</span>}</button>
                                           ) : (
                                             <button type="button" disabled={accountingSheetMode !== "edit"} onPointerDown={(event) => { if (event.button === 0) startAccountingRowLongPress(row.id); }} onPointerUp={clearAccountingRowLongPress} onPointerCancel={clearAccountingRowLongPress} onPointerLeave={clearAccountingRowLongPress} onContextMenu={(event) => event.preventDefault()} onClick={() => { clearAccountingRowLongPress(); if (accountingLongPressTriggered.current) { accountingLongPressTriggered.current = false; return; } setAccountingSelectedRow(index); }} className="h-full w-full font-bold text-[#0018A8] disabled:cursor-default" style={{ touchAction: "none", WebkitTouchCallout: "none", userSelect: "none", WebkitUserSelect: "none" }} aria-label={`التسلسل ${index + 1}، اضغط مطولاً للتحديد`}>{index + 1}</button>
                                           )}</>, "font-bold text-[#0018A8]")}
+                                        {row.sheetReference ? <>
+                                          {cell("details", <SheetName customer={selectedCustomer} row={row} currency={settings.currency}/>, "px-2")}
+                                          {cell("total", formatThousands(row.sheetReference.amount), "font-bold text-[#0018A8]")}
+                                        </> : <>
                                         {cell("details", row.isSeparator ? <span className="font-black text-[#0018A8]">— فاصلة حسابية —</span> : <input disabled={accountingSheetMode === "view"} onFocus={() => { setAccountingSelectedRow(index); setAccountingCursorSelected(true); }} data-accounting-cell={`${index}-details`} aria-label={`تفاصيل السطر ${index + 1}`} value={row.details || ""} onChange={(event) => changeCell(index, "details", event.target.value)} onBlur={persistDraftRows} onKeyDown={(event) => goNextCell(event, index, "details")} className={paperInput + " iraqi-ledger-input text-right disabled:cursor-default"} style={{ color: "inherit", fontSize: "inherit", fontWeight: "inherit", fontStyle: "inherit", textDecoration: "inherit" }} />, row.isSeparator ? "bg-blue-50" : "")}
                                          {cell("quantityUnit", <div className="flex w-full min-w-0 items-center gap-0" dir="rtl">
                                            <FormattedNumberInput disabled={accountingSheetMode === "view" || row.isSeparator} onFocus={() => { setAccountingSelectedRow(index); setAccountingCursorSelected(true); }} data-accounting-cell={`${index}-quantity`} aria-label={`كمية السطر ${index + 1}`} type="number" min="0" step="any" inputMode="numeric" value={row.quantity || ""} onChange={(event) => changeCell(index, "quantity", event.target.value)} onBlur={persistDraftRows} onKeyDown={(event) => goNextCell(event, index, "quantity")} className={paperInput + " iraqi-ledger-input disabled:cursor-default border-0 bg-transparent shadow-none rounded-none px-0"} style={{ color: "inherit", fontSize: "inherit", fontWeight: "inherit", fontStyle: "inherit", textDecoration: "inherit", border: "none", boxShadow: "none", textAlign: "left", width: "30%", flex: "0 0 30%" }} />
@@ -5521,6 +5540,7 @@ ${folderCustomers
                                          </div>, row.isSeparator ? "bg-blue-50" : "")}
                                         {cell("unitPrice", <FormattedNumberInput disabled={accountingSheetMode === "view" || row.isSeparator} onFocus={() => { setAccountingSelectedRow(index); setAccountingCursorSelected(true); }} data-accounting-cell={`${index}-unitPrice`} aria-label={`سعر السطر ${index + 1}`} type="number" min="0" step="any" inputMode="decimal" value={row.unitPrice || ""} onChange={(event) => changeCell(index, "unitPrice", event.target.value)} onBlur={persistDraftRows} onKeyDown={(event) => goNextCell(event, index, "unitPrice")} className={paperInput + " iraqi-ledger-input disabled:cursor-default"} style={{ color: "inherit", fontSize: "inherit", fontWeight: "inherit", fontStyle: "inherit", textDecoration: "inherit" }} />, row.isSeparator ? "bg-blue-50" : "")}
                                         {cell("total", row.isSeparator ? "—" : formatThousands(((Number(row.quantity) || 0) * (Number(row.unitPrice) || 0))), "font-bold text-[#0018A8] " + (row.isSeparator ? "bg-blue-50" : ""))}
+                                        </>}
                                       </React.Fragment>;
                                     })}
                                   </div>
@@ -5699,7 +5719,7 @@ ${folderCustomers
                                   <label className="space-y-1 text-sm font-semibold text-slate-700">ملاحظة التذكير<input value={accountingInvoiceExtrasDraft.reminderNote || ""} onChange={e => updateAccountingInvoiceExtrasDraft("reminderNote", e.target.value)} className="w-full rounded-xl border border-slate-200 px-3 py-2.5 font-normal" placeholder="سبب أو نص التذكير" /></label>
                                 </div>}
                                 {accountingInvoiceExtraTab === "discount" && <div className="grid gap-3 sm:grid-cols-3">
-                                  <div className="rounded-xl bg-slate-50 p-3"><span className="text-xs text-slate-500">مجموع الفاتورة قبل الخصم</span><strong className="mt-1 block text-lg text-slate-900">{accountingDraftRows.reduce((sum, row) => sum + (Number(row.total) || 0), 0).toLocaleString("en-US")} د.ع</strong></div>
+                                  <div className="rounded-xl bg-slate-50 p-3"><span className="text-xs text-slate-500">مجموع الفاتورة قبل الخصم</span><strong className="mt-1 block text-lg text-slate-900">{paymentInvoiceTotal.toLocaleString("en-US")} د.ع</strong></div>
                                   <label className="space-y-1 text-sm font-semibold text-slate-700">نوع الخصم<select value={accountingInvoiceExtrasDraft.discountMode || "amount"} onChange={e => updateAccountingInvoiceExtrasDraft("discountMode", e.target.value as "amount" | "percentage")} className="w-full rounded-xl border border-slate-200 px-3 py-2.5 font-normal"><option value="amount">مبلغ ثابت</option><option value="percentage">نسبة مئوية</option></select></label>
                                   <label className="space-y-1 text-sm font-semibold text-slate-700">قيمة الخصم<input type="number" min="0" value={accountingInvoiceExtrasDraft.discountValue ?? 0} onChange={e => updateAccountingInvoiceExtrasDraft("discountValue", Number(e.target.value) || 0)} className="w-full rounded-xl border border-slate-200 px-3 py-2.5 font-normal" /></label>
                                 </div>}

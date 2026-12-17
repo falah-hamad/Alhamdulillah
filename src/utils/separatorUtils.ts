@@ -146,7 +146,8 @@ export function formatInvoiceAccountingText(
   },
   options: { includeHeader?: boolean; currency?: string } = {}
 ): string {
-  const items = invoice.items || [];
+  const items = (invoice.items || []).map(row => row.sheetReference ? { ...row, total: row.sheetReference.amount } : row);
+  const hasReferences = items.some(row => row.sheetReference);
   const calculatedItems = calculateCumulativeSeparators(items);
   const lines: string[] = [];
 
@@ -220,7 +221,7 @@ export function formatInvoiceAccountingText(
     });
 
     const total =
-      invoice.grandTotal ||
+      (!hasReferences && invoice.grandTotal) ||
       validItems.reduce(
         (s, i) =>
           s + (Number(i.total) || (Number(i.quantity || 1) * Number(i.unitPrice || 0))),
@@ -228,7 +229,7 @@ export function formatInvoiceAccountingText(
       );
     const paid = Number(invoice.paidAmount) || 0;
     const remaining =
-      typeof invoice.remainingAmount === "number"
+      !hasReferences && typeof invoice.remainingAmount === "number"
         ? invoice.remainingAmount
         : Math.max(0, total - paid);
 
