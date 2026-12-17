@@ -1,5 +1,5 @@
 import { SheetPicker, SheetName, ReferenceNotice, ReferenceSummaryRow } from "./SheetPicker";
-import { inSummary,sheetLineAmount } from "../lib/sheetReferences";
+import { inSummary,sheetLineAmount,sheetTotals } from "../lib/sheetReferences";
 import { recordReceiptChanges } from "../lib/receiptHistory";
 import { InvoiceSettlements, invoiceSummaryRows, settlementSummary } from "./InvoiceSettlements";
 import { InstallmentPlanEditor } from "./InstallmentPlanEditor";
@@ -186,13 +186,10 @@ function newPaymentDraft() {
 
 function previewAccountingInstallmentIncrease(rows: AccountingSheetRow[], extras?: AccountingInvoiceExtras) {
   const agreement = extras?.installmentAgreement;
-  const total = rows.reduce((sum, row) => sum + sheetLineAmount(row), 0);
+  const { total, discountAmount, netTotal } = sheetTotals(rows, extras);
   if (agreement && total > agreement.invoiceTotal) {
-    const discount = Math.max(0, Number(extras?.discountValue) || 0);
-    const discountAmount = Math.min(total, extras?.discountMode === "percentage" ? total * Math.min(100, discount) / 100 : discount);
-    const netTotal = Math.round((total - discountAmount) * 100) / 100;
     const financed = Math.round((netTotal - agreement.downPayment) * 100);
-    const paid = (extras?.installmentPayments || []).reduce((sum, payment) => sum + Math.round(payment.amount * 100), 0);
+    const paid = (extras?.installmentPayments || []).filter(p => !p.cancelledAt).reduce((sum, payment) => sum + Math.round(payment.amount * 100), 0);
     const open = allocateInstallmentPayments(agreement, extras?.installmentPayments || [])
       .filter(item => item.remaining > 0);
     const balance = financed - paid;
@@ -1300,9 +1297,8 @@ ${folderCustomers
       field?.select();
     });
   };
-  const paymentInvoiceTotal = accountingDraftRows.reduce((sum, row) => sum + sheetLineAmount(row), 0);
-  const paymentRawDiscount = Number(accountingInvoiceExtrasDraft.discountValue) || 0;
-  const paymentDiscount = Math.min(paymentInvoiceTotal, accountingInvoiceExtrasDraft.discountMode === "percentage" ? paymentInvoiceTotal * Math.min(100, Math.max(0, paymentRawDiscount)) / 100 : Math.max(0, paymentRawDiscount));
+  const { total: paymentInvoiceTotal, discountAmount: paymentDiscount, itemTotal, referenceTotal } =
+    sheetTotals(accountingDraftRows, accountingInvoiceExtrasDraft);
   const changeReceipts = (updated: AccountingInvoicePaymentEntry[]) => {
     setAccountingInvoiceExtrasDraft(current => recordReceiptChanges(current, updated, new Date().toISOString()));
   };
@@ -5444,12 +5440,11 @@ ${folderCustomers
                           const entries=rows.map((row,index)=>({row,index}));
                           const summaryEntries=entries.filter(({row})=>inSummary(row));
                           const itemEntries=entries.filter(({row})=>!inSummary(row));
-                          const summaryLines=invoiceSummaryRows(paymentInvoiceTotal,paymentDiscount,paymentSummary);
+                          const summaryLines=invoiceSummaryRows(paymentInvoiceTotal,paymentDiscount,paymentSummary,referenceTotal);
                           const [grandTotalLine, discountLine, netLine, paidLine, balanceLine] = summaryLines;
                           const displayedSummary = summaryEntries.length
                             ? [discountLine, netLine, grandTotalLine, paidLine, balanceLine]
                             : summaryLines;
-                          const itemTotal=itemEntries.reduce((sum,{row})=>sum+sheetLineAmount(row),0);
                           const paperInput = "w-full min-w-0 bg-transparent border-0 outline-none px-0.5 py-1 text-inherit text-center focus:bg-[rgba(0,24,168,0.06)]";
                           const persistDraftRows = () => {
                             // Read the latest draft, not the render-time "rows" snapshot.
@@ -5689,7 +5684,7 @@ ${folderCustomers
                                     onMode={mode => updateAccountingInvoiceExtrasDraft("settlementMode", mode)}
                                     agreement={displayedInstallmentAgreement}
                                     payments={accountingInvoiceExtrasDraft.installmentPayments || []}
-                                    total={paymentInvoiceTotal} discount={paymentDiscount}
+                                    total={paymentInvoiceTotal} discount={paymentDiscount} referenceTotal={referenceTotal}
                                     editing={isInstallmentAgreementFormOpen} disabled={!adjustmentAvailable}
                                     onEdit={setIsInstallmentAgreementFormOpen} onPay={() => openPaymentForm()}
                                     onUpdate={changeReceipts}>
@@ -5784,7 +5779,7 @@ ${folderCustomers
                                   <label className="space-y-1 text-sm font-semibold text-slate-700">ملاحظة التذكير<input value={accountingInvoiceExtrasDraft.reminderNote || ""} onChange={e => updateAccountingInvoiceExtrasDraft("reminderNote", e.target.value)} className="w-full rounded-xl border border-slate-200 px-3 py-2.5 font-normal" placeholder="سبب أو نص التذكير" /></label>
                                 </div>}
                                 {accountingInvoiceExtraTab === "discount" && <div className="grid gap-3 sm:grid-cols-3">
-                                  <div className="rounded-xl bg-slate-50 p-3"><span className="text-xs text-slate-500">مجموع الفاتورة قبل الخصم</span><strong className="mt-1 block text-lg text-slate-900">{paymentInvoiceTotal.toLocaleString("en-US")} د.ع</strong></div>
+                                  <div className="rounded-xl bg-slate-50 p-3"><span className="text-xs text-slate-500">مجموع الفاتورة قبل الخصم</span><strong className="mt-1 block text-lg text-slate-900">{itemTotal.toLocaleString("en-US")} د.ع</strong></div>
                                   <label className="space-y-1 text-sm font-semibold text-slate-700">نوع الخصم<select value={accountingInvoiceExtrasDraft.discountMode || "amount"} onChange={e => updateAccountingInvoiceExtrasDraft("discountMode", e.target.value as "amount" | "percentage")} className="w-full rounded-xl border border-slate-200 px-3 py-2.5 font-normal"><option value="amount">مبلغ ثابت</option><option value="percentage">نسبة مئوية</option></select></label>
                                   <label className="space-y-1 text-sm font-semibold text-slate-700">قيمة الخصم<input type="number" min="0" value={accountingInvoiceExtrasDraft.discountValue ?? 0} onChange={e => updateAccountingInvoiceExtrasDraft("discountValue", Number(e.target.value) || 0)} className="w-full rounded-xl border border-slate-200 px-3 py-2.5 font-normal" /></label>
                                 </div>}

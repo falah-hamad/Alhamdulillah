@@ -16,6 +16,7 @@ export function settlementSummary(
   payments: Payment[],
   agreement?: Agreement,
 ) {
+  payments = payments.filter(payment => !payment.cancelledAt);
   const rows = agreement ? visibleInstallments(allocateInstallmentPayments(agreement, payments)) : [];
   const paid = payments.reduce((sum, p) => sum + cents(p.amount), cents(agreement?.downPayment ?? 0));
   const net = cents(total - discount);
@@ -31,11 +32,11 @@ export function settlementSummary(
   };
 }
 
-export function invoiceSummaryRows(total: number, discount: number, summary: ReturnType<typeof settlementSummary>) {
+export function invoiceSummaryRows(total: number, discount: number, summary: ReturnType<typeof settlementSummary>, referenceTotal = 0) {
   return [
-    ["المجموع الكلي", total],
+    ["المجموع الكلي", referenceTotal ? summary.net : total],
     ["الخصم", discount],
-    ["الصافي بعد الخصم", summary.net],
+    ["الصافي بعد الخصم", (cents(summary.net) - cents(referenceTotal)) / 100],
     ["المسدّد", summary.paid],
     [summary.balance < 0 ? "زيادة في التسديد" : "المتبقي", Math.abs(summary.balance)],
   ] as const;
@@ -48,6 +49,7 @@ type Props = {
   onMode: (mode: "free" | "scheduled") => void;
   agreement?: Agreement;
   payments: Payment[];
+  referenceTotal: number;
   total: number;
   discount: number;
   editing: boolean;
@@ -66,6 +68,7 @@ export function InvoiceSettlements({
   agreement,
   payments,
   total,
+  referenceTotal,
   discount,
   editing,
   disabled,
@@ -88,7 +91,12 @@ export function InvoiceSettlements({
   const paper = useRef<HTMLElement>(null);
   const [output, setOutput] = useState<"print" | "pdf" | null>(null);
   const [outputError, setOutputError] = useState("");
-  const amounts = invoiceSummaryRows(total, discount, summary);
+  const lines = invoiceSummaryRows(total, discount, summary, referenceTotal);
+  const amounts = referenceTotal ? [
+    ["المجموع", (cents(total) - cents(referenceTotal)) / 100] as const,
+    lines[1], lines[2], ["الأرصدة المدرجة", referenceTotal] as const,
+    lines[0], lines[3], lines[4],
+  ] : lines;
   async function issueSummary(kind: "print" | "pdf") {
     if (!paper.current || output) return;
     const name = "الملخص المالي للفاتورة - " + title;
@@ -228,7 +236,7 @@ export function InvoiceSettlements({
               </thead>
               <tbody>
                 {amounts.map(([label, amount], index) => (
-                  <tr key={label} className={index === 4
+                  <tr key={label} className={index === amounts.length - 1
                     ? "border-t-2 border-indigo-700 bg-indigo-50 font-extrabold text-indigo-950"
                     : "border-t border-slate-200"}>
                     <th scope="row" className="px-2 py-3 text-right">{label}</th>

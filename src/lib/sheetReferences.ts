@@ -13,12 +13,28 @@ export function sheetLineAmount(row: AccountingSheetRow) {
 export function statementAmount(row: InvoiceItem) {
   return row.sheetReference?.amount ?? Number(row.total || row.unitPrice || 0);
 }
+// Summary references carry their own outstanding balance, after the source discount.
+export function sheetTotals(rows: AccountingSheetRow[], extras?: AccountingSheet["invoiceExtras"]) {
+  let items = 0, references = 0;
+  for (const row of rows) {
+    if (inSummary(row)) references += sheetLineAmount(row);
+    else items += sheetLineAmount(row);
+  }
+  const subtotal = Math.round(items * 100);
+  const linked = Math.round(references * 100);
+  const value = Math.max(0, Number(extras?.discountValue) || 0);
+  const requested = extras?.discountMode === "percentage" ? subtotal * Math.min(100, value) / 100 : value * 100;
+  const discount = Math.max(0, Math.min(subtotal, Math.round(requested)));
+  return {
+    itemTotal: subtotal / 100,
+    referenceTotal: linked / 100,
+    total: (subtotal + linked) / 100,
+    discountAmount: discount / 100,
+    netTotal: (subtotal - discount + linked) / 100,
+  };
+}
 export function sheetNet(sheet: AccountingSheet) {
-  const total = sheet.rows.reduce((sum, row) => sum + sheetLineAmount(row), 0);
-  const value = Math.max(0, Number(sheet.invoiceExtras?.discountValue) || 0);
-  const discount =
-    sheet.invoiceExtras?.discountMode === "percentage" ? (total * Math.min(100, value)) / 100 : value;
-  return Math.max(0, Math.round((total - discount) * 100) / 100);
+  return Math.max(0, sheetTotals(sheet.rows, sheet.invoiceExtras).netTotal);
 }
 function included(rows: Line[]) {
   return rows.flatMap((row) =>

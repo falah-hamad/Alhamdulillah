@@ -9,6 +9,7 @@ import {
   referenceRow,
   sheetLineAmount,
   sheetNet,
+  sheetTotals,
   statementAmount,
   statementKey,
   statementSources,
@@ -182,4 +183,31 @@ test("a payment against a combined document reduces the source only once", () =>
   assert.equal(remaining, 475000);
   assert.equal(sourceBalance(sources[0]), 475000);
   assert.equal(sourceBalance(sources[1]), 475000);
+});
+
+import { invoiceSummaryRows, settlementSummary } from "../src/components/InvoiceSettlements";
+
+test("summary balances enter the grand total once, after the merchandise discount", () => {
+  const current = sheet("new", 592000);
+  current.rows.push(referenceRow(sheet("one", 4000000), "summary"), referenceRow(sheet("two", 408000), "summary"));
+  const payments = [
+    { id: "paid", date: "2026-12-17", amount: 300000 },
+    { id: "void", date: "2026-12-17", amount: 50000, cancelledAt: "2026-12-17" },
+  ];
+  for (const [mode, value, discount] of [
+    ["amount", 0, 0], ["percentage", 10, 59200], ["amount", 20000, 20000], ["amount", 700000, 592000],
+  ] as const) {
+    current.invoiceExtras = { discountMode: mode, discountValue: value, installmentPayments: payments };
+    const { total, itemTotal, referenceTotal, discountAmount } = sheetTotals(current.rows, current.invoiceExtras);
+    assert.equal(itemTotal, 592000);
+    assert.equal(referenceTotal, 4408000);
+    assert.equal(discountAmount, discount);
+    const result = settlementSummary(total, discountAmount, payments);
+    assert.deepEqual(invoiceSummaryRows(total, discountAmount, result, referenceTotal), [
+      ["المجموع الكلي", 5000000 - discount], ["الخصم", discount],
+      ["الصافي بعد الخصم", 592000 - discount], ["المسدّد", 300000], ["المتبقي", 4700000 - discount],
+    ]);
+    assert.equal(sheetNet(current), result.net);
+    assert.equal(sourceBalance(current), result.balance);
+  }
 });
