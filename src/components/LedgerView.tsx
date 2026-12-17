@@ -5445,6 +5445,10 @@ ${folderCustomers
                           const summaryEntries=entries.filter(({row})=>inSummary(row));
                           const itemEntries=entries.filter(({row})=>!inSummary(row));
                           const summaryLines=invoiceSummaryRows(paymentInvoiceTotal,paymentDiscount,paymentSummary);
+                          const [grandTotalLine, discountLine, netLine, paidLine, balanceLine] = summaryLines;
+                          const displayedSummary = summaryEntries.length
+                            ? [discountLine, netLine, grandTotalLine, paidLine, balanceLine]
+                            : summaryLines;
                           const itemTotal=itemEntries.reduce((sum,{row})=>sum+sheetLineAmount(row),0);
                           const paperInput = "w-full min-w-0 bg-transparent border-0 outline-none px-0.5 py-1 text-inherit text-center focus:bg-[rgba(0,24,168,0.06)]";
                           const persistDraftRows = () => {
@@ -5602,17 +5606,20 @@ ${folderCustomers
                                     <dl dir="rtl" aria-label="ملخص الفاتورة"
                                       className="mt-2 break-inside-avoid rounded border-2 border-[#0018A8] text-sm font-bold">
                                       {summaryEntries.length>0 && <div className="flex items-center justify-between gap-2 border-b border-[#0018A8]/15 px-3 py-1.5">
-                                        <dt className="invoice-summary-label text-[#C2185B]">مجموع البضاعة</dt>
+                                        <dt className="invoice-summary-label text-[#C2185B]">المجموع</dt>
                                         <dd className="whitespace-nowrap tabular-nums text-[#0018A8]"><bdi>{formatThousands(itemTotal,{maximumFractionDigits:2})}</bdi> {settings.currency || "د.ع"}</dd>
                                       </div>}
-                                      {(summaryEntries.length ? [...summaryLines.slice(1),summaryLines[0]] : summaryLines).map(([label,amount])=>(
+                                      {displayedSummary.map(([label, amount]) => (
                                         <React.Fragment key={label}>
-                                        {label==="المجموع الكلي" && summaryEntries.map(({row,index})=>(
+                                        {label === grandTotalLine[0] && summaryEntries.map(({row,index})=>(
                                           <ReferenceSummaryRow key={row.id} row={row} customer={selectedCustomer} statements={currentVerticalStatements} currency={settings.currency}
                                             active={summarySelected && index===accountingSelectedRow} editing={accountingSheetMode==="edit"}
                                             select={()=>selectSummaryLine(index)} rename={value=>changeCell(index,"details",value)}/>
                                         ))}
-                                        <div className={"flex items-center justify-between gap-2 border-b border-[#0018A8]/15 px-3 py-1.5 last:border-b-0 "+(label===summaryLines[4][0]?"border-t border-t-[#0018A8] bg-blue-50 font-black":"")}>
+                                        <div className={"flex items-center justify-between gap-2 border-b border-[#0018A8]/15 px-3 py-1.5 last:border-b-0 "+(
+                                          label === balanceLine[0] ? "border-t border-t-[#0018A8] bg-blue-50 font-black" :
+                                          summaryEntries.length && label === grandTotalLine[0] ? "border-t border-t-[#0018A8]" : ""
+                                        )}>
                                           <dt className="invoice-summary-label text-[#C2185B]">{label}</dt>
                                           <dd className="whitespace-nowrap tabular-nums text-[#0018A8]">
                                             <bdi>{formatThousands(amount, { maximumFractionDigits: 2 })}</bdi> {settings.currency || "د.ع"}
