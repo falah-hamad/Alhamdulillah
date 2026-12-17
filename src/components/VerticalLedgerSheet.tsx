@@ -1734,6 +1734,8 @@ export default function VerticalLedgerSheet({
           .debt-ledger-modern .debt-ledger-row{min-height:27px!important;padding-top:2px!important;padding-bottom:2px!important;border-radius:2px!important;border-bottom:1px solid #fff!important;margin-bottom:1px!important;line-height:1.25!important}
           .debt-ledger-modern .debt-ledger-row>div:not(:first-child),.debt-ledger-modern .debt-ledger-row>div:not(:first-child) *{font-size:16px!important;font-weight:800!important;line-height:1.25!important}
           .debt-ledger-modern .debt-ledger-row>div:first-child{font-size:11px!important;font-weight:600!important}
+          /* A linked description must occupy the same line box as plain item text. */
+          .debt-ledger-modern .debt-ledger-row span[role="button"]{min-height:0;padding:0;line-height:inherit}
           .debt-ledger-modern .debt-ledger-summary-total-row,.debt-ledger-modern .debt-ledger-summary-paid-row,.debt-ledger-modern .debt-ledger-summary-remaining-row{min-height:26px!important;padding-top:1px!important;padding-bottom:1px!important}
           .debt-ledger-modern .debt-ledger-summary-total-row>div:not(:first-child),.debt-ledger-modern .debt-ledger-summary-total-row>div:not(:first-child) *,.debt-ledger-modern .debt-ledger-summary-paid-row>div:not(:first-child),.debt-ledger-modern .debt-ledger-summary-paid-row>div:not(:first-child) *,.debt-ledger-modern .debt-ledger-summary-remaining-row>div:not(:first-child),.debt-ledger-modern .debt-ledger-summary-remaining-row>div:not(:first-child) *{font-size:16px!important;font-weight:800!important;line-height:1.25!important}
           .debt-ledger-modern .debt-ledger-summary .vertical-ledger-grid>div:first-child{font-size:11px!important;font-weight:600!important}
