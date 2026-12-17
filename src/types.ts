@@ -53,6 +53,7 @@ export interface AccountingSheetCategory {
 }
 
 export interface AccountingInvoicePaymentEntry {
+  directCash?: boolean;
   time?: string;
   receivedBy?: string;
   recordedAt?: string;
@@ -114,7 +115,7 @@ export interface AccountingInvoiceExtras {
   deliveryAddress?: string;
   representativeName?: string;
   representativeCommission?: number;
-  settlementMode?: "free" | "scheduled";
+  settlementMode?: "cash" | "free" | "scheduled";
   cancelledPayments?: AccountingInvoicePaymentEntry[];
   installmentAgreement?: AccountingInvoiceInstallmentAgreement;
   installmentPayments?: AccountingInvoicePaymentEntry[];
