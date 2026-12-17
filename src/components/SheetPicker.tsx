@@ -389,7 +389,7 @@ export function ReferenceSummaryRow({
       }
       style={{ backgroundColor: row.rowBackgroundColor, ...style }}
     >
-      <dt className="min-w-0 flex-1 break-words text-[#C2185B] [&_span]:!min-h-0 [&_span]:!p-0" style={style}>
+      <dt className="invoice-summary-label min-w-0 flex-1 break-words text-[#C2185B] [&_span]:!min-h-0 [&_span]:!p-0" style={style}>
         {editing ? (
           <input
             aria-label="اسم الحساب المدرج في الملخص"
