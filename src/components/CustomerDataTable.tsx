@@ -260,11 +260,11 @@ export default function CustomerDataTable({customers,invoices,folders = [],onBac
       sum + (Array.isArray(invoice.items) ? invoice.items : []).filter(item => item.isSeparator || item.isPaymentRow)
         .reduce((itemSum, item) => itemSum + num(item.isSeparator ? item.paidAmount : item.total || item.unitPrice), 0), 0);
     const accountingLedgerPaid = sheetPayments.reduce((sum, payment) => sum + num(payment.amount), 0);
-    const paid = verticalLedgerPaid + accountingLedgerPaid;
+    const ledgerTotals=c.accountingSheets?.length || inv.some(invoice=>invoice.items?.some(row=>row.sheetReference))
+      ? getCustomerLedgerTotals({...c,accountingSheetPayments:sheetPayments},inv) : undefined;
+    const paid = ledgerTotals?.paid ?? (verticalLedgerPaid + accountingLedgerPaid);
     const quantity = [...items,...sheet].reduce((sum, item) => sum + num(item.quantity), 0);
-    const remaining = inv.some(invoice=>invoice.items?.some(row=>row.sheetReference))
-      ? getCustomerLedgerTotals({...c,accountingSheetPayments:sheetPayments},inv).remaining
-      : Math.max(0, verticalSales - verticalLedgerPaid) + Math.max(0, accountingSales - accountingLedgerPaid);
+    const remaining = ledgerTotals?.remaining ?? Math.max(0, verticalSales - verticalLedgerPaid) + Math.max(0, accountingSales - accountingLedgerPaid);
     return {id:c.id,folder:folderName(c.folderId),name:c.name,address:c.address?.trim()||"غير مسجل",
       salary:c.salaryType?.trim() || (c.hasSalary === false ? "بدون راتب" : "غير مسجل"),
       phone:c.phone,firstPurchase:purchaseTimestamps[0] ?? null,lastPurchase:purchaseTimestamps.at(-1) ?? null,

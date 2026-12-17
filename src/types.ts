@@ -13,7 +13,7 @@ export interface CustomerFolder {
 }
 
 export interface AccountingSheetRow {
-  sheetReference?: { id: string; amount: number; includedIds: string[] };
+  sheetReference?: { id: string; amount: number; includedIds: string[]; placement?: "summary" | "items" };
   createdAt?: string; // Original purchase-row timestamp; preserved on edits.
   productId?: string;
   unitCost?: number;
@@ -285,7 +285,7 @@ export interface Supplier {
 }
 
 export interface InvoiceItem {
-  sheetReference?: { id: string; amount: number; includedIds: string[] };
+  sheetReference?: { id: string; amount: number; includedIds: string[]; placement?: "summary" | "items" };
   unitCost?: number; // Historical purchase cost captured when the item is sold.
   singleUnitPrice?: number; // Optional single-item price recorded in the vertical debt statement.
   id: string;

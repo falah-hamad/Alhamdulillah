@@ -2,6 +2,9 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import type { AccountingSheet, Customer, Invoice } from "../src/types";
 import {
+  customerSources,
+  sourceBalance,
+  inSummary,
   referenceOptions,
   referenceRow,
   sheetLineAmount,
@@ -114,12 +117,12 @@ test("statements and sheets can be mixed in either destination, without cycles o
   added[1].details = "حساب قديم";
   added[1].rowFontColor = "#ff0000";
   assert.equal(original.displayName, "كشف قديم");
-  assert.equal(added[1].sheetReference!.amount, 350000);
+  assert.equal(added[1].sheetReference!.amount, 300000);
   target.rows.push(...added);
-  assert.equal(sheetNet(target), 750000);
+  assert.equal(sheetNet(target), 700000);
   assert.equal(
     target.rows.reduce((n, r) => n + statementAmount(r), 0),
-    750000,
+    700000,
   );
   assert.equal(referenceOptions([a, v], [], statementKey("a"))[0].sheet.id, "a");
   assert.ok(referenceOptions([target], [], v.id)[0].reason);
@@ -133,4 +136,50 @@ test("statements and sheets can be mixed in either destination, without cycles o
   customer.accountingSheetRows = [referenceRow(v)];
   customer.accountingSheetPayments = [{ id: "p", amount: 100000, date: "2026-12-02" }];
   assert.equal(getCustomerLedgerTotals(customer, [original]).remaining, 200000);
+});
+
+test("insert only outstanding after discount, deposit and active receipts, without double-counting", () => {
+  const old = sheet("old", 1000000);
+  old.invoiceExtras = {
+    discountValue: 5000,
+    installmentAgreement: { downPayment: 100000 } as any,
+    installmentPayments: [
+      { id: "a", amount: 100000, date: "2026-12-17" },
+      { id: "b", amount: 20000, date: "2026-12-17", cancelledAt: "2026-12-17" },
+    ],
+  };
+  const current = sheet("new", 805000);
+  current.invoiceExtras = {
+    discountValue: 5000,
+    installmentPayments: [{ id: "c", amount: 280000, date: "2026-12-17" }],
+  };
+  const row = referenceRow(old, "summary");
+  assert.equal(row.sheetReference!.amount, 795000);
+  assert.ok(inSummary(row));
+  current.rows.push(row);
+  const customer = {
+    id: "f",
+    accountingSheets: [old, current],
+    accountingSheetRows: [...old.rows, ...current.rows],
+  } as Customer;
+  assert.equal(sheetNet(current), 1595000);
+  assert.equal(sourceBalance(current), 1315000);
+  assert.equal(getCustomerLedgerTotals(customer, []).remaining, 1315000);
+  old.invoiceExtras.installmentPayments!.push({ id: "d", amount: 795000, date: "2026-12-18" });
+  const { sources, remaining } = customerSources(customer, []);
+  assert.equal(remaining, 520000);
+  assert.equal(row.sheetReference!.amount, 795000);
+  assert.equal(sourceBalance(sources[1]), 520000);
+  assert.ok(referenceOptions(sources, [])[0].reason);
+});
+test("a payment against a combined document reduces the source only once", () => {
+  const old = sheet("old", 500000),
+    current = sheet("new", 50000);
+  current.rows.push(referenceRow(old));
+  current.invoiceExtras = { installmentPayments: [{ id: "pay", amount: 75000, date: "2026-12-17" }] };
+  const customer = { id: "c", accountingSheets: [old, current] } as Customer;
+  const { sources, remaining } = customerSources(customer, []);
+  assert.equal(remaining, 475000);
+  assert.equal(sourceBalance(sources[0]), 475000);
+  assert.equal(sourceBalance(sources[1]), 475000);
 });

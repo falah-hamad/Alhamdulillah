@@ -1,5 +1,8 @@
 import type { AccountingSheet, AccountingSheetRow, InvoiceItem, Customer, Invoice } from "../types";
 
+import { getCustomerAccountingSheets } from "./accountingSheets";
+
+export type Source = AccountingSheet & { statementPaid?: number; balance?: number };
 type Line = AccountingSheetRow | InvoiceItem;
 export function sheetLineAmount(row: AccountingSheetRow) {
   return (
@@ -23,7 +26,7 @@ function included(rows: Line[]) {
   );
 }
 // Snapshots contribute to the displayed document. Their source already books the sale.
-export function referenceRow(sheet: AccountingSheet): AccountingSheetRow {
+export function referenceRow(sheet: Source, placement: "summary" | "items" = "items"): AccountingSheetRow {
   return {
     id: "sheet-ref-" + crypto.randomUUID(),
     details: sheet.name,
@@ -33,12 +36,13 @@ export function referenceRow(sheet: AccountingSheet): AccountingSheetRow {
     total: 0,
     sheetReference: {
       id: sheet.id,
-      amount: sheetNet(sheet),
+      amount: sourceBalance(sheet),
+      placement,
       includedIds: [...new Set(included(sheet.rows))],
     },
   };
 }
-export function referenceOptions(sheets: AccountingSheet[], rows: Line[], target?: string) {
+export function referenceOptions(sheets: Source[], rows: Line[], target?: string) {
   const used = new Set(included(rows));
   const byId = new Map(sheets.map((s) => [s.id, s]));
   return sheets
@@ -54,13 +58,13 @@ export function referenceOptions(sheets: AccountingSheet[], rows: Line[], target
           (r) => !!r.sheetReference && reachesTarget(r.sheetReference.id),
         );
       };
-      const amount = sheetNet(sheet);
+      const amount = sourceBalance(sheet);
       const reason = ids.some((id) => used.has(id))
         ? "سبق إدراجه كلياً أو جزئياً"
         : ids.includes(target ?? "") || reachesTarget(sheet.id)
           ? "يتضمن الكشف أو القائمة الحالية"
           : !(amount > 0)
-            ? "لا يوجد مبلغ"
+            ? "لا يوجد متبقٍ للتسديد"
             : "";
       return { sheet, amount, reason, ids };
     });
@@ -70,12 +74,13 @@ export function referenceOptions(sheets: AccountingSheet[], rows: Line[], target
 export const statementKey = (id: string) => "statement:" + id;
 export const isStatementKey = (id: string) => id.startsWith("statement:");
 
-export function statementSources(customer: Customer, statements: Invoice[]): AccountingSheet[] {
+export function statementSources(customer: Customer, statements: Invoice[]): Source[] {
   const categories = statementCategories(customer);
   return statements
     .filter((s) => s.customerId === customer.id && !s.isDeleted)
     .map((s, index) => ({
       id: statementKey(s.id),
+      statementPaid: statementPaid(s),
       name: s.displayName || `كشف الحساب ${index + 1}`,
       createdAt: s.createdAt,
       categoryId: categories.find((c) => c.id === s.verticalCategoryId)?.id ?? categories[0]?.id,
@@ -91,4 +96,85 @@ export function statementCategories(customer: Customer) {
       (!c.ownerAccountId || c.ownerAccountId === customer.id) &&
       (!c.id.startsWith("vertical-category-") || c.id.startsWith(`vertical-category-${customer.id}-`)),
   );
+}
+
+export const inSummary = (row: Line) => row.sheetReference?.placement === "summary";
+const money = (value = 0) => Math.max(0, Math.round((Number(value) || 0) * 100)) / 100;
+export function statementPaid(statement: Invoice) {
+  const payments = (statement.items || []).filter((r) => r.isSeparator || r.isPaymentRow);
+  return payments.length
+    ? payments.reduce((n, r) => n + money(r.isSeparator ? r.paidAmount : r.total || r.unitPrice), 0)
+    : money(statement.paidAmount);
+}
+export function sourcePaid(sheet: Source) {
+  const extras = sheet.invoiceExtras;
+  return (
+    sheet.statementPaid ??
+    money(
+      money(extras?.installmentAgreement?.downPayment) +
+        (extras?.installmentPayments || []).reduce((n, p) => (p.cancelledAt ? n : n + money(p.amount)), 0),
+    )
+  );
+}
+export function sourceBalance(sheet: Source) {
+  return sheet.balance ?? money(sheetNet(sheet) - sourcePaid(sheet));
+}
+
+// Only local merchandise creates debt. A receipt pays local items first, then
+// the outstanding parts of linked documents, at most once per source.
+export function customerSources(customer: Customer, invoices: Invoice[], excludePaymentFrom?: string) {
+  const sheets: Source[] = getCustomerAccountingSheets(customer).map((s) => ({ ...s }));
+  const sources = [...sheets, ...statementSources(customer, invoices)];
+  const local = new Map<string, number>();
+  const applied = new Map<Line, number>();
+  const excess = new Map<string, number>();
+  const byId = new Map(sources.map((s) => [s.id, s]));
+  let paid = 0;
+  for (const s of sources) {
+    const linked = s.rows.reduce((n, r) => n + (r.sheetReference?.amount || 0), 0);
+    const receipts = sourcePaid(s);
+    paid += receipts;
+    const own = sheetNet(s) - linked - receipts;
+    local.set(s.id, money(own));
+    excess.set(s.id, money(-own));
+  }
+  // Historical customer-wide payments have no sheet ID. Apply them once in saved order.
+  let legacy = (customer.accountingSheetPayments || []).reduce((sum, p) => sum + money(p.amount), 0);
+  paid += legacy;
+  for (const s of sheets) {
+    if (!legacy) break;
+    const balance = local.get(s.id)!;
+    const take = Math.min(balance, legacy);
+    local.set(s.id, money(balance - take));
+    legacy = money(legacy - take);
+  }
+  function walk(s: Source, budget: number, pay: boolean, seen: Set<string>): number {
+    if (seen.has(s.id) || budget <= 0) return 0;
+    seen.add(s.id);
+    const own = local.get(s.id)!;
+    let consumed = Math.min(own, budget);
+    if (pay) local.set(s.id, money(own - consumed));
+    for (const r of s.rows) {
+      const ref = r.sheetReference;
+      if (!ref || consumed >= budget) continue;
+      const child = byId.get(ref.id);
+      if (!child) continue;
+      const used = applied.get(r) || 0;
+      const take = walk(child, Math.min(money(budget - consumed), money(ref.amount - used)), pay, seen);
+      if (pay) applied.set(r, used + take);
+      consumed += take;
+    }
+    return money(consumed);
+  }
+  for (const s of sources) {
+    if (s.id === excludePaymentFrom) continue;
+    const extra = excess.get(s.id)!;
+    if (extra) walk(s, extra, true, new Set());
+  }
+  for (const s of sheets) {
+    if (!legacy) break;
+    legacy = money(legacy - walk(s, legacy, true, new Set()));
+  }
+  for (const s of sources) s.balance = walk(s, Number.MAX_SAFE_INTEGER, false, new Set());
+  return { sources, paid: money(paid), remaining: money([...local.values()].reduce((n, x) => n + x, 0)) };
 }

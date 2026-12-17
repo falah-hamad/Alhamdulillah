@@ -1,5 +1,5 @@
-import { SheetPicker, SheetName } from "./SheetPicker";
-import { statementAmount, statementKey, isStatementKey } from "../lib/sheetReferences";
+import { SheetPicker, SheetName, ReferenceNotice, ReferenceSummaryRow } from "./SheetPicker";
+import { inSummary, statementAmount, statementKey, isStatementKey } from "../lib/sheetReferences";
 import React, { useState, useEffect, useRef } from "react";
 import { createPortal } from "react-dom";
 import {
@@ -580,7 +580,7 @@ export default function VerticalLedgerSheet({
     ).flat();
     let sequence = 0;
     for (const item of orderedItems) {
-      const isNumberedRow = !item.isPaymentRow && !item.isRemainingRow;
+      const isNumberedRow = !inSummary(item) && !item.isPaymentRow && !item.isRemainingRow;
       if (item.id === targetItemId) return isNumberedRow ? sequence + 1 : undefined;
       if (isNumberedRow) sequence += 1;
     }
@@ -1131,9 +1131,15 @@ export default function VerticalLedgerSheet({
     if (idx <= 0) return; // already at top
 
     const updated = [...items];
-    const temp = updated[idx];
-    updated[idx] = updated[idx - 1];
-    updated[idx - 1] = temp;
+    let to = idx - 1;
+    if (inSummary(items[idx])) {
+      while (items[to] && !items[to].isSeparator && !inSummary(items[to])) to -= 1;
+      if (!items[to] || !inSummary(items[to]) || (items[to].pageNumber || 1) !== (items[idx].pageNumber || 1)) return;
+    } else if (!items[idx].isSeparator) {
+      while (items[to] && inSummary(items[to])) to -= 1;
+      if (!items[to]) return;
+    }
+    [updated[idx],updated[to]]=[updated[to],updated[idx]];
 
     persistChanges(updated);
     setSelectedRowId(targetId);
@@ -1149,9 +1155,15 @@ export default function VerticalLedgerSheet({
     if (idx === -1 || idx >= items.length - 1) return; // already at bottom
 
     const updated = [...items];
-    const temp = updated[idx];
-    updated[idx] = updated[idx + 1];
-    updated[idx + 1] = temp;
+    let to = idx + 1;
+    if (inSummary(items[idx])) {
+      while (items[to] && !items[to].isSeparator && !inSummary(items[to])) to += 1;
+      if (!items[to] || !inSummary(items[to]) || (items[to].pageNumber || 1) !== (items[idx].pageNumber || 1)) return;
+    } else if (!items[idx].isSeparator) {
+      while (items[to] && inSummary(items[to])) to += 1;
+      if (!items[to]) return;
+    }
+    [updated[idx],updated[to]]=[updated[to],updated[idx]];
 
     persistChanges(updated);
     setSelectedRowId(targetId);
@@ -1659,7 +1671,7 @@ export default function VerticalLedgerSheet({
         currentItemsSum += amt;
         currentSecItems.push({
           item: it,
-          lineIndex: globalLineCounter++,
+          lineIndex: inSummary(it) ? 0 : globalLineCounter++,
         });
       }
     });
@@ -1882,10 +1894,12 @@ export default function VerticalLedgerSheet({
 
             {/* Render Sections (Calculated for this A4 page) */}
             {pageData.sections.map((sec, sIdx) => {
+              const summaryItems=sec.items.filter(({item})=>inSummary(item));
+              const itemSubtotal=sec.subtotal-summaryItems.reduce((n,{item})=>n+statementAmount(item),0);
               return (
                 <div key={`page-${pageData.pageNum}-section-${sIdx}`} className="space-y-0.5">
                   {/* Section Operations Rows */}
-                  {sec.items.map(({ item, lineIndex }) => {
+                  {sec.items.filter(({item})=>!inSummary(item)).map(({ item, lineIndex }) => {
                     const isSelected = selectedRowId === item.id;
                     const isMultiSelected = selectedRowIds.includes(item.id);
 
@@ -2148,13 +2162,13 @@ export default function VerticalLedgerSheet({
                           style={{ fontSize: `${defaultFontSize + 1}px` }}
                           className={`col-span-3 text-center font-mono font-bold ${isSupplierLedger ? "text-slate-900" : "text-[#102b35]"}`}
                         >
-                          {formatThousands(sec.subtotal)}
+                          {formatThousands(itemSubtotal)}
                         </div>
                         <div
                           style={{ fontSize: `${defaultFontSize}px` }}
                           className={`col-span-8 pr-1 font-bold flex items-center justify-between ${isSupplierLedger ? "text-slate-800" : "text-[#102b35]"}`}
                         >
-                          <span>المجموع</span>
+                          <span>{summaryItems.length ? (sec.previousRemaining ? "مجموع البضاعة والرصيد السابق" : "مجموع البضاعة") : "المجموع"}</span>
                         </div>
                       </div>
 
@@ -2315,6 +2329,13 @@ export default function VerticalLedgerSheet({
                       </div>
                     </div>
                   )}
+                  {summaryItems.length>0 && <dl className="my-2 overflow-hidden rounded-lg border border-teal-300 text-sm font-bold">
+                    {!sec.separator && <div className="flex justify-between px-3 py-1.5"><dt>{sec.previousRemaining ? "مجموع البضاعة والرصيد السابق":"مجموع البضاعة"}</dt><dd>{formatThousands(itemSubtotal)} {settings.currency}</dd></div>}
+                    {!sec.separator && <div className="flex justify-between bg-teal-50 px-3 py-1.5"><dt>المتبقي</dt><dd>{formatThousands(sec.remaining)} {settings.currency}</dd></div>}
+                    {summaryItems.map(({item})=><ReferenceSummaryRow key={item.id} row={item} customer={customer} statements={statements} currency={settings.currency}
+                      editing={sheetMode==="edit"} active={selectedRowId===item.id} select={()=>{setSelectedRowId(item.id);setHasExplicitRowSelection(true)}} rename={value=>handleUpdateDetails(item.id,value)}/>)}
+                    <div className="flex justify-between px-3 py-1.5"><dt>المجموع الكلي</dt><dd>{formatThousands(sec.subtotal)} {settings.currency}</dd></div>
+                  </dl>}
                 </div>
               );
             })}
@@ -2582,10 +2603,15 @@ export default function VerticalLedgerSheet({
                   const index = hasExplicitRowSelection ? items.findIndex(row=>row.id===selectedRowId) : -1;
                   const target = items[index];
                   const pageNumber = target?.pageNumber || currentPage;
-                  const blank = isEmptyCartRow(target);
+                  const blank = !inSummary(added[0]) && isEmptyCartRow(target);
                   const next = [...items];
                   const last = items.reduce((n,row,i)=>(row.pageNumber || 1)<=pageNumber ? i+1 : n,0);
-                  const at = index<0 ? last : blank ? index : index+1;
+                  let at = index<0 ? last : blank ? index : index+1;
+                  if (inSummary(added[0])) {
+                    // Attach to the selected section, including its closing payment.
+                    const end = index < 0 ? -1 : items.findIndex((row,i)=>i>=index && (row.pageNumber || 1)===pageNumber && row.isSeparator);
+                    at = end >= 0 ? end : index < 0 && items[last-1]?.isSeparator && (items[last-1].pageNumber || 1)===pageNumber ? last-1 : last;
+                  }
                   next.splice(at, blank ? 1 : 0, ...added.map(row=>({...row,pageNumber,isLoggedDebt:true})));
                   persistChanges(next);
                   setSelectedRowId(added[0].id);
@@ -2609,6 +2635,7 @@ export default function VerticalLedgerSheet({
             {saveStatus && <div className="text-[10px] font-bold text-emerald-700">{saveStatus}</div>}
           </div>
       {/* 2. THE MAIN PAPER LEDGER SHEET CONTAINER (EXACT A4 PROPORTIONS & PAGES) */}
+      <ReferenceNotice rows={items} customer={customer} statements={statements} target={statementKey(invoice.id)} currency={settings.currency}/>
       <div id="vertical-ledger-sheet" className="space-y-6">
         {viewAllPages ? (
           // View All Pages sequentially

@@ -1,4 +1,4 @@
-import { isStatementKey, statementKey } from "./sheetReferences";
+import { customerSources, isStatementKey, statementKey } from "./sheetReferences";
 import type { AccountingSheetPayment, AccountingSheetRow, Customer, Invoice, InvoiceItem, Payment } from "../types";
 
 export interface LedgerTotals {
@@ -37,6 +37,7 @@ export function getCustomerLedgerTotals(customer: Customer, invoices: Invoice[])
   const sheetSales = sheetSalesRows.reduce((sum, row) => sum + amount(row.total || row.unitPrice), 0);
   const sheetPaid: AccountingSheetPayment[] = Array.isArray(customer.accountingSheetPayments) ? customer.accountingSheetPayments : [];
   const sheetPaidAmount = sheetPaid.reduce((sum, payment) => sum + amount(payment.amount), 0);
+  const balances=customer.accountingSheets?.length ? customerSources(customer,customerInvoices) : undefined;
   const outstanding = new Map(customerInvoices.map((inv, i) => [statementKey(inv.id), invoiceTotals[i].remaining]));
   let sheetBalance = Math.max(0, sheetSales - sheetPaidAmount);
   // Apply only payments exceeding local sales, capped by the linked sources' outstanding amounts.
@@ -65,8 +66,8 @@ export function getCustomerLedgerTotals(customer: Customer, invoices: Invoice[])
   coverReferences(rows, sheetPaidAmount - sheetSales);
   return {
     sales: invoiceTotals.reduce((sum, total) => sum + total.sales, 0) + sheetSales,
-    paid: invoiceTotals.reduce((sum, total) => sum + total.paid, 0) + sheetPaidAmount,
-    remaining: [...outstanding.values()].reduce((sum, value) => sum + value, sheetBalance),
+    paid: balances?.paid ?? invoiceTotals.reduce((sum, total) => sum + total.paid, 0) + sheetPaidAmount,
+    remaining: balances?.remaining ?? [...outstanding.values()].reduce((sum, value) => sum + value, sheetBalance),
     capital: invoiceTotals.reduce((sum, total) => sum + total.capital, 0) + sheetSalesRows.reduce((sum, row) => sum + amount(row.unitCost) * amount(row.quantity), 0),
     quantity: invoiceTotals.reduce((sum, total) => sum + total.quantity, 0) + sheetSalesRows.reduce((sum, row) => sum + amount(row.quantity), 0),
   };

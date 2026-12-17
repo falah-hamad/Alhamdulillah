@@ -2,15 +2,15 @@ import { type ReactNode, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { ClipboardList, Search, X } from "lucide-react";
 import type { AccountingSheetRow, Customer, Invoice, InvoiceItem } from "../types";
-import { getCustomerAccountingCategories, getCustomerAccountingSheets } from "../lib/accountingSheets";
+import { getCustomerAccountingCategories } from "../lib/accountingSheets";
 import {
   statementCategories,
-  statementSources,
+  customerSources,
+  sourceBalance,
   isStatementKey,
   referenceOptions,
   referenceRow,
   sheetLineAmount,
-  sheetNet,
 } from "../lib/sheetReferences";
 import { formatThousands } from "../utils/numberFormatting";
 
@@ -45,7 +45,9 @@ export function SheetPicker({
   ];
   const kind = (id: string) => (isStatementKey(id) ? "statement" : "sheet");
   const categoryKey = (id: string, categoryId?: string) => kind(id) + ":" + categoryId;
-  const sources = () => [...getCustomerAccountingSheets(customer), ...statementSources(customer, statements)];
+  const [placement, setPlacement] = useState<"summary" | "items">("items");
+  const vertical = target && isStatementKey(target);
+  const sources = () => customerSources(customer, statements).sources;
   const options = open ? referenceOptions(sources(), rows, target) : [];
   const selected = chosen.flatMap((id) => options.filter((o) => o.sheet.id === id && !o.reason));
   const selectedIds = new Set(selected.flatMap((o) => o.ids));
@@ -63,6 +65,7 @@ export function SheetPicker({
         className="rounded-lg bg-sky-700 px-3 py-2 text-[11px] font-bold text-white"
         onClick={() => {
           setChosen([]);
+          setPlacement("items");
           setType("all");
           setQuery("");
           setCategory("");
@@ -81,7 +84,7 @@ export function SheetPicker({
           aria-label="إدراج كشف أو قائمة"
           onClose={() => setOpen(false)}
         >
-          <div className="sticky top-0 z-10 space-y-3 border-b bg-white p-4">
+          <div className="space-y-3 border-b bg-white p-4">
             <div className="flex items-center justify-between">
               <strong>إدراج كشف أو قائمة · {customer.name}</strong>
               <button type="button" aria-label="إغلاق" onClick={() => dialog.current?.close()}>
@@ -134,8 +137,36 @@ export function SheetPicker({
                   </option>
                 ))}
             </select>
+            <fieldset>
+              <legend className="mb-1 font-bold">مكان الإدراج</legend>
+              <div className="grid grid-cols-2 gap-2">
+                {(["items", "summary"] as const).map((place) => (
+                  <label
+                    key={place}
+                    className={
+                      "flex cursor-pointer items-center gap-1 rounded-lg border p-2 text-xs " +
+                      (placement === place ? "border-blue-500 bg-blue-50 text-blue-900" : "")
+                    }
+                  >
+                    <input
+                      type="radio"
+                      name="placement"
+                      checked={placement === place}
+                      onChange={() => setPlacement(place)}
+                    />
+                    {place === "items"
+                      ? vertical
+                        ? "ضمن بنود الكشف"
+                        : "ضمن بنود الفاتورة"
+                      : vertical
+                        ? "ضمن ملخص الكشف"
+                        : "ضمن ملخص الفاتورة"}
+                  </label>
+                ))}
+              </div>
+            </fieldset>
             <p className="text-xs text-slate-600">
-              مجموع الكشف قبل التسديدات، وصافي القائمة بعد الخصم. المبلغ ثابت عند الإدراج ولا يتكرر الدين.
+              يُدرج المتبقي بذمة العميل فقط بعد الخصم والتسديدات. يثبت المبلغ وقت الإدراج.
             </p>
           </div>
           <div className="divide-y divide-slate-100 px-4">
@@ -185,7 +216,7 @@ export function SheetPicker({
               disabled={!selected.length || selected.length !== chosen.length}
               className="rounded-xl bg-blue-600 px-4 py-2 font-bold text-white disabled:opacity-40"
               onClick={() => {
-                onInsert(selected.map((o) => referenceRow(o.sheet)));
+                onInsert(selected.map((o) => referenceRow(o.sheet, placement)));
                 dialog.current?.close();
               }}
             >
@@ -214,12 +245,8 @@ export function SheetName({
 }) {
   const dialog = useRef<HTMLDialogElement>(null);
   const [open, setOpen] = useState(false);
-  const statement = isStatementKey(row.sheetReference!.id);
   const source =
-    open &&
-    (statement ? statementSources(customer, statements) : getCustomerAccountingSheets(customer)).find(
-      (s) => s.id === row.sheetReference?.id,
-    );
+    open && customerSources(customer, statements).sources.find((s) => s.id === row.sheetReference!.id);
   return (
     <>
       <span
@@ -269,7 +296,7 @@ export function SheetName({
                   </div>
                 ))}
               <p className="pt-3 font-bold">
-                {statement ? "مجموع الكشف الحالي" : "الصافي الحالي"} {fmt(sheetNet(source))} {currency}
+                المتبقي الحالي {fmt(sourceBalance(source))} {currency}
               </p>
             </>
           ) : (
@@ -279,5 +306,108 @@ export function SheetName({
         document.body,
       )}
     </>
+  );
+}
+
+export function ReferenceNotice({
+  customer,
+  statements,
+  rows,
+  target,
+  currency,
+}: {
+  customer: Customer;
+  statements: Invoice[];
+  rows: (AccountingSheetRow | InvoiceItem)[];
+  target: string;
+  currency: string;
+}) {
+  const refs = rows.filter((row) => row.sheetReference);
+  if (!refs.length) return null;
+  const current = new Map(
+    customerSources(customer, statements, target).sources.map((s) => [s.id, sourceBalance(s)]),
+  );
+  return (
+    <>
+      {refs.map((row) => {
+        const ref = row.sheetReference!;
+        const balance = current.get(ref.id);
+        if (balance === ref.amount) return null;
+        return (
+          <p
+            key={row.id}
+            role="status"
+            className="no-print print:hidden rounded-lg bg-amber-50 p-2 text-xs text-amber-900"
+          >
+            {row.details} —{" "}
+            {balance === undefined
+              ? "تعذّر العثور على الأصل"
+              : `تغيّر المتبقي في الأصل إلى ${fmt(balance)} ${currency}`}
+            . المبلغ المدرج ثابت عند {fmt(ref.amount)} {currency}.
+          </p>
+        );
+      })}
+    </>
+  );
+}
+
+export function ReferenceSummaryRow({
+  row,
+  customer,
+  statements,
+  currency,
+  editing,
+  select,
+  rename,
+  active,
+}: {
+  key?: string;
+  row: AccountingSheetRow | InvoiceItem;
+  customer: Customer;
+  statements: Invoice[];
+  currency: string;
+  editing: boolean;
+  select: () => void;
+  rename: (value: string) => void;
+  active: boolean;
+}) {
+  const style = {
+    color: row.rowFontColor,
+    fontSize: row.rowFontSize,
+    fontWeight: row.rowFontBold === undefined ? undefined : row.rowFontBold ? 800 : 400,
+    fontStyle: row.rowFontItalic ? "italic" : undefined,
+    textDecoration:
+      [row.rowFontUnderline ? "underline" : "", row.rowFontStrike ? "line-through" : ""].join(" ").trim() ||
+      undefined,
+  };
+  return (
+    <div
+      onClick={() => editing && select()}
+      className={
+        "flex items-center justify-between gap-2 border-b border-blue-900/15 px-3 py-1.5 " +
+        (editing && active ? "ring-1 ring-inset ring-blue-500" : "")
+      }
+      style={{ backgroundColor: row.rowBackgroundColor, ...style }}
+    >
+      <dt className="min-w-0 flex-1 break-words text-[#C2185B] [&_span]:!min-h-0 [&_span]:!p-0" style={style}>
+        {editing ? (
+          <input
+            aria-label="اسم الحساب المدرج في الملخص"
+            className="w-full min-w-0 rounded border border-slate-300 bg-transparent px-1 text-right"
+            style={style}
+            value={row.details}
+            onFocus={select}
+            onChange={(e) => rename(e.target.value)}
+          />
+        ) : (
+          <SheetName statements={statements} customer={customer} row={row} currency={currency}>
+            {row.details || "حساب سابق"}
+          </SheetName>
+        )}
+      </dt>
+      <dd className="whitespace-nowrap tabular-nums text-[#0018A8]" style={style}>
+        <bdi>{fmt(row.sheetReference!.amount)}</bdi> {currency}
+      </dd>
+    </div>
   );
 }
