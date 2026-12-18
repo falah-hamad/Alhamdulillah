@@ -71,6 +71,8 @@ import { financePage, FINANCE_PAGES, WORKSPACE_PAGES, type WorkspacePage } from 
 import GeneralLedgerView from "./components/GeneralLedgerView";
 import ProductOperationsView from "./components/ProductOperationsView";
 import { operationalRoutes, OPERATION_TITLES } from "./lib/operationalModules";
+import { salesBranches } from "./lib/salesBranches";
+import SalesTools from "./components/SalesTools";
 import SalesOperationsView from "./components/SalesOperationsView";
 
 
@@ -821,11 +823,11 @@ export default function App() {
                 {currentTab === "home" && "لوحة تحكم الرئيسية"}
                 {currentTab === "ai" && "المساعد المالي والمحاسبي الذكي (AI)"}
 
-                {currentTab === "invoices" && "فواتير البيع والمبيعات الآجلة"}
+                {Object.hasOwn(salesBranches, currentTab) && salesBranches[currentTab as keyof typeof salesBranches]}
                 {currentTab === "pos" && "نقطة البيع السريعة"}
                 {currentTab === "quotes" && "عروض الأسعار"}
                 {currentTab === "orders" && "طلبات العملاء"}
-                {currentTab === "returns" && "مرتجعات المبيعات"}
+
                 {currentTab === "installments" && "البيع الآجل والأقساط"}
                 {currentTab === "ledger" && "الحسابات وكشوف الحساب"}
                 {currentTab === "overdue" && "قسم الزبائن المتأخرين عن السداد"}
@@ -1040,10 +1042,19 @@ export default function App() {
             />
           )}
 
-          {["pos", "quotes", "orders", "returns", "installments"].includes(currentTab) && (
+          {["credit-notes", "recurring-invoices", "sales-settings"].includes(currentTab) && (
+            <SalesTools key={currentTab} page={currentTab} invoices={activeInvoices} settings={settings}
+              updateInvoice={updateInvoice} updateSettings={updateSettings} navigate={setCurrentTab}
+              editor={(source, date, finish) => <SalesOperationsView key={source.id + date} mode="create-invoice"
+                recurring={{source, date, finish}} customers={activeCustomers} products={products}
+                invoices={activeInvoices} settings={settings} onAddInvoice={addInvoice}
+                onUpdateInvoice={updateInvoice} onUpdateProduct={updateProduct} onOpenInvoice={handleSelectInvoiceForLedger} />} />
+          )}
+
+          {["create-invoice", "pos", "quotes", "orders", "returns", "installments"].includes(currentTab) && (
             <SalesOperationsView
               key={currentTab}
-              mode={currentTab as "pos" | "quotes" | "orders" | "returns" | "installments"}
+              mode={currentTab as "create-invoice" | "pos" | "quotes" | "orders" | "returns" | "installments"}
               customers={activeCustomers}
               products={products}
               invoices={activeInvoices}
@@ -1239,7 +1250,7 @@ export default function App() {
             />
           )}
 
-          {currentTab === "payments" && (
+          {(currentTab === "payments" || currentTab === "customer-payments") && (
             <PaymentsView
               customers={activeCustomers}
               invoices={activeInvoices}

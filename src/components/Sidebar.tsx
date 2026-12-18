@@ -1,5 +1,7 @@
+import { salesBranches } from "../lib/salesBranches";
 import React, { useEffect, useRef, useState } from "react";
 import {
+  ReceiptText, FilePlus2, FileMinus2, CalendarSync, Wallet,
   Activity,
   AlertTriangle,
   BarChart3,
@@ -103,12 +105,14 @@ const sidebarGroups: SidebarGroup[] = [
   {
     id: "sales",
     label: "المبيعات",
-    icon: DollarSign,
+    icon: ReceiptText,
     entries: [
+      ...Object.entries(salesBranches).map(([id, label], i): SidebarEntry => ({
+        id, label, module: "sales",
+        icon: [BookOpen, FilePlus2, FileMinus2, RotateCcw, CalendarSync, Wallet, Settings][i],
+      })),
       { id: "pos", label: "نقطة البيع السريعة", icon: ShoppingCart, module: "sales" },
-      { id: "invoices", label: "فواتير البيع", icon: BookOpen, module: "sales" },
       { id: "quotes", label: "عروض الأسعار", icon: FileText, module: "sales" },
-      { id: "returns", label: "مرتجعات المبيعات", icon: RotateCcw, module: "sales" },
       { id: "installments", label: "البيع الآجل والأقساط", icon: CalendarClock, module: "sales" },
     ],
   },
@@ -507,8 +511,15 @@ export default function Sidebar({
                   {group.id === "customers" && overdueInvoicesCount > 0 && <span className="rounded-full bg-rose-100 px-2 py-0.5 text-xs font-bold text-rose-700">{overdueInvoicesCount}</span>}
                   <ChevronDown className={`h-4 w-4 shrink-0 text-slate-400 transition-transform ${expanded ? "rotate-180" : ""}`} />
                 </button>
-                  <div id={`sidebar-group-${group.id}`} hidden={!expanded} className="mt-1 space-y-1 border-r border-slate-100 pr-1">
-                    {expanded && visibleEntries.map((entry) => renderEntry(entry, true))}
+                  <div id={`sidebar-group-${group.id}`} hidden={!expanded} className={group.id === "sales" ? "overflow-hidden rounded-b-xl bg-[#f2f6fb] shadow-inner" : "mt-1 space-y-1 border-r border-slate-100 pr-1"}>
+                    {expanded && (group.id === "sales" ? <>
+                      {visibleEntries.filter(entry => Object.hasOwn(salesBranches, entry.id)).map(entry =>
+                        <div key={entry.id} className="border-b border-slate-200 py-1.5">{renderEntry(entry, true)}</div>)}
+                      <details open={["pos","quotes","installments"].includes(activeId || "")}>
+                        <summary className="cursor-pointer px-5 py-3 text-sm font-bold text-slate-600">أدوات مبيعات أخرى</summary>
+                        {visibleEntries.filter(entry => !Object.hasOwn(salesBranches, entry.id)).map(entry => renderEntry(entry, true))}
+                      </details>
+                    </> : visibleEntries.map((entry) => renderEntry(entry, true)))}
                   </div>
               </section>
             );

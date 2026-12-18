@@ -323,6 +323,9 @@ export interface InvoiceInstallment {
 }
 
 export interface Invoice {
+  repeatPlan?: { first: string; frequency: "weekly" | "monthly"; active: boolean };
+  repeatSource?: string;
+  repeatDate?: string;
   salePriceMode?: "retail" | "wholesale";
   id: string;
   userId?: string;
@@ -420,6 +423,7 @@ export interface BusinessSetup {
 }
 
 export interface SystemSettings {
+  salesDefaults?: { method: string; note: string };
   userId?: string;
   mainSectionsFontSize?: number;
   companyName: string;

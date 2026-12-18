@@ -14,7 +14,12 @@ export function normalizeNavigationSearch(value: string): string {
 export const NAVIGATION_ALIASES: Readonly<Record<string, string>> = {
   home: "الرئيسية داشبورد dashboard", today: "اليوم اليومي ملخص day summary",
   pos: "كاشير كاشير سريع مبيعات الكاشير POS",
-  invoices: "بيع مبيعات فاتورة فاتوره sales invoice invoices",
+  "create-invoice": "فاتورة جديدة إصدار فاتورة new invoice",
+  "credit-notes": "اشعار دائن credit note",
+  "recurring-invoices": "فاتورة متكررة recurring",
+  "customer-payments": "تسديدات العملاء دفعات قبض",
+  returns: "مرتجعات المبيعات إرجاع",
+  invoices: "فواتير البيع مبيعات فاتورة فاتوره sales invoice invoices",
   quotes: "تسعير عرض سعر quotation quote", orders: "طلبيات زبائن طلب زبون order اداره الطلبيات",
   payments: "تسديد سداد مقبوضات قبض استلام فلوس receipt collection payment",
   installments: "تقسيط قسط أقساط آجلة آجال", ledger: "ديون سجل الديون كشف الزبون حساب عميل مديونية",
