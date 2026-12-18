@@ -43,7 +43,7 @@ import {
   runTransaction,
   deleteDoc,
   onSnapshot,
-  getDocs,
+  getDoc,
   writeBatch,
 } from "firebase/firestore";
 import {
@@ -227,8 +227,8 @@ export function useAccountingData() {
       try {
         if (activeUserIdRef.current !== userId || !navigator.onLine) return;
         const settingsRef = doc(db, "users", userId, "settings", "general");
-        const settingsSnap = await getDocs(collection(db, "users", userId, "settings"));
-        if (settingsSnap.empty && activeUserIdRef.current === userId) {
+        const settingsSnap = await getDoc(settingsRef);
+        if (!settingsSnap.exists() && activeUserIdRef.current === userId) {
           await setDoc(settingsRef, cleanForFirestore({ ...defaultSettings, userId }));
         }
       } catch (err) {
@@ -768,7 +768,7 @@ export function useAccountingData() {
     // Every new customer starts with one categorized vertical account statement.
     // Keep the invoice as the same statement record used by the debt register.
     const initialVerticalCategory = verticalCategories[0] || verticalCategory;
-    addInvoice({
+    if (!customer.posWalkIn) addInvoice({
       invoiceNumber: `INV-${Date.now().toString().slice(-6)}`,
       displayName: "كشف الحساب 1",
       verticalCategoryId: initialVerticalCategory.id,

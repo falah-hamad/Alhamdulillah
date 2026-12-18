@@ -309,6 +309,7 @@ export default function InvoicesView({
                     <tr key={inv.id} className="hover:bg-slate-50/30 transition-colors">
                       <td className="p-3 font-bold text-slate-700">
                         {inv.invoiceNumber}
+                        {inv.pos && <small className="block text-indigo-700">نقاط البيع · {inv.pos.terminal}</small>}
                       </td>
                       <td className="p-3 font-sans font-bold text-slate-800 text-sm">
                         {inv.customerName}

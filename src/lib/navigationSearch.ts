@@ -13,7 +13,11 @@ export function normalizeNavigationSearch(value: string): string {
 
 export const NAVIGATION_ALIASES: Readonly<Record<string, string>> = {
   home: "الرئيسية داشبورد dashboard", today: "اليوم اليومي ملخص day summary",
-  pos: "كاشير كاشير سريع مبيعات الكاشير POS",
+  "pos-held":"فواتير معلقة مؤجلة سلة محفوظة",
+  "pos-sessions":"فتح إغلاق جلسة الكاشير",
+  "pos-cash":"درج النقدية إيداع سحب",
+  "pos-staff":"صلاحيات البائعين كاشير الموظفين",
+  pos: "نقطة البيع السريعة كاشير كاشير سريع مبيعات الكاشير POS",
   "create-invoice": "فاتورة جديدة إصدار فاتورة new invoice",
   "credit-notes": "اشعار دائن credit note",
   "recurring-invoices": "فاتورة متكررة recurring",

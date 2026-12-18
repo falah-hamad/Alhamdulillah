@@ -145,6 +145,7 @@ export interface CustomerProfile {
 }
 
 export interface Customer {
+  posWalkIn?: boolean;
   profile?: CustomerProfile;
   id: string;
   userId?: string;
@@ -323,6 +324,8 @@ export interface InvoiceInstallment {
 }
 
 export interface Invoice {
+  pos?: import("./lib/pos").Ticket;
+  posAdjustments?: import("./lib/pos").Adjustment[];
   repeatPlan?: { first: string; frequency: "weekly" | "monthly"; active: boolean };
   repeatSource?: string;
   repeatDate?: string;

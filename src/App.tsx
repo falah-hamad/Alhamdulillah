@@ -73,6 +73,8 @@ import ProductOperationsView from "./components/ProductOperationsView";
 import { operationalRoutes, OPERATION_TITLES } from "./lib/operationalModules";
 import { salesBranches } from "./lib/salesBranches";
 import SalesTools from "./components/SalesTools";
+import {posPages, type PosPage} from "./lib/pos";
+import PosWorkspace from "./components/PosWorkspace";
 import SalesOperationsView from "./components/SalesOperationsView";
 
 
@@ -139,6 +141,8 @@ export default function App() {
   } = useAccountingData();
 
   const [currentTab, setCurrentTabRaw] = useState("home");
+  const posPage = Object.hasOwn(posPages,currentTab) ? currentTab as PosPage : undefined;
+  const posEnabled = (settings.businessSetup?.enabledModules ?? LEGACY_ENABLED_MODULES).includes("sales");
   const operationRoutes = operationalRoutes(settings);
   const newJournal = currentTab === "finance-new-journal";
   const finance = financePage(newJournal ? "finance-journals" : currentTab);
@@ -155,7 +159,7 @@ export default function App() {
   const productLanding = currentTab === "product-categories" ? "categories" : currentTab === "product-trash" ? "trash" : currentTab === "product-labels" ? "labels" : undefined;
   const selectedOperation = operationRoutes.find((route) => route === currentTab);
   useEffect(() => {
-    if ((Object.hasOwn(OPERATION_TITLES, currentTab) && !selectedOperation)
+    if ((posPage && !posEnabled) || (Object.hasOwn(OPERATION_TITLES, currentTab) && !selectedOperation)
       || ((purchasePage || currentTab === PROCUREMENT_ROUTE) && (!enabled("inventory") || !enabled("suppliers")))
       || (agingPage && !allowAging)
       || (operationReport && !allowOperationReport)
@@ -824,7 +828,7 @@ export default function App() {
                 {currentTab === "ai" && "المساعد المالي والمحاسبي الذكي (AI)"}
 
                 {Object.hasOwn(salesBranches, currentTab) && salesBranches[currentTab as keyof typeof salesBranches]}
-                {currentTab === "pos" && "نقطة البيع السريعة"}
+                {posPage && posPages[posPage]}
                 {currentTab === "quotes" && "عروض الأسعار"}
                 {currentTab === "orders" && "طلبات العملاء"}
 
@@ -1051,10 +1055,19 @@ export default function App() {
                 onUpdateInvoice={updateInvoice} onUpdateProduct={updateProduct} onOpenInvoice={handleSelectInvoiceForLedger} />} />
           )}
 
-          {["create-invoice", "pos", "quotes", "orders", "returns", "installments"].includes(currentTab) && (
+          {posPage && posEnabled && (
+            <PosWorkspace key={currentUser?.uid || "guest"} account={currentUser?.uid}
+              owner={currentUser?.displayName || "صاحب المحل"} page={posPage} navigate={setCurrentTab}
+              customers={activeCustomers} invoices={activeInvoices} products={products} settings={settings}
+              addInvoice={addInvoice} addCustomer={addCustomer} updateInvoice={updateInvoice}
+              updateProduct={updateProduct} openInvoice={handleSelectInvoiceForLedger} />
+          )}
+
+          {["create-invoice", "quotes", "orders", "returns", "installments"].includes(currentTab) && (
             <SalesOperationsView
               key={currentTab}
-              mode={currentTab as "create-invoice" | "pos" | "quotes" | "orders" | "returns" | "installments"}
+              openPosReturns={() => setCurrentTab("pos-returns")}
+              mode={currentTab as "create-invoice" | "quotes" | "orders" | "returns" | "installments"}
               customers={activeCustomers}
               products={products}
               invoices={activeInvoices}

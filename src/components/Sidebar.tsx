@@ -1,3 +1,4 @@
+import { posPages } from "../lib/pos";
 import { salesBranches } from "../lib/salesBranches";
 import React, { useEffect, useLayoutEffect, useRef, useState } from "react";
 import {
@@ -111,10 +112,17 @@ const sidebarGroups: SidebarGroup[] = [
         id, label, module: "sales",
         icon: [BookOpen, FilePlus2, FileMinus2, RotateCcw, CalendarSync, Wallet, Settings][i],
       })),
-      { id: "pos", label: "نقطة البيع السريعة", icon: ShoppingCart, module: "sales" },
       { id: "quotes", label: "عروض الأسعار", icon: FileText, module: "sales" },
       { id: "installments", label: "البيع الآجل والأقساط", icon: CalendarClock, module: "sales" },
     ],
+  },
+  {
+    id: "point-of-sale", label: "نقاط البيع", icon: Laptop,
+    entries: Object.entries(posPages).map(([id, label], i): SidebarEntry => ({
+      id, label, module: "sales",
+      icon: [LayoutGrid, ShoppingCart, ClipboardList, ReceiptText, RotateCcw, Wallet,
+        History, CalendarClock, Laptop, Users, BarChart3, Settings][i],
+    })),
   },
   {
     id: "purchases", label: "المشتريات", icon: ClipboardList,
@@ -525,7 +533,7 @@ export default function Sidebar({
                   <div id={`sidebar-group-${group.id}`} hidden={!expanded} className="bg-white">
                     {expanded && (group.id === "sales" ? <>
                       {visibleEntries.filter(entry => Object.hasOwn(salesBranches, entry.id)).map(entry => renderEntry(entry, true))}
-                      <details open={["pos","quotes","installments"].includes(activeId || "")}>
+                      <details open={["quotes","installments"].includes(activeId || "")}>
                         <summary className="cursor-pointer border-b border-slate-200 bg-white px-6 py-3 text-base font-bold text-slate-900">أدوات مبيعات أخرى</summary>
                         {visibleEntries.filter(entry => !Object.hasOwn(salesBranches, entry.id)).map(entry => renderEntry(entry, true))}
                       </details>
