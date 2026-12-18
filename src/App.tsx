@@ -1043,6 +1043,7 @@ export default function App() {
 
           {currentTab === "invoices" && (
             <InvoicesView
+              onCreate={() => setCurrentTab("create-invoice")}
               invoices={activeInvoices}
               settings={settings}
               deleteInvoice={deleteInvoice}

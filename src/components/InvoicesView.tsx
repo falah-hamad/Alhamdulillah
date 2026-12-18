@@ -1,17 +1,12 @@
+import "./invoiceHub.css";
 import React, { useState } from "react";
 import {
   FileText,
   Search,
   Printer,
   Trash2,
-  Calendar,
-  User,
-  DollarSign,
-  CheckCircle2,
-  XCircle,
-  Eye,
+  Plus, Wallet, ReceiptText, ArrowDownWideNarrow, SlidersHorizontal, MoreHorizontal,
   X,
-  AlertTriangle,
   Clock,
   Download,
   Loader2,
@@ -20,7 +15,6 @@ import {
   BookOpen,
   Copy,
   Check,
-  Filter,
   RotateCcw
 } from "lucide-react";
 import { Invoice, SystemSettings } from "../types";
@@ -38,6 +32,7 @@ import { formatThousands } from "../utils/numberFormatting";
 
 
 interface InvoicesViewProps {
+  onCreate: () => void;
   invoices: Invoice[];
   settings: SystemSettings;
   deleteInvoice: (id: string) => void;
@@ -45,7 +40,7 @@ interface InvoicesViewProps {
 }
 
 export default function InvoicesView({
-  invoices,
+  invoices, onCreate,
   settings,
   deleteInvoice,
   onSelectInvoiceForLedger,
@@ -82,35 +77,42 @@ export default function InvoicesView({
     setCustomerQuery("");
     setDateFilter("");
     setPaymentStatus("all");
+    setPage(1);setHideEmpty(false);
   };
 
-  const isFilteringActive = Boolean(customerQuery || dateFilter || paymentStatus !== "all");
-
-  const filteredInvoices = invoices.filter((inv) => {
-    // Search by customer name or invoice number
-    const trimmedCustomer = customerQuery.trim().toLowerCase();
-    const matchesCustomer =
-      !trimmedCustomer ||
-      inv.customerName.toLowerCase().includes(trimmedCustomer) ||
-      inv.invoiceNumber.toLowerCase().includes(trimmedCustomer);
-
-    // Search / filter by issue date (YYYY-MM-DD or partial date string)
-    const matchesDate = !dateFilter || inv.date.includes(dateFilter);
-
-    // Filter by payment status (مدفوعة / متبقية / متأخرة)
-    const ledgerTotals = getInvoiceLedgerTotals(inv);
-    const ledgerInvoice = { ...inv, remainingAmount: ledgerTotals.remaining };
-    const isPaid = ledgerTotals.remaining === 0;
-    const isRemaining = ledgerTotals.remaining > 0;
-    const overdue = isInvoiceOverdue(ledgerInvoice);
-
-    const matchesStatus =
-      paymentStatus === "all" ||
-      (paymentStatus === "paid" && isPaid) ||
-      (paymentStatus === "remaining" && isRemaining) ||
-      (paymentStatus === "overdue" && overdue);
-
-    return matchesCustomer && matchesDate && matchesStatus;
+  const [order,setOrder] = useState("new");
+  const [showTools,setShowTools] = useState(false);
+  const [hideEmpty,setHideEmpty] = useState(false);
+  const [page,setPage] = useState(1);
+  const [actionInvoice,setActionInvoice] = useState<Invoice|null>(null);
+  const actionsRef = React.useRef<HTMLDialogElement>(null);
+  const listRef = React.useRef<HTMLDivElement>(null);
+  const isFilteringActive = Boolean(customerQuery.trim() || dateFilter || hideEmpty || paymentStatus !== "all");
+  const tabs = [["all","الكل"],["remaining","عليها رصيد"],["overdue","متأخرة"],["paid","مسدّدة"]] as const;
+  const query = customerQuery.trim().toLowerCase();
+  const records = React.useMemo(()=>invoices.map(inv=>{
+    const totals=getInvoiceLedgerTotals(inv);
+    const doc={...inv, remainingAmount:totals.remaining};
+    const overdue=isInvoiceOverdue(doc);
+    const empty=!totals.sales && !totals.paid && !(inv.items||[]).some(item=>
+      !item.isSeparator&&!item.isRemainingRow&&(item.details?.trim()||item.total||item.sheetReference));
+    return {inv,...totals,empty,overdue,days:overdue?getInvoiceOverdueDays(doc):0};
+  }),[invoices,new Date().toDateString()]);
+  const matched=records.filter(({inv,empty})=>
+    (!hideEmpty||!empty)&&(!dateFilter||inv.date.includes(dateFilter))&&
+    (!query||inv.customerName.toLowerCase().includes(query)||inv.invoiceNumber.toLowerCase().includes(query)));
+  const counts={all:matched.length,paid:0,remaining:0,overdue:0};
+  const visible=matched.filter(r=>{
+    const flags={all:true,paid:!r.remaining&&!r.empty,remaining:r.remaining>0,overdue:r.overdue};
+    if(flags.paid)counts.paid++;
+    if(flags.remaining)counts.remaining++;
+    if(flags.overdue)counts.overdue++;
+    return flags[paymentStatus];
+  }).sort((a,b)=>{
+    if(order==="name")return a.inv.customerName.localeCompare(b.inv.customerName,"ar");
+    if(order==="debt")return b.remaining-a.remaining;
+    if(order==="total")return b.sales-a.sales;
+    return (order==="old"?1:-1)*a.inv.date.localeCompare(b.inv.date);
   });
 
   const previewInvoice = invoices.find((inv) => inv.id === previewInvoiceId);
@@ -132,272 +134,126 @@ export default function InvoicesView({
     return { label: "لم يحن موعده", style: "bg-slate-100 text-slate-700" };
   };
 
-  // Quick statistics based on filtered list
-  const totalInvoicesSum = filteredInvoices.reduce((sum, invoice) => sum + getInvoiceLedgerTotals(invoice).sales, 0);
-  const totalPaidSum = filteredInvoices.reduce((sum, invoice) => sum + getInvoiceLedgerTotals(invoice).paid, 0);
-  const totalRemainingSum = filteredInvoices.reduce((sum, invoice) => sum + getInvoiceLedgerTotals(invoice).remaining, 0);
-
+  const summary = visible.reduce((s, r) => ({
+    sales: s.sales + r.sales, paid: s.paid + r.paid, remaining: s.remaining + r.remaining,
+  }), { sales: 0, paid: 0, remaining: 0 });
+  const cards = [
+    { label: "إجمالي الفواتير", value: summary.sales, icon: ReceiptText, tone: "gross" },
+    { label: "المسدّد", value: summary.paid, icon: Wallet, tone: "received" },
+    { label: "المتبقي", value: summary.remaining, icon: Clock, tone: "owed" },
+  ];
+  const pages = Math.max(1, Math.ceil(visible.length / 30));
+  const current = Math.min(page, pages);
+  const first = (current - 1) * 30;
+  function turn(next: number) {
+    setPage(next);
+    listRef.current?.scrollIntoView({block:"start"});
+  }
   return (
-    <div className="space-y-6">
-      {/* Top Description bar */}
-      <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 bg-white p-5 rounded-xl border border-slate-100 shadow-sm no-print">
-        <div className="space-y-1">
-          <h1 className="text-lg font-bold text-slate-800 flex items-center gap-2">
-            <FileText className="w-5 h-5 text-blue-600" />
-            دفتر الفواتير والمبيعات الآجلة
-          </h1>
-          <p className="text-slate-500 text-xs">
-            سجل موحد لجميع الفواتير والقيود الحسابية المسجلة لمراقبة المدفوعات والديون والتحكم بالطباعة.
-          </p>
+    <div>
+      <section className="invoice-hub no-print" dir="rtl">
+        <header className="ih-title">
+          <h1>سجل الفواتير <small aria-live="polite">{formatThousands(visible.length)}{isFilteringActive && " من " + formatThousands(invoices.length)}</small></h1>
+          <button className="ih-create" onClick={onCreate}><Plus size={19}/> فاتورة جديدة</button>
+        </header>
+        <div className="ih-summary">
+          {cards.map(({label,value,icon:Icon,tone}) => (
+            <div key={tone} className={"ih-stat "+tone}>
+              <span><Icon size={18}/>{label}</span>
+              <strong><bdi dir="ltr">{formatThousands(value)}</bdi> <small>{settings.currency}</small></strong>
+            </div>
+          ))}
         </div>
-      </div>
-
-      <div className="bg-white rounded-xl border border-slate-100 shadow-sm p-5 space-y-4 no-print">
-        {/* Advanced Search & Filtering Bar */}
-        <div className="bg-slate-50/80 border border-slate-200/80 rounded-xl p-4 space-y-3">
-          <div className="flex items-center justify-between border-b border-slate-200/70 pb-2.5">
-            <div className="flex items-center gap-2">
-              <div className="w-7 h-7 rounded-lg bg-blue-100 text-blue-700 flex items-center justify-center">
-                <Search className="w-4 h-4" />
-              </div>
-              <span className="font-bold text-slate-800 text-xs">شريط البحث المتقدم للفواتير</span>
-              <span className="text-[11px] text-slate-500 font-sans hidden sm:inline">
-                (البحث باسم العميل أو تاريخ الإصدار أو حالة الدفع)
-              </span>
-            </div>
-            {isFilteringActive && (
-              <button
-                type="button"
-                onClick={handleResetFilters}
-                className="flex items-center gap-1 text-[11px] text-rose-600 hover:text-rose-800 font-bold bg-white px-2.5 py-1 rounded-md border border-rose-200 shadow-2xs transition-colors cursor-pointer"
-                title="إعادة ضبط وتفريغ كل حقول البحث"
-              >
-                <RotateCcw className="w-3 h-3" />
-                <span>إعادة ضبط البحث</span>
-              </button>
-            )}
+        <div className="ih-list" ref={listRef}>
+          <div className="ih-tools">
+            <label className="ih-search">
+              <Search size={19}/>
+              <input type="search" aria-label="البحث عن فاتورة" placeholder="اسم العميل أو رقم الفاتورة" value={customerQuery}
+                onChange={e=>{setCustomerQuery(e.target.value); setPage(1)}}/>
+            </label>
+            <button className="ih-filter" aria-expanded={showTools} onClick={()=>setShowTools(!showTools)}>
+              <SlidersHorizontal size={17}/> تصفية {Boolean(dateFilter || hideEmpty) && <i/>}
+            </button>
+            <label className="ih-sort"><ArrowDownWideNarrow size={18}/>
+              <select aria-label="ترتيب الفواتير" value={order} onChange={e=>{setOrder(e.target.value); setPage(1)}}>
+                <option value="new">الأحدث</option><option value="old">الأقدم</option>
+                <option value="debt">الأعلى رصيداً</option><option value="total">الأعلى قيمة</option>
+                <option value="name">اسم العميل</option>
+              </select>
+            </label>
           </div>
-
-          <div className="grid grid-cols-1 md:grid-cols-12 gap-3 items-end">
-            {/* 1. Customer Name or Invoice Number */}
-            <div className="md:col-span-5 space-y-1">
-              <label className="block text-[11px] font-bold text-slate-700">
-                اسم العميل أو رقم الفاتورة
-              </label>
-              <div className="relative">
-                <User className="absolute right-3 top-2.5 w-4 h-4 text-slate-400" />
-                <input
-                  type="text"
-                  placeholder="اكتب اسم العميل أو رقم الفاتورة..."
-                  value={customerQuery}
-                  onChange={(e) => setCustomerQuery(e.target.value)}
-                  className="w-full pr-9 pl-3 py-2 bg-white border border-slate-200 rounded-lg text-xs focus:outline-none focus:ring-1 focus:ring-blue-500 focus:border-blue-500 transition-all font-sans"
-                />
-                {customerQuery && (
-                  <button
-                    type="button"
-                    onClick={() => setCustomerQuery("")}
-                    className="absolute left-2.5 top-2.5 text-slate-400 hover:text-slate-600 cursor-pointer"
-                  >
-                    <X className="w-3.5 h-3.5" />
-                  </button>
-                )}
-              </div>
-            </div>
-
-            {/* 2. Issue Date */}
-            <div className="md:col-span-4 space-y-1">
-              <label className="block text-[11px] font-bold text-slate-700">
-                تاريخ الإصدار
-              </label>
-              <div className="relative">
-                <input
-                  type="date"
-                  value={dateFilter}
-                  onChange={(e) => setDateFilter(e.target.value)}
-                  className="w-full px-3 py-2 bg-white border border-slate-200 rounded-lg text-xs text-slate-800 focus:outline-none focus:ring-1 focus:ring-blue-500 focus:border-blue-500 transition-all font-mono"
-                  title="اختر تاريخ إصدار الفاتورة للبحث"
-                />
-                {dateFilter && (
-                  <button
-                    type="button"
-                    onClick={() => setDateFilter("")}
-                    className="absolute left-2.5 top-2.5 text-slate-400 hover:text-slate-600 cursor-pointer"
-                    title="تفريغ التاريخ"
-                  >
-                    <X className="w-3.5 h-3.5" />
-                  </button>
-                )}
-              </div>
-            </div>
-
-            {/* 3. Payment Status Filter */}
-            <div className="md:col-span-3 space-y-1">
-              <label className="block text-[11px] font-bold text-slate-700">
-                حالة الدفع
-              </label>
-              <div className="relative">
-                <select
-                  value={paymentStatus}
-                  onChange={(e) => setPaymentStatus(e.target.value as any)}
-                  className="w-full p-2 bg-white border border-slate-200 rounded-lg text-xs font-bold text-slate-800 focus:outline-none focus:ring-1 focus:ring-blue-500 cursor-pointer"
-                >
-                  <option value="all">🧾 جميع الحالات</option>
-                  <option value="paid">🟢 مدفوعة (مسددة بالكامل)</option>
-                  <option value="remaining">🔴 متبقية (بذمتها دين)</option>
-                  <option value="overdue">⚠️ متأخرة تجاوزت الاستحقاق</option>
-                </select>
-              </div>
-            </div>
+          {showTools && <div className="ih-options">
+            <label>تاريخ الإصدار <input type="date" value={dateFilter} onChange={e=>{setDateFilter(e.target.value);setPage(1)}}/></label>
+            <label><input type="checkbox" checked={hideEmpty} onChange={e=>{setHideEmpty(e.target.checked);setPage(1)}}/> إخفاء الكشوف الفارغة</label>
+          </div>}
+          <div className="ih-tabs" role="group" aria-label="حالة السداد">
+            {tabs.map(([key,label])=><button key={key} aria-pressed={paymentStatus===key}
+              onClick={()=>{setPaymentStatus(key);setPage(1)}}>{label} <span>{formatThousands(counts[key])}</span></button>)}
           </div>
-
-          {/* Quick Active Filter Badges and Match Counter */}
-          <div className="flex flex-wrap items-center justify-between gap-2 pt-1 text-[11px]">
-            <div className="flex items-center gap-1.5 text-slate-500 font-sans">
-              <span className="font-bold text-slate-700">عدد النتائج:</span>
-              <span className="px-2 py-0.5 rounded-full bg-blue-100 text-blue-800 font-mono font-bold">
-                {filteredInvoices.length}
-              </span>
-              <span>من أصل {invoices.length} فاتورة</span>
+          {isFilteringActive && <div className="ih-active">
+            <span>إجماليات النتائج المعروضة {dateFilter && " · "+dateFilter}{hideEmpty && " · دون الكشوف الفارغة"}</span>
+            <button onClick={handleResetFilters}><RotateCcw size={15}/> مسح التصفية</button>
+          </div>}
+          {visible.length===0 ? <div className="ih-blank"><Search size={32}/>
+            {invoices.length ? "لا توجد فواتير مطابقة" : "لا توجد فواتير بعد"}
+            {isFilteringActive && <button onClick={handleResetFilters}>عرض الكل</button>}
+          </div> : <>
+            <div className="ih-line ih-head" aria-hidden="true">
+              <span>العميل والفاتورة</span><span>تاريخ الإصدار</span>
+              <span>المجموع</span><span>المسدّد</span><span>المتبقي</span><span>الحالة</span><span>الإجراءات</span>
             </div>
-
-            {/* Quick Summary Cards for filtered selection */}
-            {filteredInvoices.length > 0 && (
-              <div className="flex items-center gap-3 font-mono text-[11px]">
-                <span className="text-slate-600">
-                  المجموع: <strong className="text-slate-900 font-bold">{formatThousands(totalInvoicesSum)}</strong> {settings.currency}
+            {visible.slice(first,first+30).map(({inv,sales,paid,remaining,empty,overdue,days})=>{
+              const status = empty ? "empty" : !remaining ? "paid" : overdue ? "late" : "open";
+              const label = empty ? "كشف فارغ" : !remaining ? "مسدّدة" : overdue ? "متأخرة" : paid>0 ? "جزئية" : "غير مسدّدة";
+              const preview = ()=>setPreviewInvoiceId(inv.id);
+              const ledger = ()=>onSelectInvoiceForLedger(inv.customerId, inv.id);
+              return <article className="ih-line ih-row" key={inv.id}>
+                <button className="ih-client" title="معاينة الفاتورة" onClick={preview}>
+                  <b>{inv.customerName}</b><bdi dir="ltr">{inv.invoiceNumber}</bdi>
+                  {inv.pos && <small>نقاط البيع · {inv.pos.terminal}</small>}
+                </button>
+                <span className="ih-date"><bdi dir="ltr">{inv.date}</bdi>
+                  {inv.dueDate && <small>استحقاق <bdi dir="ltr">{inv.dueDate}</bdi></small>}
                 </span>
-                <span className="text-emerald-700">
-                  المدفوع: <strong className="font-bold">{formatThousands(totalPaidSum)}</strong> {settings.currency}
-                </span>
-                <span className="text-rose-700">
-                  المتبقي: <strong className="font-bold">{formatThousands(totalRemainingSum)}</strong> {settings.currency}
-                </span>
-              </div>
-            )}
-          </div>
-        </div>
-
-        {/* Invoices List */}
-        {filteredInvoices.length === 0 ? (
-          <div className="text-center py-12 text-slate-400 text-xs">
-            لا توجد فواتير مطابقة لخيارات الفلترة الحالية.
-          </div>
-        ) : (
-          <div className="overflow-x-auto">
-            <table className="w-full text-right text-xs">
-              <thead>
-                <tr className="bg-slate-50 border-b border-slate-100 text-slate-500 font-bold">
-                  <th className="p-3">رقم الفاتورة</th>
-                  <th className="p-3">العميل</th>
-                  <th className="p-3 text-center">التاريخ / الاستحقاق</th>
-                  <th className="p-3 text-left">المجموع الكلي</th>
-                  <th className="p-3 text-left">المدفوع فوراً</th>
-                  <th className="p-3 text-left">المتبقي المطلوب</th>
-                  <th className="p-3 text-center">حالة السداد</th>
-                  <th className="p-3 text-center">التحكم</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-slate-100 font-mono">
-                {filteredInvoices.map((inv) => {
-                  const ledgerTotals = getInvoiceLedgerTotals(inv);
-                  const ledgerInvoice = { ...inv, remainingAmount: ledgerTotals.remaining };
-                  const isPaid = ledgerTotals.remaining === 0;
-                  const overdue = isInvoiceOverdue(ledgerInvoice);
-                  const overdueDays = overdue ? getInvoiceOverdueDays(ledgerInvoice) : 0;
-                  return (
-                    <tr key={inv.id} className="hover:bg-slate-50/30 transition-colors">
-                      <td className="p-3 font-bold text-slate-700">
-                        {inv.invoiceNumber}
-                        {inv.pos && <small className="block text-indigo-700">نقاط البيع · {inv.pos.terminal}</small>}
-                      </td>
-                      <td className="p-3 font-sans font-bold text-slate-800 text-sm">
-                        {inv.customerName}
-                      </td>
-                      <td className="p-3 text-center font-sans text-[11px]">
-                        <span className="text-slate-500">{inv.date}</span>
-                        {inv.dueDate && (
-                          <div className={`text-[10px] font-bold ${overdue ? "text-rose-600" : "text-slate-400"}`}>
-                            استحقاق: {inv.dueDate}
-                          </div>
-                        )}
-                      </td>
-                      <td className="p-3 text-left text-slate-900 font-bold">
-                        {formatThousands(ledgerTotals.sales)} {settings.currency}
-                      </td>
-                      <td className="p-3 text-left text-blue-600 font-bold">
-                        {formatThousands(ledgerTotals.paid)} {settings.currency}
-                      </td>
-                      <td className="p-3 text-left text-rose-600 font-bold">
-                        {formatThousands(ledgerTotals.remaining)} {settings.currency}
-                      </td>
-                      <td className="p-3 text-center">
-                        <div className="flex flex-col items-center gap-1">
-                          <span
-                            className={`px-2 py-0.5 rounded-full text-[10px] font-bold font-sans inline-flex items-center gap-1 ${
-                              isPaid
-                                ? "bg-blue-50 text-blue-700 border border-blue-200"
-                                : overdue
-                                ? "bg-rose-100 text-rose-800 border border-rose-300 animate-pulse"
-                                : "bg-rose-50 text-rose-700 border border-rose-200"
-                            }`}
-                          >
-                            {isPaid ? (
-                              <>
-                                <CheckCircle2 className="w-3 h-3" /> مسددة
-                              </>
-                            ) : overdue ? (
-                              <>
-                                <AlertTriangle className="w-3 h-3 text-rose-600" /> متأخرة ({overdueDays} يوم)
-                              </>
-                            ) : (
-                              <>
-                                <XCircle className="w-3 h-3" /> غير مسددة
-                              </>
-                            )}
-                          </span>
-                        </div>
-                      </td>
-                      <td className="p-3">
-                        <div className="flex items-center justify-center gap-1.5">
-                          <button
-                            onClick={() => setPreviewInvoiceId(inv.id)}
-                            className="px-2 py-1 bg-blue-50 hover:bg-blue-100 text-blue-700 rounded text-[11px] font-bold flex items-center gap-1 cursor-pointer font-sans transition-colors"
-                            title="معاينة وطباعة وصل الفاتورة"
-                          >
-                            <Printer className="w-3.5 h-3.5" /> طباعة الوصل
-                          </button>
-                          <button
-                            onClick={() => onSelectInvoiceForLedger(inv.customerId, inv.id)}
-                            className="px-2 py-1 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded text-[11px] font-bold flex items-center gap-1 cursor-pointer font-sans transition-colors"
-                            title="فتح بالدفتر الورقي"
-                          >
-                            <Eye className="w-3.5 h-3.5" /> الدفتر
-                          </button>
-                          <button
-                            onClick={() => handleDelete(inv.id, inv.invoiceNumber)}
-                            className="p-1 text-rose-500 hover:text-rose-700 cursor-pointer"
-                            title="حذف الفاتورة"
-                          >
-                            <Trash2 className="w-4 h-4" />
-                          </button>
-                        </div>
-                      </td>
-                    </tr>
-                  );
+                {cards.map(({label,tone},i)=>{
+                  const amount=[sales,paid,remaining][i];
+                  return <div className={"ih-sum "+(amount?tone:"zero")} key={tone}>
+                    <small>{i===0?"المجموع":label}</small>
+                    <bdi dir="ltr" className={formatThousands(amount).length>10?"ih-long":""} aria-label={(i===0?"المجموع":label)+" "+formatThousands(amount)+" "+settings.currency}>{formatThousands(amount)}</bdi>
+                  </div>
                 })}
-              </tbody>
-            </table>
-          </div>
-        )}
-      </div>
-
+                <div className="ih-state"><span className={status}>{label}</span>{overdue && <small>{days} يوم</small>}</div>
+                <div className="ih-actions">
+                  <button onClick={preview} title="معاينة وطباعة الوصل" aria-label={"طباعة "+inv.invoiceNumber}><Printer size={18}/><span>الطباعة</span></button>
+                  <button onClick={ledger} title="فتح الدفتر" aria-label={"فتح دفتر "+inv.customerName}><BookOpen size={18}/><span>الدفتر</span></button>
+                  <button className="ih-more" aria-label={"المزيد "+inv.invoiceNumber} title="خيارات الفاتورة"
+                    onClick={()=>{setActionInvoice(inv);actionsRef.current?.showModal()}}><MoreHorizontal size={20}/></button>
+                </div>
+              </article>
+            })}
+            {pages>1 && <footer className="ih-pager">
+              <button disabled={current===1} onClick={()=>turn(current-1)}>السابق</button>
+              <span>صفحة {current} من {pages}</span>
+              <button disabled={current===pages} onClick={()=>turn(current+1)}>التالي</button>
+            </footer>}
+          </>}
+        </div>
+        <dialog className="ih-menu" ref={actionsRef} aria-label="خيارات الفاتورة" onClose={()=>setActionInvoice(null)}>
+          {actionInvoice && <>
+            <header><strong>{actionInvoice.customerName} · <bdi>{actionInvoice.invoiceNumber}</bdi></strong>
+              <button onClick={()=>actionsRef.current?.close()} aria-label="إغلاق"><X size={19}/></button></header>
+            <button onClick={()=>{actionsRef.current?.close();setPreviewInvoiceId(actionInvoice.id)}}><Printer size={18}/> معاينة وطباعة الوصل</button>
+            <button onClick={()=>{actionsRef.current?.close();onSelectInvoiceForLedger(actionInvoice.customerId,actionInvoice.id)}}><BookOpen size={18}/> فتح الدفتر</button>
+            <button className="ih-remove" onClick={()=>{actionsRef.current?.close();handleDelete(actionInvoice.id,actionInvoice.invoiceNumber)}}><Trash2 size={18}/> حذف الفاتورة</button>
+          </>}
+        </dialog>
+      </section>
       {/* Invoice Voucher Modal for Printing & PDF Export */}
       {previewInvoice && (
-        <div className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4 overflow-y-auto">
+        <div className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-xs flex items-start justify-center p-4 overflow-y-auto">
           <div className="bg-white rounded-2xl shadow-2xl max-w-2xl w-full border border-slate-200 overflow-hidden my-6 animate-in fade-in zoom-in-95 duration-150">
             {/* Modal Header & Actions */}
-            <div className="flex items-center justify-between p-4 bg-slate-50 border-b border-slate-200 no-print">
+            <div className="flex flex-wrap items-center justify-between gap-2 p-4 bg-slate-50 border-b border-slate-200 no-print">
               <div className="flex items-center gap-2">
                 <FileText className="w-5 h-5 text-blue-600" />
                 <h3 className="font-extrabold text-slate-800 text-sm">
@@ -405,7 +261,7 @@ export default function InvoicesView({
                 </h3>
               </div>
 
-              <div className="flex items-center gap-2">
+              <div className="flex flex-wrap items-center gap-2">
                 <button
                   type="button"
                   onClick={() => {

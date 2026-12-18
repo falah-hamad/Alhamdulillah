@@ -1,0 +1,145 @@
+.invoice-hub {
+  container: invoices / inline-size;
+  --ink:#152a48; --soft:#5d708b; --rule:#e3eaf3; --blue:#1958cc;
+  color:var(--ink); font: 14px/1.65 "Noto Sans Arabic",Tahoma,Arial,sans-serif;
+  font-variant-numeric:tabular-nums; text-align:right;
+}
+.invoice-hub :is(button,select) {cursor:pointer;font-family:inherit}
+.invoice-hub :focus-visible {outline:3px solid #71a9ff;outline-offset:1px}
+.invoice-hub :is(button:disabled) {cursor:default;opacity:.45}
+.invoice-hub bdi {font-family:Arial,"Noto Sans Arabic",sans-serif;unicode-bidi:isolate}
+.invoice-hub svg {flex:none}
+.ih-title,.ih-tools,.ih-actions,.ih-tabs,.ih-pager,.ih-active,.ih-options,.ih-menu header {
+  display:flex;align-items:center;gap:10px
+}
+.ih-title,.ih-active,.ih-menu header {justify-content:space-between}
+.ih-title {margin-bottom:16px}
+.ih-title h1 {font-size:22px;font-weight:800;line-height:1.65}
+.ih-title small {font: bold 14px Arial,"Noto Sans Arabic",sans-serif;color:var(--blue);background:#e5efff;border-radius:20px;padding:4px 10px;vertical-align:middle}
+.ih-title .ih-create,.ih-filter,.ih-sort,.ih-search,.ih-options label,.ih-active button,.ih-menu button,.ih-actions button {
+  display:inline-flex;align-items:center;justify-content:center;gap:8px
+}
+.ih-title .ih-create {background:#165bdc;color:white;font-size:14px;font-weight:700;border-radius:12px;min-height:44px;padding:8px 16px;box-shadow:0 3px 7px #103da51c;white-space:nowrap}
+.ih-title .ih-create:hover {background:#114bb6}
+.ih-summary {display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:14px;margin-bottom:18px}
+.ih-stat,.ih-list {border-radius:17px;background:white;border:1px solid var(--rule);box-shadow:0 3px 12px #1c436305}
+.ih-stat {position:relative;overflow:hidden;padding:17px 20px;display:grid;align-content:center;gap:10px}
+.ih-stat span {display:flex;align-items:center;gap:8px;font-size:14px;font-weight:700}
+.ih-stat strong {font-size:clamp(21px,3cqi,29px);line-height:1.28;overflow-wrap:anywhere;z-index:1}
+.ih-stat small {font-size:13px;font-weight:600}
+.ih-stat.gross {background:linear-gradient(115deg,#154fa9,#102d66);color:white;border:0}
+.ih-stat.gross::before {content:"";position:absolute;left:-80px;bottom:-130px;width:230px;height:230px;border-radius:50%;border:22px solid #ffffff09;box-shadow:0 0 0 24px #ffffff08}
+.ih-stat.gross span,.ih-stat.gross small {color:#e1edff}
+.invoice-hub .received {color:#007d65}
+.invoice-hub .owed {color:#c02e50}
+.ih-stat.received {background:linear-gradient(115deg,#ebfaf5,white);border-color:#cdece2}
+.ih-stat.owed {background:linear-gradient(115deg,#fff0f4,white);border-color:#f5d9e0}
+.ih-list {scroll-margin-top:120px;overflow:hidden}
+.ih-tools {padding:16px 18px 8px;flex-wrap:wrap}
+.ih-search,.ih-sort,.ih-tools .ih-filter {color:var(--soft);border:1px solid #d8e1ee;border-radius:11px;background:white;height:46px;padding-inline:13px;font-weight:600}
+.ih-tools .ih-filter,.ih-sort {color:var(--ink)}
+.ih-tools .ih-filter[aria-expanded=true] {color:var(--blue);border-color:#92b6f5;background:#f1f6ff}
+.ih-tools i {width:7px;height:7px;border-radius:50%;background:var(--blue)}
+.ih-search {flex:1;background:#f8fafc}
+.ih-search:focus-within {border-color:var(--blue);background:white}
+.ih-search input,.ih-sort select {background:transparent;outline:none!important;border:0;width:100%;font:inherit;color:var(--ink)}
+.ih-search input::placeholder {color:#6c7d95;font-weight:400}
+.ih-sort select {width:auto}
+.ih-options,.ih-active {padding:10px 18px;flex-wrap:wrap;gap:12px 24px;color:var(--soft);font-size:13px;font-weight:600}
+.ih-options input[type=date] {border:1px solid var(--rule);border-radius:8px;padding:6px}
+.ih-options input[type=checkbox] {width:17px;height:17px;accent-color:var(--blue)}
+.ih-active {background:#f3f7ff}
+.ih-active button,.ih-blank button {color:var(--blue)}
+.ih-tabs {padding:0 18px;gap:24px}
+.ih-tabs button {display:flex;align-items:center;justify-content:center;gap:7px;color:var(--soft);font-weight:700;min-height:52px;border-bottom:3px solid transparent}
+.ih-tabs button span {font:bold 13px Arial;color:inherit;background:#f0f3f8;border-radius:8px;padding:4px 7px}
+.ih-tabs button[aria-pressed=true] {border-color:var(--blue);color:var(--blue)}
+.ih-tabs button[aria-pressed=true] span {background:#e4efff}
+.ih-line {display:grid;align-items:center;grid-template-columns:minmax(130px,1.7fr) minmax(98px,1fr) repeat(3,minmax(85px,1fr)) 98px 124px;gap:8px;text-align:center;padding:13px 16px;border-top:1px solid var(--rule)}
+.ih-line>:first-child {text-align:right}
+.ih-head {background:#f5f8fc;color:#53657f;font-weight:700;font-size:13px;padding-block:11px}
+.ih-row {transition:background .14s}
+.ih-row:hover {background:#f9fbff}
+.ih-client {display:grid;justify-items:start;gap:4px;overflow-wrap:anywhere}
+.ih-client:hover b {color:var(--blue)}
+.ih-client b {font-size:15px;line-height:1.6}
+.ih-client bdi,.ih-date {color:var(--soft);font-size:13px}
+.ih-client small {color:var(--blue)}
+.ih-line small {display:block;font-size:12px}
+.ih-sum {font-weight:700;font-size:clamp(14px,1.65cqi,16px);overflow-wrap:anywhere}
+.ih-sum small,.ih-actions button span {display:none}
+.ih-sum.zero {color:#7c8ca2}
+.ih-state span {display:inline-block;font-size:12px;border-radius:20px;padding:4px 10px;font-weight:700}
+.ih-state .empty {background:#f0f3f8;color:#576782}
+.ih-state .paid {background:#ddf7ef;color:#08725c}
+.ih-state .open {background:#fff3d4;color:#905711}
+.ih-state .late {background:#ffebf0;color:#bd254c}
+.ih-state small {color:#b1264a;margin-top:2px}
+.ih-actions {gap:4px;justify-content:center}
+.ih-actions button {min-height:40px;width:39px;border-radius:10px;color:var(--blue);background:#edf4ff}
+.ih-actions button+button {background:#f1f4f9;color:#3e5372}
+.ih-actions .ih-more {background:transparent}
+.ih-actions button:hover,.ih-menu button:hover,.ih-pager button:not(:disabled):hover {background:#dbeaff;color:var(--blue)}
+.ih-menu {margin:auto;padding:16px;border:0;border-radius:20px;color:var(--ink);width:min(360px,92vw);background:white;box-shadow:0 12px 48px #081e462b}
+.ih-menu::backdrop {background:#0d234969}
+.ih-menu header {border-bottom:1px solid var(--rule);padding-bottom:9px;overflow-wrap:anywhere}
+.ih-menu button,.ih-pager button {border-radius:10px;padding:10px;min-height:44px;font-weight:700}
+.ih-menu>button {width:100%;justify-content:start;margin-top:4px}
+.ih-menu .ih-remove {color:#bf2643}
+.ih-blank,.ih-pager {justify-content:center;border-top:1px solid var(--rule);padding:14px;color:var(--soft)}
+.ih-blank {display:grid;justify-items:center;gap:12px;padding:48px 16px}
+.ih-pager button {color:var(--blue);padding-inline:15px;background:#f1f6ff}
+@container invoices (max-width: 810px) {
+  .ih-list {background:none;border:0;border-radius:0;box-shadow:none}
+  .ih-tools,.ih-tabs,.ih-options {background:white;padding-inline:12px}
+  .ih-tools {border-radius:15px 15px 0 0;padding-top:12px}
+  .ih-tabs {border-radius:0 0 15px 15px;justify-content:space-between;gap:3px}
+  .ih-head {display:none}
+  .ih-row {
+    background:white;border:1px solid var(--rule);border-radius:15px;padding:14px;margin-top:12px;
+    grid-template-columns:repeat(3,minmax(0,1fr));gap:10px 0;
+    grid-template-areas:"client client state" "date date date" "total paid rest" "actions actions actions";
+  }
+  .ih-row .ih-client {grid-area:client;display:flex;flex-wrap:wrap;align-items:center;padding:0;gap:4px 10px}
+  .ih-client b {font-size:16px}
+  .ih-date {grid-area:date;display:flex;gap:12px;flex-wrap:wrap;text-align:right;margin-top:-6px;font-size:12px}
+  .ih-date small {display:inline}
+  .ih-state {grid-area:state;text-align:left}
+  .ih-row .ih-sum {grid-row:3;background:#f7f9fc;padding:8px 2px;font-size:clamp(13px,3.8cqi,17px)}
+  .ih-sum:nth-child(3) {border-radius:0 10px 10px 0}
+  .ih-sum:nth-child(5) {border-radius:10px 0 0 10px}
+  .ih-row .ih-sum small {display:block;color:#5a6c85;font-weight:500}
+  .ih-actions {grid-area:actions;gap:8px}
+  .ih-actions button span {display:inline}
+  .ih-row .ih-actions button {flex:1;min-height:42px;font-size:13px;font-weight:700}
+  .ih-row .ih-actions .ih-more {flex:0 0 42px;border:1px solid var(--rule)}
+}
+@container invoices (max-width:600px) {
+  .ih-title {margin-bottom:10px}
+  .ih-title h1 {font-size:17px}
+  .ih-title small {font-size:12px;padding:3px 6px}
+  .ih-title .ih-create {font-size:13px;padding:6px 10px;gap:4px}
+  .ih-summary {gap:8px;grid-template-columns:1fr 1fr;margin-bottom:12px}
+  .ih-stat {padding:11px 12px;border-radius:13px;gap:5px}
+  .ih-stat.gross {grid-column:1/-1;display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap}
+  .ih-stat strong {font-size:clamp(16px,5cqi,21px)}
+  .ih-stat small {font-size:11px}
+  .ih-stat span {font-size:13px;gap:5px}
+  .ih-tools {gap:8px}
+  .ih-search {flex:1 1 100%}
+  .ih-tools .ih-filter,.ih-tools .ih-sort {flex:1;height:41px;font-size:13px;padding-inline:5px;gap:3px}
+  .ih-tabs button {flex:1 1 auto;flex-direction:column;font-size:12px;gap:2px;padding:7px 1px;min-height:56px}
+  .ih-tabs button span {font-size:12px;padding:3px 6px}
+  .ih-row {padding:11px}
+  .ih-state span {font-size:11px;padding:4px 7px}
+}
+.invoice-hub .ih-sort:focus-within {outline:2px solid #71a9ff}
+.invoice-hub .ih-sort select {min-width:0;flex:1}
+.ih-row .ih-sum bdi {white-space:nowrap}
+.ih-row .ih-sum bdi.ih-long {white-space:normal;font-size:13px}
+@container invoices (max-width: 380px) {
+  .invoice-hub .ih-tools .ih-sort {flex:1.4}
+  .invoice-hub .ih-row .ih-sum bdi {font-size:12px;white-space:normal}
+  .invoice-hub .ih-tabs button {padding-inline:1px}
+  .ih-title small {display:block;width:fit-content}
+}
