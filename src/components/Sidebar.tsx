@@ -1,5 +1,5 @@
 import { salesBranches } from "../lib/salesBranches";
-import React, { useEffect, useRef, useState } from "react";
+import React, { useEffect, useLayoutEffect, useRef, useState } from "react";
 import {
   ReceiptText, FilePlus2, FileMinus2, CalendarSync, Wallet,
   Activity,
@@ -275,8 +275,6 @@ export default function Sidebar({
   const [favoriteIds, setFavoriteIds] = useState<string[]>(() => readStoredList(`${FAVORITES_STORAGE_KEY}:${scope}`,
     currentUser ? [] : readStoredList(FAVORITES_STORAGE_KEY)));
   const [recentIds, setRecentIds] = useState<string[]>(() => readStoredList(`master-sidebar-recent:${scope}`));
-  const [expandedGroups, setExpandedGroups] = useState<string[]>(() => readStoredList(`${EXPANDED_STORAGE_KEY}:${scope}`,
-    currentUser ? ["home"] : readStoredList(EXPANDED_STORAGE_KEY, ["home"])));
   const sidebarRef = useRef<HTMLElement>(null);
   const searchRef = useRef<HTMLInputElement>(null);
   const closeRef = useRef<HTMLButtonElement>(null);
@@ -293,23 +291,34 @@ export default function Sidebar({
     && (!entry.requiresAccount || Boolean(currentUser))
     && (entry.id !== "installments" || showCredit);
 
-  useEffect(() => {
-    try {
-      window.localStorage.setItem(`${FAVORITES_STORAGE_KEY}:${scope}`, JSON.stringify(favoriteIds));
-      window.localStorage.setItem(`${EXPANDED_STORAGE_KEY}:${scope}`, JSON.stringify(expandedGroups));
-      window.localStorage.setItem(`master-sidebar-recent:${scope}`, JSON.stringify(recentIds));
-    } catch { /* navigation remains usable without local storage */ }
-  }, [scope, favoriteIds, expandedGroups, recentIds]);
-
   const availableEntries = allEntries.filter(isModuleEnabled);
   const activeEntry = availableEntries.find(entry => entry.id === targetId(currentTab));
   const activeGroupId = activeEntry?.groupId;
   const activeId = activeEntry?.id;
   const activeGroups = visibleSidebarGroups.filter(group => availableEntries.some(entry => entry.groupId === group.id));
+  const [expandedGroup, setExpandedGroup] = useState<string | null>(() => {
+    // Older installations stored several expanded sections. Restore at most one.
+    const previous = readStoredList(`${EXPANDED_STORAGE_KEY}:${scope}`,
+      currentUser ? [] : readStoredList(EXPANDED_STORAGE_KEY));
+    return activeGroupId ?? previous.reverse().find(id => activeGroups.some(group => group.id === id)) ?? null;
+  });
+
   useEffect(() => {
-    if (activeGroupId) setExpandedGroups(current => current.includes(activeGroupId) ? current : [...current, activeGroupId]);
-    if (activeId && activeId !== "home") setRecentIds(current => recordNavigationVisit(current, activeId));
+    try {
+      window.localStorage.setItem(`${FAVORITES_STORAGE_KEY}:${scope}`, JSON.stringify(favoriteIds));
+      window.localStorage.setItem(`${EXPANDED_STORAGE_KEY}:${scope}`, JSON.stringify(expandedGroup ? [expandedGroup] : []));
+      window.localStorage.setItem(`master-sidebar-recent:${scope}`, JSON.stringify(recentIds));
+    } catch { /* navigation remains usable without local storage */ }
+  }, [scope, favoriteIds, expandedGroup, recentIds]);
+
+  useLayoutEffect(() => {
+    if (!activeGroupId) return;
+    setExpandedGroup(activeGroupId);
+    setGroupFilter(current => current === activeGroupId ? current : "");
   }, [activeGroupId, activeId]);
+  useEffect(() => {
+    if (activeId && activeId !== "home") setRecentIds(current => recordNavigationVisit(current, activeId));
+  }, [activeId]);
   useEffect(() => {
     if (!sidebarOpen) return;
     if (keyboardSearch.current) {
@@ -373,9 +382,7 @@ export default function Sidebar({
   };
 
   const toggleGroup = (groupId: string) => {
-    setExpandedGroups((current) => current.includes(groupId)
-      ? current.filter((id) => id !== groupId)
-      : [...current, groupId]);
+    setExpandedGroup(current => current === groupId ? null : groupId);
   };
 
   const toggleFavorite = (entryId: string) => {
@@ -385,6 +392,10 @@ export default function Sidebar({
   };
 
   const openEntry = (entry: SidebarEntry) => {
+    if (!entry.action && entry.id === activeId) {
+      setGroupFilter("");
+      setExpandedGroup(activeGroupId ?? null);
+    }
     if (entry.action === "notifications") onOpenNotifications?.();
     else if (entry.action === "backups") {
       if (currentUser) onOpenBackupSettings?.();
@@ -404,19 +415,19 @@ export default function Sidebar({
     const isFavorite = favoriteIds.includes(entry.id);
 
     return (
-      <div key={entry.id} className="group/entry flex items-stretch px-2">
+      <div key={entry.id} className={`group/entry flex items-stretch border-b border-r-4 border-b-slate-200 pl-1 ${isActive
+        ? "border-r-blue-600 bg-blue-100 text-blue-800"
+        : "border-r-transparent bg-white text-slate-900"}`}>
         <button
           type="button"
           id={`sidebar-tab-${entry.id}`}
           onClick={() => openEntry(entry)}
           aria-current={isActive ? "page" : undefined}
-          className={`flex min-h-11 min-w-0 flex-1 items-center gap-2.5 rounded-lg px-3 text-right leading-5 font-semibold transition-colors ${
-            isActive ? "bg-blue-50 text-blue-700" : "text-slate-600 hover:bg-slate-50 hover:text-slate-900"
-          } ${nested ? "mr-2" : ""}`}
+          className={`flex min-h-12 min-w-0 flex-1 items-center gap-2.5 py-1 pl-2 text-right leading-normal focus-visible:outline-blue-600 ${isActive ? "font-bold" : "font-medium"} ${nested ? "pr-6" : "pr-3"}`}
           style={{ fontSize: `${Math.max(13, (settings.mainSectionsFontSize ?? 17) - (nested ? 1 : 0))}px` }}
         >
-          <Icon className={`h-[18px] w-[18px] shrink-0 ${isActive ? "text-blue-600" : "text-slate-500"}`} strokeWidth={2.1} />
-          <span className="min-w-0 flex-1 py-1.5 leading-5"><span className="block break-words">{entry.label}</span>{!nested && entry.groupLabel && <small className="block text-[11px] font-normal text-slate-500">{entry.groupLabel}</small>}</span>
+          <Icon className={`h-[18px] w-[18px] shrink-0 ${isActive ? "text-blue-700" : "text-slate-700"}`} strokeWidth={2.1} />
+          <span className="min-w-0 flex-1 py-1.5 leading-normal"><span className="block break-words">{entry.label}</span>{!nested && entry.groupLabel && <small className="block text-[11px] font-normal text-slate-500">{entry.groupLabel}</small>}</span>
           {entry.id === "overdue" && overdueInvoicesCount > 0 && (
             <span className="rounded-full bg-rose-600 px-2 py-0.5 text-xs font-bold text-white">{overdueInvoicesCount}</span>
           )}
@@ -427,7 +438,7 @@ export default function Sidebar({
           aria-label={isFavorite ? `إزالة ${entry.label} من المفضلة` : `إضافة ${entry.label} إلى المفضلة`}
           aria-pressed={isFavorite}
           title={isFavorite ? "إزالة من المفضلة" : "إضافة إلى المفضلة"}
-          className={`mr-1 flex w-11 shrink-0 items-center justify-center rounded-lg transition-colors ${isFavorite ? "text-amber-500" : "text-slate-300 hover:text-amber-500"}`}
+          className={`mr-1 flex w-11 shrink-0 items-center justify-center rounded-lg transition-colors ${isFavorite ? "text-amber-500" : "text-slate-500 hover:text-amber-500"}`}
         >
           <Star className="h-4 w-4" fill={isFavorite ? "currentColor" : "none"} />
         </button>
@@ -459,7 +470,7 @@ export default function Sidebar({
         </div>
 
         <div className="shrink-0 space-y-2 border-b border-slate-100 bg-white px-3 pb-3 pt-3">
-          {activeEntry && <div aria-label="المسار الحالي" className="flex items-center gap-1.5 rounded-lg bg-blue-50 px-3 py-2 text-xs text-blue-900">
+          {activeEntry && <div aria-label="المسار الحالي" className="flex items-center gap-1.5 bg-white px-1 py-1 text-xs text-slate-700">
             <span className="shrink-0">{activeEntry.groupLabel}</span><ChevronLeft aria-hidden="true" className="h-3.5 w-3.5 shrink-0" />
             <span className="min-w-0 break-words font-bold">{activeEntry.label}</span>
           </div>}
@@ -471,18 +482,18 @@ export default function Sidebar({
             {search ? <button type="button" aria-label="مسح البحث" className="min-h-10 min-w-9" onClick={() => { setSearch(""); searchRef.current?.focus(); }}><X aria-hidden="true" className="mx-auto h-4 w-4" /></button> : <kbd className="hidden rounded border px-1.5 lg:inline">/</kbd>}
           </label>
           {!query && <>
-            <div className="grid grid-cols-3 gap-1 rounded-lg bg-slate-100 p-1" role="group" aria-label="طريقة عرض القائمة">
-              {([["sections", "الأقسام", LayoutGrid], ["favorites", "المفضلة", Star], ["recent", "الأخيرة", History]] as const).map(([id, name, Icon]) => <button key={id} type="button" aria-pressed={view === id} onClick={() => setView(id)} className={`flex min-h-10 items-center justify-center gap-1 rounded-md px-1 text-xs font-bold ${view === id ? "bg-white text-blue-800 shadow-sm" : "text-slate-600"}`}><Icon aria-hidden="true" className="h-3.5 w-3.5 shrink-0" />{name}</button>)}
+            <div className="grid grid-cols-3 border-b border-slate-200 bg-white" role="group" aria-label="طريقة عرض القائمة">
+              {([["sections", "الأقسام", LayoutGrid], ["favorites", "المفضلة", Star], ["recent", "الأخيرة", History]] as const).map(([id, name, Icon]) => <button key={id} type="button" aria-pressed={view === id} onClick={() => setView(id)} className={`flex min-h-11 items-center justify-center gap-1 border-b-[3px] bg-white px-1 text-sm font-bold ${view === id ? "border-blue-600 text-blue-700" : "border-transparent text-slate-900"}`}><Icon aria-hidden="true" className="h-3.5 w-3.5 shrink-0" />{name}</button>)}
             </div>
             {view === "sections" && <label className="sr-only" htmlFor="sidebar-group-picker">تصفية الأقسام</label>}
             {view === "sections" && <select id="sidebar-group-picker" value={activeGroups.some(group => group.id === groupFilter) ? groupFilter : ""} onChange={(event) => {
               const id = event.target.value;
               setGroupFilter(id);
-              if (id) setExpandedGroups(ids => ids.includes(id) ? ids : [...ids, id]);
+              if (id) setExpandedGroup(id);
             }} className="min-h-10 w-full rounded-lg border border-slate-200 bg-white px-2 text-sm text-slate-700"><option value="">كل الأقسام المفعّلة</option>{activeGroups.map(group => <option key={group.id} value={group.id}>{group.label}</option>)}</select>}
           </>}
         </div>
-        <nav aria-label="القائمة الجانبية الرئيسية" className="min-h-0 flex-1 space-y-1 overflow-y-auto overscroll-contain py-2">
+        <nav aria-label="القائمة الجانبية الرئيسية" className="min-h-0 flex-1 overflow-y-auto overscroll-contain bg-white pb-2">
           {query && <section aria-label="نتائج البحث">
             <p role="status" className="px-4 py-2 text-xs text-slate-500">{searchResults.length ? `${searchResults.length} نتيجة` : "ماكو أقسام مفعّلة تطابق البحث."}</p>
             {searchResults.map((entry) => renderEntry(entry))}
@@ -495,28 +506,27 @@ export default function Sidebar({
             const GroupIcon = group.icon;
             const visibleEntries = availableEntries.filter(entry => entry.groupId === group.id);
             if (visibleEntries.length === 0) return null;
-            const expanded = expandedGroups.includes(group.id);
-            const hasActiveEntry = activeGroupId === group.id;
+            const expanded = expandedGroup === group.id;
             return (
-              <section key={group.id} className="px-2">
+              <section key={group.id} className="bg-white">
                 <button
                   type="button"
                   onClick={() => toggleGroup(group.id)}
                   aria-expanded={expanded}
                   aria-controls={`sidebar-group-${group.id}`}
-                  className={`flex min-h-[44px] w-full items-center gap-2.5 rounded-xl px-3 text-right text-sm font-extrabold transition-colors ${hasActiveEntry ? "bg-blue-50 text-blue-800"  : "text-slate-700 hover:bg-slate-50"}`}
+                  className={`flex min-h-[52px] w-full items-center gap-2.5 border-b border-slate-200 px-4 py-2 text-right font-extrabold leading-normal ${expanded ? "bg-[#08245c] text-white" : "bg-white text-slate-900"}`}
+                  style={{ fontSize: `${settings.mainSectionsFontSize ?? 17}px` }}
                 >
-                  <GroupIcon className={`h-[18px] w-[18px] shrink-0 ${hasActiveEntry ? "text-blue-600" : "text-slate-500"}`} strokeWidth={2.1} />
-                  <span className="min-w-0 flex-1 truncate">{group.label}</span>
+                  <GroupIcon className="h-5 w-5 shrink-0" strokeWidth={2.1} />
+                  <span className="min-w-0 flex-1 break-words">{group.label}</span>
                   {group.id === "customers" && overdueInvoicesCount > 0 && <span className="rounded-full bg-rose-100 px-2 py-0.5 text-xs font-bold text-rose-700">{overdueInvoicesCount}</span>}
-                  <ChevronDown className={`h-4 w-4 shrink-0 text-slate-400 transition-transform ${expanded ? "rotate-180" : ""}`} />
+                  <ChevronDown className={`h-5 w-5 shrink-0 transition-transform ${expanded ? "rotate-180" : ""}`} />
                 </button>
-                  <div id={`sidebar-group-${group.id}`} hidden={!expanded} className={group.id === "sales" ? "overflow-hidden rounded-b-xl bg-[#f2f6fb] shadow-inner" : "mt-1 space-y-1 border-r border-slate-100 pr-1"}>
+                  <div id={`sidebar-group-${group.id}`} hidden={!expanded} className="bg-white">
                     {expanded && (group.id === "sales" ? <>
-                      {visibleEntries.filter(entry => Object.hasOwn(salesBranches, entry.id)).map(entry =>
-                        <div key={entry.id} className="border-b border-slate-200 py-1.5">{renderEntry(entry, true)}</div>)}
+                      {visibleEntries.filter(entry => Object.hasOwn(salesBranches, entry.id)).map(entry => renderEntry(entry, true))}
                       <details open={["pos","quotes","installments"].includes(activeId || "")}>
-                        <summary className="cursor-pointer px-5 py-3 text-sm font-bold text-slate-600">أدوات مبيعات أخرى</summary>
+                        <summary className="cursor-pointer border-b border-slate-200 bg-white px-6 py-3 text-base font-bold text-slate-900">أدوات مبيعات أخرى</summary>
                         {visibleEntries.filter(entry => !Object.hasOwn(salesBranches, entry.id)).map(entry => renderEntry(entry, true))}
                       </details>
                     </> : visibleEntries.map((entry) => renderEntry(entry, true)))}
