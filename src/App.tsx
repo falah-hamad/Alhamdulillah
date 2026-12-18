@@ -1,3 +1,5 @@
+import {clientPages,clientAllowed,clientDues,day,postReceipt} from "./lib/clientAccounts";
+import {CustomerWorkspace,ClientAlerts} from "./components/CustomerWorkspace";
 import PurchaseRequestsView from "./components/PurchaseRequestsView";
 import { PROCUREMENT_ROUTE, PROCUREMENT_TITLE } from "./lib/purchaseRequests";
 import ExpenseRegisterView from "./components/ExpenseRegisterView";
@@ -141,6 +143,10 @@ export default function App() {
   } = useAccountingData();
 
   const [currentTab, setCurrentTabRaw] = useState("home");
+  const [clientId,selectClient]=useState("");
+  const [receiptTarget,setReceiptTarget]=useState<{id:string;target:string}>();
+  const clientPage=Object.hasOwn(clientPages,currentTab);
+  useEffect(()=>{if(currentTab!=="client-collections")setReceiptTarget(undefined)},[currentTab]);
   const posPage = Object.hasOwn(posPages,currentTab) ? currentTab as PosPage : undefined;
   const posEnabled = (settings.businessSetup?.enabledModules ?? LEGACY_ENABLED_MODULES).includes("sales");
   const operationRoutes = operationalRoutes(settings);
@@ -159,7 +165,7 @@ export default function App() {
   const productLanding = currentTab === "product-categories" ? "categories" : currentTab === "product-trash" ? "trash" : currentTab === "product-labels" ? "labels" : undefined;
   const selectedOperation = operationRoutes.find((route) => route === currentTab);
   useEffect(() => {
-    if ((posPage && !posEnabled) || (Object.hasOwn(OPERATION_TITLES, currentTab) && !selectedOperation)
+    if ((clientPage&&!clientAllowed(currentTab,settings)) || (posPage && !posEnabled) || (Object.hasOwn(OPERATION_TITLES, currentTab) && !selectedOperation)
       || ((purchasePage || currentTab === PROCUREMENT_ROUTE) && (!enabled("inventory") || !enabled("suppliers")))
       || (agingPage && !allowAging)
       || (operationReport && !allowOperationReport)
@@ -599,7 +605,7 @@ export default function App() {
 
   // Count debtors from the ledger balances; do not add payment receipts a second time.
   const overdueDebtorsCount = useMemo(
-    () => activeCustomers.filter(customer => getCustomerLedgerTotals(customer, activeInvoices).remaining > 0).length,
+    () => activeCustomers.filter(customer => clientDues(customer,activeInvoices).some(d=>d.amount>0&&d.dueDate&&d.dueDate<day())).length,
     [activeCustomers, activeInvoices]
   );
 
@@ -833,10 +839,8 @@ export default function App() {
                 {currentTab === "orders" && "طلبات العملاء"}
 
                 {currentTab === "installments" && "البيع الآجل والأقساط"}
-                {currentTab === "ledger" && "الحسابات وكشوف الحساب"}
-                {currentTab === "overdue" && "قسم الزبائن المتأخرين عن السداد"}
+                {clientPage && clientPages[currentTab]}
                 {currentTab === "folders" && "مدير المجلدات والملفات (File Manager)"}
-                {currentTab === "customers" && "بيانات العملاء"}
                 {currentTab === "products" && "جرد البضائع والمستودع"}
                 {selectedOperation && OPERATION_TITLES[selectedOperation]}
                 {currentTab === "suppliers" && "حسابات الموردين والمشتريات"}
@@ -1080,7 +1084,14 @@ export default function App() {
           )}
 
 
-          {currentTab === "overdue" && (
+          <ClientAlerts customers={activeCustomers} settings={settings} open={id=>{selectClient(id);setCurrentTab("client-calendar")}}/>
+          {clientPage&&clientAllowed(currentTab,settings)&&!["customers","ledger","client-collections"].includes(currentTab)&&
+            <CustomerWorkspace key={currentTab} page={currentTab} customers={activeCustomers} folders={folders} invoices={activeInvoices}
+              payments={activePayments} settings={settings} saveSettings={updateSettings} add={addCustomer} save={updateCustomer}
+              selected={clientId} select={selectClient} go={setCurrentTab}
+              collect={(id,target)=>{setReceiptTarget({id,target});selectClient(id);setCurrentTab("client-collections")}}
+              ledger={id=>{setLedgerTargetCustomerId(id);setLedgerTargetInvoiceId(null);setCurrentTab("ledger")}}/>}
+          {currentTab === "overdue" && <details className="my-4"><summary className="cursor-pointer p-3 font-bold">متابعة المدينين حسب المجلدات</summary>
             <OverdueDebtorsView
               customers={activeCustomers}
               invoices={activeInvoices}
@@ -1094,7 +1105,7 @@ export default function App() {
               }}
               setCurrentTab={setCurrentTab}
             />
-          )}
+          </details>}
 
           {currentTab === "ledger" && (
             <LedgerWrapper
@@ -1158,6 +1169,7 @@ export default function App() {
             />
           )}
 
+          {currentTab==="customers"&&<div className="flex gap-2 mb-3 flex-wrap">{["client-add","client-groups","client-reports"].map(k=><button key={k} className="px-3 py-2 text-blue-800 bg-white border rounded-xl font-bold" onClick={()=>setCurrentTab(k)}>{clientPages[k]}</button>)}</div>}
           {currentTab === "customers" && (
             <CustomersView
               customers={activeCustomers}
@@ -1263,7 +1275,7 @@ export default function App() {
             />
           )}
 
-          {(currentTab === "payments" || currentTab === "customer-payments") && (
+          {(currentTab === "payments" || currentTab === "customer-payments" || currentTab==="client-collections") && (
             <PaymentsView
               customers={activeCustomers}
               invoices={activeInvoices}
@@ -1271,7 +1283,15 @@ export default function App() {
               folders={folders}
               settings={settings}
               onOpenLedger={() => setCurrentTab("ledger")}
-              onAddPayment={addPayment}
+              initialReceipt={currentTab==="client-collections"?receiptTarget:undefined}
+              onAddPayment={async(p,target)=>{
+                const c=activeCustomers.find(x=>x.id===p.customerId);
+                if(!c)throw Error("اختر العميل");
+                const result=postReceipt(c,activeInvoices,target,p,"invoice-payment-"+crypto.randomUUID(),new Date().toISOString());
+                if(result.invoice)await updateInvoice(result.invoice);
+                else if(result.customer)await updateCustomer(result.customer);
+                return result.receiptId;
+              }}
             />
           )}
 

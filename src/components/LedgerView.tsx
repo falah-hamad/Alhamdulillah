@@ -1,3 +1,5 @@
+import {approveCredit} from "../lib/clientAccounts";
+import {customerSources} from "../lib/sheetReferences";
 import { SheetPicker, SheetName, ReferenceNotice, ReferenceSummaryRow } from "./SheetPicker";
 import { inSummary,sheetLineAmount,sheetTotals } from "../lib/sheetReferences";
 import { recordReceiptChanges, cashBlockReason, settleCash, leaveCash } from "../lib/receiptHistory";
@@ -1266,6 +1268,10 @@ ${folderCustomers
     sheetTotals(accountingDraftRows, accountingInvoiceExtrasDraft);
   const cashWarning = cashBlockReason(accountingInvoiceExtrasDraft, paymentNet);
   const savingSheet = useRef(false);
+  function checkSheetCredit(customer:Customer,accountingSheets:AccountingSheet[]){
+    const increase=customerSources({...customer,accountingSheets},invoices).remaining-customerSources(customer,invoices).remaining;
+    return approveCredit(customer,invoices,settings,increase,showToast);
+  }
   const saveAccountingInvoiceExtras = async () => {
     if (savingSheet.current) return false;
     if (cashSale && cashWarning) {
@@ -1285,6 +1291,7 @@ ${folderCustomers
       const details = cashSale ? settleCash(accountingInvoiceExtrasDraft, paymentNet, at, auth.currentUser?.displayName || "") : accountingInvoiceExtrasDraft;
       const updatedExtras: AccountingInvoiceExtras = { ...details, status: "saved", updatedAt: at };
       const sheets = currentAccountingSheets.map(sheet => sheet.id === activeAccountingSheet.id ? { ...sheet, invoiceExtras: updatedExtras } : sheet);
+      if(!checkSheetCredit(selectedCustomer,sheets))return false;
       const saved = await persistAccountingCollections(sheets, currentAccountingCategories, activeAccountingSheet.id, activeAccountingCategoryId);
       if (saved) {
         setAccountingInvoiceExtrasDraft(updatedExtras);
@@ -1729,6 +1736,7 @@ ${folderCustomers
       ownerAccountId: selectedCustomer.id,
       ...(sheet.id === activeAccountingSheet?.id ? { rows: nextRows, ...(extras ? { invoiceExtras: extras } : {}) } : {}),
     }));
+    if(!checkSheetCredit(selectedCustomer,nextSheets))return false;
     await Promise.resolve(updateCustomer({
       ...selectedCustomer,
       accountingSheets: nextSheets,
@@ -2717,11 +2725,12 @@ ${folderCustomers
       .reduce((acc, item) => acc + item.total, 0);
 
     const totalSeparatorsPaid = calculatedItems
-      .filter((it) => it.isSeparator)
-      .reduce((sum, it) => sum + (Number(it.paidAmount) || 0), 0);
+      .filter((it) => it.isSeparator || it.isPaymentRow)
+      .reduce((sum, it) => sum + (Number(it.isSeparator ? it.paidAmount : it.total || it.unitPrice) || 0), 0);
 
     const paidAmount = totalSeparatorsPaid > 0 ? totalSeparatorsPaid : (Number(newInvPaidAmount) || 0);
     const remainingAmount = Math.max(0, grandTotal - paidAmount);
+    if(selectedCustomer&&!approveCredit(selectedCustomer,invoices,settings,remainingAmount-(editingInvoice?.remainingAmount||0),showToast))return;
 
     if (editingInvoice) {
       const prevPaid = Number(editingInvoice.paidAmount || 0);

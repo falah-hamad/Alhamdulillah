@@ -777,7 +777,8 @@ export function useAccountingData() {
       customerName: newCustomer.name,
       customerPhone: newCustomer.phone,
       customerAddress: newCustomer.address || "",
-      items: [], grandTotal: 0, paidAmount: 0, remainingAmount: 0,
+      items: customer.openingBalance ? [{id:"opening-"+id,openingBalance:true,details:"رصيد افتتاحي",quantity:0,unitPrice:customer.openingBalance,total:customer.openingBalance}] : [],
+      grandTotal: customer.openingBalance||0, paidAmount: 0, remainingAmount: customer.openingBalance||0,
       notes: "", employeeName: "المحاسب", signature: "",
     });
     return newCustomer;

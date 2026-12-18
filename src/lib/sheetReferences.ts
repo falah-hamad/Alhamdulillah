@@ -192,5 +192,5 @@ export function customerSources(customer: Customer, invoices: Invoice[], exclude
     legacy = money(legacy - walk(s, legacy, true, new Set()));
   }
   for (const s of sources) s.balance = walk(s, Number.MAX_SAFE_INTEGER, false, new Set());
-  return { sources, paid: money(paid), remaining: money([...local.values()].reduce((n, x) => n + x, 0)) };
+  return { sources, ownBalances: local, paid: money(paid), remaining: money([...local.values()].reduce((n, x) => n + x, 0)) };
 }

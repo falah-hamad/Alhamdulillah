@@ -1,3 +1,5 @@
+import {clientPages,clientAllowed} from "../lib/clientAccounts";
+import {UserPlus,Phone,Gift} from "lucide-react";
 import { posPages } from "../lib/pos";
 import { salesBranches } from "../lib/salesBranches";
 import React, { useEffect, useLayoutEffect, useRef, useState } from "react";
@@ -153,11 +155,10 @@ const sidebarGroups: SidebarGroup[] = [
     id: "customers",
     label: "العملاء",
     icon: Users,
-    entries: [
-      { id: "customers", label: "بيانات العملاء", icon: Users, module: "customers" },
-      { id: "ledger", label: "الحسابات وكشوف الحساب", icon: BookOpen, module: "receivables" },
-      { id: "overdue", label: "المتأخرون", icon: AlertTriangle, module: "receivables" },
-    ],
+    entries: Object.entries(clientPages).map(([id,label],i):SidebarEntry=>({
+      id,label,icon:[LayoutGrid,Users,UserPlus,Tags,BookOpen,Wallet,CalendarClock,AlertTriangle,CalendarSync,Phone,History,Gift,BarChart3,Settings][i],
+      module:["ledger","client-collections","client-plans","overdue"].includes(id)?"receivables":"customers"
+    })),
   },
   {
     id: "finance", label: "المالية", icon: DollarSign,
@@ -291,7 +292,7 @@ export default function Sidebar({
   const routes = operationalRoutes(settings);
   const showCredit = canCreateCreditSale(settings) || hasExistingCredit;
   const isModuleEnabled = (entry: SidebarEntry) =>
-    (!entry.module || enabledModules.includes(entry.module))
+    (!Object.hasOwn(clientPages,entry.id)||clientAllowed(entry.id,settings)) && (!entry.module || enabledModules.includes(entry.module))
     && (!Object.hasOwn(REPORT_ROUTES, entry.id) || reportEnabled(entry.id as OperationReport, enabledModules))
     && (!Object.hasOwn(AGING_PAGES, entry.id) || agingPageEnabled(entry.id as AgingPage, enabledModules))
     && (!entry.feature || routes.includes(entry.feature))

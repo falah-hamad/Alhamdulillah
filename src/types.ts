@@ -145,6 +145,13 @@ export interface CustomerProfile {
 }
 
 export interface Customer {
+  clientGroups?:string[];
+  creditLimit?:number|null;
+  openingBalance?:number;
+  clientCode?:number;
+  clientEvents?:import("./lib/clientAccounts").ClientEvent[];
+  clientFiles?:{name:string;path:string}[];
+  rewards?:{date:string;points:number;name:string}[];
   posWalkIn?: boolean;
   profile?: CustomerProfile;
   id: string;
@@ -426,6 +433,7 @@ export interface BusinessSetup {
 }
 
 export interface SystemSettings {
+  customerOptions?:import("./lib/clientAccounts").ClientOptions;
   salesDefaults?: { method: string; note: string };
   userId?: string;
   mainSectionsFontSize?: number;

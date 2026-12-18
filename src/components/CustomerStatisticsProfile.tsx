@@ -1,3 +1,6 @@
+import {deriveLedgerPayments} from "../lib/debtLedgerSources";
+import {customerSources,statementPaid,statementKey,isStatementKey} from "../lib/sheetReferences";
+import {clientSales} from "../lib/clientAccounts";
 import React, { useEffect, useRef, useState } from "react";
 import { ArrowRight, ContactRound } from "lucide-react";
 import { FilterButton, FilterPanel } from "./FilterPanel";
@@ -79,10 +82,10 @@ export default function CustomerStatisticsProfile({ customer, invoices, currency
   const folderPath = customerFolderPath(customer.folderId, folders);
   const customerInvoices = invoices.filter(inv => inv.customerId === customer.id && !inv.isDeleted);
   const verticalSaleItems = customerInvoices.flatMap(inv => (Array.isArray(inv.items) ? inv.items : []).filter(item =>
-    !item.isSeparator && !item.isPaymentRow && !item.isRemainingRow && (String(item.details || "").trim() || item.total !== 0)
+    !item.sheetReference && !item.openingBalance && !item.isSeparator && !item.isPaymentRow && !item.isRemainingRow && (String(item.details || "").trim() || item.total !== 0)
   ));
   const accountingSaleItems = (Array.isArray(customer.accountingSheetRows) ? customer.accountingSheetRows : []).filter(row =>
-    !row.isSeparator && (String(row.details || "").trim() || row.total !== 0)
+    !row.sheetReference && !row.isSeparator && (String(row.details || "").trim() || row.total !== 0)
   );
   const saleItems = source === "vertical"
     ? verticalSaleItems
@@ -90,7 +93,8 @@ export default function CustomerStatisticsProfile({ customer, invoices, currency
       ? accountingSaleItems
       : [...verticalSaleItems, ...accountingSaleItems];
   const verticalSales = verticalSaleItems.reduce((sum, item) => sum + (Number(item.total) || 0), 0);
-  const accountingSales = accountingSaleItems.reduce((sum, row) => sum + (Number(row.total) || 0), 0);
+  const accountingSales = clientSales(customer,[]).reduce((n,r)=>n+r.amount,0);
+  const {ownBalances}=customerSources(customer,customerInvoices);
   const sales = source === "vertical" ? verticalSales : source === "accounting" ? accountingSales : verticalSales + accountingSales;
   const verticalPaymentRows = customerInvoices.flatMap(invoice => {
     let carriedBalance = 0;
@@ -103,8 +107,8 @@ export default function CustomerStatisticsProfile({ customer, invoices, currency
       .map((item, index) => ({ item, index }))
       .sort((a, b) => (a.item.pageNumber || 1) - (b.item.pageNumber || 1) || a.index - b.index);
     orderedItems.forEach(({ item }) => {
-      if (item.isSeparator) {
-        const paidAmount = Number(item.paidAmount) || 0;
+      if (item.isSeparator||item.isPaymentRow) {
+        const paidAmount = Number(item.isSeparator?item.paidAmount:item.total||item.unitPrice) || 0;
         const totalAmount = carriedBalance + currentSectionTotal;
         const remainingAmount = Math.max(0, totalAmount - paidAmount);
         if (paidAmount > 0) {
@@ -129,14 +133,13 @@ export default function CustomerStatisticsProfile({ customer, invoices, currency
     return rows;
   });
   const verticalInvoiceBalances = customerInvoices.map(invoice => {
-    const rows = (Array.isArray(invoice.items) ? invoice.items : []).filter(item => !item.isSeparator && !item.isPaymentRow && !item.isRemainingRow);
+    const rows = (Array.isArray(invoice.items) ? invoice.items : []).filter(item => !item.sheetReference && !item.openingBalance && !item.isSeparator && !item.isPaymentRow && !item.isRemainingRow);
     const total = rows.reduce((sum, item) => sum + (Number(item.total) || 0), 0);
-    const paid = (Array.isArray(invoice.items) ? invoice.items : []).filter(item => item.isSeparator).reduce((sum, item) => sum + (Number(item.paidAmount) || 0), 0);
-    return { invoice, total, paid, remaining: Math.max(0, total - paid) };
+    const paid=statementPaid(invoice);
+    return {invoice,total,paid,remaining:ownBalances.get(statementKey(invoice.id))||0};
   });
   const customerPayments = verticalPaymentRows.map(payment => ({ id: payment.id, date: payment.date, amount: payment.payment, method: "تسديد من سجل الديون" }));
-  const accountingPayments = (Array.isArray(customer.accountingSheetPayments) ? customer.accountingSheetPayments : [])
-    .filter(payment => !(payment as typeof payment & { isDeleted?: boolean }).isDeleted);
+  const accountingPayments=deriveLedgerPayments([customer],[]);
   let accountingPaymentRunningTotal = 0;
   const accountingPaymentRows = [...accountingPayments]
     .sort((a, b) => Date.parse(a.date) - Date.parse(b.date))
@@ -163,7 +166,7 @@ export default function CustomerStatisticsProfile({ customer, invoices, currency
   const verticalPaid = verticalInvoiceBalances.reduce((sum, balance) => sum + balance.paid, 0);
   const accountingPaid = accountingPayments.reduce((sum, pay) => sum + (Number(pay.amount) || 0), 0);
   const verticalRemaining = verticalInvoiceBalances.reduce((sum, balance) => sum + balance.remaining, 0);
-  const accountingRemaining = Math.max(0, accountingSales - accountingPaid);
+  const accountingRemaining = [...ownBalances].reduce((n,[id,v])=>n+(isStatementKey(id)?0:v),0);
   const paid = source === "vertical" ? verticalPaid : source === "accounting" ? accountingPaid : verticalPaid + accountingPaid;
   const remaining = source === "vertical" ? verticalRemaining : source === "accounting" ? accountingRemaining : verticalRemaining + accountingRemaining;
   const paidPercent = sales > 0 ? Math.min(100, Math.max(0, (paid / sales) * 100)) : 0;

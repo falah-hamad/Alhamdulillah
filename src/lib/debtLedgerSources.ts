@@ -1,3 +1,4 @@
+import {getCustomerAccountingSheets} from "./accountingSheets";
 import { customerSources, isStatementKey, statementKey } from "./sheetReferences";
 import type { AccountingSheetPayment, AccountingSheetRow, Customer, Invoice, InvoiceItem, Payment } from "../types";
 
@@ -104,7 +105,15 @@ export function deriveLedgerPayments(customers: Customer[], invoices: Invoice[])
 
   for (const customer of customers) {
     if (customer.isDeleted) continue;
-    const sheetPayments: AccountingSheetPayment[] = Array.isArray(customer.accountingSheetPayments) ? customer.accountingSheetPayments : [];
+    const sheetPayments: AccountingSheetPayment[] = [...(customer.accountingSheetPayments||[])];
+    const seen=new Set(sheetPayments.map(p=>p.id));
+    for(const sheet of getCustomerAccountingSheets(customer)){
+      const x=sheet.invoiceExtras, plan=x?.installmentAgreement;
+      if(plan?.downPayment)sheetPayments.push({id:"down-"+sheet.id+"-"+plan.id,amount:plan.downPayment,date:plan.createdAt,method:x?.paymentMethod,notes:"دفعة مقدمة · "+sheet.name});
+      for(const p of x?.installmentPayments||[]){
+        if(!p.cancelledAt&&!seen.has(p.id)){sheetPayments.push({...p,notes:p.notes||sheet.name});seen.add(p.id)}
+      }
+    }
     for (const payment of sheetPayments) {
       const value = amount(payment.amount);
       if (value <= 0) continue;

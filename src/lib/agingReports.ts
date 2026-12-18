@@ -1,6 +1,6 @@
 import { calendarDate } from "./calendarDate";
 import type { AppModule, Customer, Invoice, Supplier } from "../types";
-import { getCustomerLedgerTotals, getInvoiceLedgerTotals } from "./debtLedgerSources";
+import {clientDues} from "./clientAccounts";
 import { purchaseTotals } from "./purchaseWorkflow";
 
 export const AGING_PAGES = {
@@ -34,34 +34,7 @@ export function agingBucket(dueDate: string | undefined, today: string): AgingBu
 }
 
 export function customerOpenBalances(customers: Customer[], invoices: Invoice[]): OpenBalance[] {
-  const accounts = new Map(customers.filter(c => !c.isDeleted).map(c => [c.id, c]));
-  const rows: OpenBalance[] = [];
-  for (const invoice of invoices) {
-    const account = accounts.get(invoice.customerId);
-    if (!account || invoice.isDeleted) continue;
-    const balance = getInvoiceLedgerTotals(invoice).remaining;
-    if (balance <= 0) continue;
-    const base = { partyId: account.id, name: account.name, documentId: invoice.id };
-    const label = invoice.displayName || invoice.invoiceNumber || "كشف الحساب";
-    const plan = Array.isArray(invoice.installments) ? invoice.installments : [];
-    const slices = plan.map(p => ({ ...p, amount: Math.max(0, safe(p.amount) - safe(p.paidAmount)) }));
-    const scheduled = slices.reduce((sum, p) => sum + p.amount, 0);
-    // A general payment or return can change the ledger without identifying
-    // which installment changed. In that case age none of the disputed balance.
-    if (plan.length && scheduled <= balance) {
-      for (const [i, part] of slices.entries()) {
-        if (part.amount > 0) rows.push({ ...base, id: `installment:${invoice.id}:${i}`, document: `${label} · قسط ${i + 1}`, amount: part.amount, dueDate: calendarDate(part.dueDate) });
-      }
-      if (balance > scheduled) rows.push({ ...base, id: `unallocated:${invoice.id}`, document: `${label} · مبلغ غير مجدول`, amount: balance - scheduled });
-    } else {
-      rows.push({ ...base, id: `invoice:${invoice.id}`, document: plan.length ? `${label} · جدول الأقساط غير مطابق للرصيد` : label, amount: balance, dueDate: plan.length ? undefined : calendarDate(invoice.dueDate) });
-    }
-  }
-  for (const account of accounts.values()) {
-    const { remaining } = getCustomerLedgerTotals(account, []);
-    if (remaining > 0) rows.push({ partyId: account.id, name: account.name, id: `sheet:${account.id}`, document: "القائمة الحسابية", amount: remaining });
-  }
-  return rows;
+  return customers.flatMap(c=>clientDues(c,invoices)).filter(d=>d.amount>0);
 }
 
 export function supplierOpenBalances(suppliers: Supplier[]): OpenBalance[] {

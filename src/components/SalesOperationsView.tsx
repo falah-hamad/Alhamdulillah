@@ -1,3 +1,4 @@
+import {approveCredit} from "../lib/clientAccounts";
 import type {Draft} from "../lib/pos";
 import { repeatableLines, nextCycle, salesBranches } from "../lib/salesBranches";
 import React, { useEffect, useMemo, useState } from "react";
@@ -188,6 +189,7 @@ export default function SalesOperationsView({ mode, till, openPosReturns, recurr
   };
   const makeInvoice = (items: InvoiceItem[], amountPaid: number, customer: Customer, invoiceNote?: string, extra: Partial<Invoice> = {}) => {
     const amount = items.reduce((sum, item) => sum + item.total, 0);
+    if(!approveCredit(customer,invoices,settings,amount-amountPaid,setMessage))return;
     return onAddInvoice({ invoiceNumber: `INV-${Date.now().toString().slice(-8)}`, date: dayKey(), customerId: customer.id, customerName: customer.name, customerPhone: customer.phone || "", customerAddress: customer.address || "", items, grandTotal: amount, paidAmount: Math.max(0, Math.min(amount, amountPaid)), remainingAmount: Math.max(0, amount - amountPaid), notes: invoiceNote || "", ...extra });
   };
   const checkout = async (kind: "pos" | "quote" | "order") => {
@@ -234,6 +236,7 @@ export default function SalesOperationsView({ mode, till, openPosReturns, recurr
         const firstDueDate = installments?.[0]?.dueDate;
         if (salePaymentMode === "credit" && !creditDueDate) { setMessage("حدد تاريخ استحقاق البيع الآجل."); return; }
         const invoice = makeInvoice(finalItems, paid, selectedCustomer || till!.guest(), note, { ...(recurring ? {repeatSource: recurring.source.id, repeatDate: recurring.date} : {}), salePriceMode: priceMode, initialPaymentMethod: paymentMethod, installments, dueDate: firstDueDate || (salePaymentMode === "credit" ? creditDueDate : undefined) });
+        if(!invoice)return;
         setMessage(`تم تسجيل فاتورة البيع رقم ${invoice.invoiceNumber}.`);
         setCart([]); setPaidAmount("0"); setNote(settings.salesDefaults?.note || ""); setDiscountAmount("0"); recurring?.finish(invoice);
       } else {
@@ -250,6 +253,7 @@ export default function SalesOperationsView({ mode, till, openPosReturns, recurr
     if (!customer) { setMessage("العميل المرتبط غير موجود."); return; }
     if (record.items.some((item) => { if (!item.productId) return false; const product = products.find((p) => p.id === item.productId); return !product || product.quantity < item.quantity; })) { setMessage("المخزون الحالي لا يكفي لتحويل هذا العرض أو الطلب إلى فاتورة."); return; }
     const invoice = makeInvoice(record.items, 0, customer, record.note, { ...(record.salePriceMode ? { salePriceMode: record.salePriceMode } : {}), inventoryDeductedByOrder: record.status === "delivered", sourceSalesOrderId: record.status === "delivered" ? record.id : undefined });
+    if(!invoice)return;
     void persist({ ...record, status: "invoiced", invoiceId: invoice.id });
     setMessage(`تحول إلى فاتورة رقم ${invoice.invoiceNumber}.`);
   };

@@ -1,3 +1,4 @@
+import {clientSales} from "../lib/clientAccounts";
 import { getCustomerLedgerTotals } from "../lib/debtLedgerSources";
 import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { ArrowRight, BarChart3, BookOpen, ChevronDown, ChevronLeft, ChevronRight, Download, GripVertical, Printer, RotateCcw, SlidersHorizontal, X } from "lucide-react";
@@ -240,27 +241,27 @@ export default function CustomerDataTable({customers,invoices,folders = [],onBac
     const inv = (Array.isArray(invoices) ? invoices : []).filter(x => x.customerId === c.id && !x.isDeleted);
     const sheet = (Array.isArray(c.accountingSheetRows) ? c.accountingSheetRows : []).filter(x => !x.sheetReference && !x.isSeparator && !("isPaymentRow" in x && x.isPaymentRow) && !("isRemainingRow" in x && x.isRemainingRow));
     const sheetPayments = (Array.isArray(c.accountingSheetPayments) ? c.accountingSheetPayments : []).filter(x => !(x as typeof x & {isDeleted?:boolean}).isDeleted);
-    const items = inv.flatMap(invoice => Array.isArray(invoice.items) ? invoice.items : []).filter(x => !x.sheetReference && !x.isSeparator && !x.isPaymentRow && !x.isRemainingRow);
+    const items = inv.flatMap(invoice => Array.isArray(invoice.items) ? invoice.items : []).filter(x => !x.openingBalance && !x.sheetReference && !x.isSeparator && !x.isPaymentRow && !x.isRemainingRow);
     const purchaseTimestamps = [
       ...inv.flatMap(invoice => {
         const fallback = invoice.date || invoice.createdAt || "";
-        const purchaseItems = (Array.isArray(invoice.items) ? invoice.items : []).filter(item => !item.sheetReference && !item.isSeparator && !item.isPaymentRow && !item.isRemainingRow
+        const purchaseItems = (Array.isArray(invoice.items) ? invoice.items : []).filter(item => !item.openingBalance && !item.sheetReference && !item.isSeparator && !item.isPaymentRow && !item.isRemainingRow
           && (String(item.details || "").trim() || num(item.total) !== 0));
-        return purchaseItems.length ? purchaseItems.map(item => item.createdAt || fallback) : [fallback];
+        return purchaseItems.length ? purchaseItems.map(item => item.createdAt || fallback) : [];
       }),
       ...sheet.filter(row => String(row.details || "").trim() || num(row.total) !== 0)
         .map(row => row.createdAt || c.accountingSheetDate || ""),
     ].map(date => Date.parse(date)).filter(timestamp => Number.isFinite(timestamp)).sort((a,b)=>a-b);
     // Use only ledger entries: vertical invoice rows and accounting-sheet rows.
     const verticalSales = items.reduce((sum, item) => sum + num(item.total || item.unitPrice), 0);
-    const accountingSales = sheet.reduce((sum, item) => sum + num(item.total || item.unitPrice), 0);
+    const accountingSales = clientSales(c,[]).reduce((sum,item)=>sum+item.amount,0);
     const sales = verticalSales + accountingSales;
     const capital = [...items,...sheet].reduce((sum, item) => sum + num(item.unitCost) * num(item.quantity), 0);
     const verticalLedgerPaid = inv.reduce((sum, invoice) =>
       sum + (Array.isArray(invoice.items) ? invoice.items : []).filter(item => item.isSeparator || item.isPaymentRow)
         .reduce((itemSum, item) => itemSum + num(item.isSeparator ? item.paidAmount : item.total || item.unitPrice), 0), 0);
     const accountingLedgerPaid = sheetPayments.reduce((sum, payment) => sum + num(payment.amount), 0);
-    const ledgerTotals=c.accountingSheets?.length || inv.some(invoice=>invoice.items?.some(row=>row.sheetReference))
+    const ledgerTotals=c.openingBalance||c.accountingSheets?.length || inv.some(invoice=>invoice.items?.some(row=>row.sheetReference))
       ? getCustomerLedgerTotals({...c,accountingSheetPayments:sheetPayments},inv) : undefined;
     const paid = ledgerTotals?.paid ?? (verticalLedgerPaid + accountingLedgerPaid);
     const quantity = [...items,...sheet].reduce((sum, item) => sum + num(item.quantity), 0);

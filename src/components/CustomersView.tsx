@@ -1,3 +1,6 @@
+import {deriveLedgerPayments} from "../lib/debtLedgerSources";
+import {customerSources,statementPaid,statementKey,isStatementKey} from "../lib/sheetReferences";
+import {clientSales,clientDues} from "../lib/clientAccounts";
 import React, { useEffect, useState } from "react";
 import {
   Users,
@@ -129,9 +132,8 @@ export default function CustomersView({
     const sheetRows = Array.isArray(customerRecord?.accountingSheetRows)
       ? customerRecord.accountingSheetRows.filter(row => !row.isSeparator)
       : [];
-    const sheetPayments = Array.isArray(customerRecord?.accountingSheetPayments)
-      ? customerRecord.accountingSheetPayments.filter(payment => !(payment as typeof payment & { isDeleted?: boolean }).isDeleted)
-      : [];
+    const sheetPayments = customerRecord?deriveLedgerPayments([customerRecord],[]):[];
+    const own=customerRecord?customerSources(customerRecord,custInvoices).ownBalances:new Map<string,number>();
     const invoiceRows = custInvoices.flatMap(invoice =>
       (Array.isArray(invoice.items) ? invoice.items : []).filter(item =>
         !item.isSeparator && !item.isPaymentRow && !item.isRemainingRow &&
@@ -139,26 +141,14 @@ export default function CustomersView({
       ).map(item => ({ ...item, date: item.createdAt || invoice.date || invoice.createdAt || "", invoiceNumber: invoice.invoiceNumber }))
     );
     const verticalDebt = invoiceRows.reduce((sum, row) => sum + (Number(row.total) || 0), 0);
-    const verticalPaid = custInvoices.reduce((sum, invoice) =>
-      sum + (Array.isArray(invoice.items) ? invoice.items : [])
-        .filter(item => item.isSeparator)
-        .reduce((paidSum, item) => paidSum + (Number(item.paidAmount) || 0), 0), 0);
-    const accountingDebt = sheetRows.reduce((sum, row) => sum + (Number(row.total) || 0), 0);
-    const accountingPaid = sheetPayments.reduce((sum, payment) => sum + (Number(payment.amount) || 0), 0);
-    const invoiceBalances = custInvoices.map(invoice => {
-      const rows = (Array.isArray(invoice.items) ? invoice.items : []).filter(item =>
-        !item.isSeparator && !item.isPaymentRow && !item.isRemainingRow
-      );
-      const total = rows.reduce((sum, item) => sum + (Number(item.total) || 0), 0);
-      const paid = (Array.isArray(invoice.items) ? invoice.items : [])
-        .filter(item => item.isSeparator)
-        .reduce((sum, item) => sum + (Number(item.paidAmount) || 0), 0);
-      return { invoice, total, paid, remaining: Math.max(0, total - paid) };
-    });
+    const verticalPaid = custInvoices.reduce((n,i)=>n+statementPaid(i),0);
+    const accountingDebt = customerRecord?clientSales(customerRecord,[]).reduce((n,r)=>n+r.amount,0):0;
+    const accountingPaid = sheetPayments.reduce((sum, payment) => sum + payment.amount, 0);
+    const invoiceBalances = custInvoices.map(invoice=>({invoice,total:invoice.grandTotal,paid:statementPaid(invoice),remaining:own.get(statementKey(invoice.id))||0}));
     const totalDebts = verticalDebt + accountingDebt;
     const totalPaid = verticalPaid + accountingPaid;
     const verticalRemaining = invoiceBalances.reduce((sum, balance) => sum + balance.remaining, 0);
-    const accountingRemaining = Math.max(0, accountingDebt - accountingPaid);
+    const accountingRemaining = [...own].reduce((n,[id,v])=>n+(isStatementKey(id)?0:v),0);
     const totalRemaining = verticalRemaining + accountingRemaining;
     const purchases = [
       ...invoiceRows,
@@ -169,8 +159,8 @@ export default function CustomersView({
     }[] = [];
     custInvoices.forEach(invoice => {
       (Array.isArray(invoice.items) ? invoice.items : []).forEach(item => {
-        if (item.isSeparator) {
-          const amount = Number(item.paidAmount) || 0;
+        if (item.isSeparator||item.isPaymentRow) {
+          const amount = Number(item.isSeparator?item.paidAmount:item.total||item.unitPrice) || 0;
           if (amount > 0) ledgerEntries.push({
             date: item.paidDate || invoice.date || invoice.createdAt || "",
             id: invoice.id + ":" + item.id, type: "payment",
@@ -351,7 +341,7 @@ export default function CustomersView({
     if (filters.balanceStatus === "owing" && balance <= 0) return false;
     if (filters.balanceStatus === "settled" && balance > 0) return false;
     if (!inNumberRange(balance, "", filters.minBalance, filters.maxBalance)) return false;
-    if (filters.overdueOnly && (!includeVertical || !metrics.invoiceBalances.some(({ invoice, remaining }) => remaining > 0 && invoice.dueDate && invoice.dueDate < todayDate))) return false;
+    if (filters.overdueOnly && !clientDues(customer,invoices).some(d=>(d.documentId?includeVertical:includeAccounting)&&d.amount>0&&d.dueDate&&d.dueDate<todayDate)) return false;
     const activityDates = [
       ...(includeVertical ? metrics.ledger.map(entry => entry.date) : []),
       ...(includeAccounting ? [
