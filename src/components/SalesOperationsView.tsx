@@ -1,3 +1,4 @@
+import { prepareTemplateLines, type ReadyInvoiceTemplate } from "../lib/documentTemplates";
 import {approveCredit} from "../lib/clientAccounts";
 import type {Draft} from "../lib/pos";
 import { repeatableLines, nextCycle, salesBranches } from "../lib/salesBranches";
@@ -42,6 +43,7 @@ interface Props {
     allowDiscount: boolean;
     guest: ()=>Customer;
   };
+  invoiceTemplate?: ReadyInvoiceTemplate;
   recurring?: { source: Invoice; date: string; finish: (invoice: Invoice) => void };
   customers: Customer[];
   products: Product[];
@@ -65,7 +67,7 @@ const dayKey = () => {
 const recordKey = (uid?: string) => `master-sales-records-${uid || "guest"}`;
 const inputClass = "w-full rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-sm outline-none focus:border-blue-500 focus:ring-2 focus:ring-blue-100";
 
-export default function SalesOperationsView({ mode, till, openPosReturns, recurring, customers, products, invoices, settings, onAddInvoice, onUpdateInvoice, onUpdateProduct, onOpenInvoice }: Props) {
+export default function SalesOperationsView({ mode, till, openPosReturns, recurring, invoiceTemplate, customers, products, invoices, settings, onAddInvoice, onUpdateInvoice, onUpdateProduct, onOpenInvoice }: Props) {
   const { currentUser } = useAuth();
   const uid = currentUser?.uid;
   const [records, setRecords] = useState<SalesRecord[]>([]);
@@ -99,6 +101,19 @@ export default function SalesOperationsView({ mode, till, openPosReturns, recurr
   const [returnQty, setReturnQty] = useState("1");
   const [message, setMessage] = useState("");
   const [busy, setBusy] = useState(false);
+  const autoTemplate = React.useRef(false);
+  const [chosenTemplate,setChosenTemplate]=useState("");
+  function applyInvoiceTemplate(t: ReadyInvoiceTemplate) {
+    try {
+      const lines=prepareTemplateLines(t,products,()=>crypto.randomUUID());
+      setCart(lines);setDiscountAmount(String(t.discount));setNote(t.note);setMessage("تم تعبئة البنود. اختر العميل وراجع الأسعار قبل اعتماد الفاتورة.");
+    } catch(error) {setMessage(error instanceof Error?error.message:"تعذر تحميل القالب.");}
+  }
+  useEffect(()=>{
+    if(creating && !recurring && invoiceTemplate && !autoTemplate.current){
+      autoTemplate.current=true;setChosenTemplate(invoiceTemplate.id);applyInvoiceTemplate(invoiceTemplate);
+    }
+  },[creating,recurring,invoiceTemplate]);
   const [previewRecord, setPreviewRecord] = useState<SalesRecord | null>(null);
   const [exportBusy, setExportBusy] = useState(false);
 
@@ -364,6 +379,14 @@ export default function SalesOperationsView({ mode, till, openPosReturns, recurr
       {cart.length > 0 && priceModes.length > 1 && <p className="mt-1 text-xs text-slate-600">أفرغ السلة قبل تغيير نوع التسعير، حتى تبقى أسعار البنود الحالية ثابتة.</p>}
     </div>}
     {(creating || mode === "pos") && <div className="grid items-start gap-4 xl:grid-cols-[minmax(0,1.45fr)_minmax(330px,0.85fr)]">
+      {creating && !recurring && !!settings.documentTemplates?.ready?.length && <section className="space-y-3 rounded-2xl bg-white p-4">
+        <label className="block font-bold">قالب فاتورة جاهز<select className={inputClass} value={chosenTemplate} onChange={e=>setChosenTemplate(e.target.value)}>
+          <option value="">اختر قالباً</option>{settings.documentTemplates.ready.map(t=><option key={t.id} value={t.id}>{t.name}</option>)}
+        </select></label>
+        <button type="button" className="rounded-lg border px-3 py-2 font-bold disabled:opacity-50" disabled={!chosenTemplate}
+          onClick={()=>{const t=settings.documentTemplates?.ready?.find(t=>t.id===chosenTemplate);
+          if(t && (!cart.length||window.confirm("استبدال البنود الحالية ببنود القالب؟")))applyInvoiceTemplate(t);}}>تعبئة البنود من القالب</button>
+      </section>}
       {creating ? <section className="space-y-3 rounded-2xl bg-white p-4 shadow-sm ring-1 ring-slate-100">
         <h3 className="font-bold">بنود الفاتورة</h3>
         {lineEditor}

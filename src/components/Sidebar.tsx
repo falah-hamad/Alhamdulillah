@@ -1,3 +1,5 @@
+import {templatePages} from "../lib/documentTemplates";
+import {Printer, Mail, MessageSquare, Files, ScrollText} from "lucide-react";
 import {clientPages,clientAllowed} from "../lib/clientAccounts";
 import {UserPlus,Phone,Gift} from "lucide-react";
 import { posPages } from "../lib/pos";
@@ -195,7 +197,15 @@ const sidebarGroups: SidebarGroup[] = [
       ...Object.entries(AGING_PAGES).map(([id, { title }]) => ({ id, label: title, icon: CalendarClock })),
     ],
   },
-  { id: "templates", label: "القوالب", icon: FileText, entries: [{ id: "product-labels", label: "قوالب طباعة ملصقات الأسعار", icon: Tags, module: "inventory" }] },
+  { id: "templates", label: "القوالب", icon: FileText, entries: [
+    {id:"template-print",label:templatePages["template-print"],icon:Printer},
+    {id:"template-ready",label:templatePages["template-ready"],icon:FilePlus2,module:"sales"},
+    {id:"template-email",label:templatePages["template-email"],icon:Mail,module:"sales"},
+    {id:"template-sms",label:templatePages["template-sms"],icon:MessageSquare,module:"sales"},
+    {id:"template-terms",label:templatePages["template-terms"],icon:ScrollText,module:"sales"},
+    {id:"template-files",label:templatePages["template-files"],icon:Files},
+    { id: "product-labels", label: "قوالب طباعة ملصقات الأسعار", icon: Tags, module: "inventory" }
+  ] },
   {
     id: "activity",
     label: "سجل الحركات",

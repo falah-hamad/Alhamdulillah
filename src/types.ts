@@ -433,6 +433,7 @@ export interface BusinessSetup {
 }
 
 export interface SystemSettings {
+  documentTemplates?: import("./lib/documentTemplates").DocumentTemplateSettings;
   customerOptions?:import("./lib/clientAccounts").ClientOptions;
   salesDefaults?: { method: string; note: string };
   userId?: string;

@@ -1,3 +1,6 @@
+import WorkOrdersView from "./components/WorkOrdersView";
+import TemplatesWorkspace from "./components/TemplatesWorkspace";
+import { templatePages, type ReadyInvoiceTemplate } from "./lib/documentTemplates";
 import {clientPages,clientAllowed,clientDues,day,postReceipt} from "./lib/clientAccounts";
 import {CustomerWorkspace,ClientAlerts} from "./components/CustomerWorkspace";
 import PurchaseRequestsView from "./components/PurchaseRequestsView";
@@ -126,6 +129,7 @@ export default function App() {
     addPayment,
     deletePayment,
     updateSettings,
+    saveDocumentTemplates,
     saveBusinessSetup,
     changeLogs,
     cloudBackups,
@@ -143,6 +147,10 @@ export default function App() {
   } = useAccountingData();
 
   const [currentTab, setCurrentTabRaw] = useState("home");
+  const [invoiceTemplate, setInvoiceTemplate] = useState<ReadyInvoiceTemplate>();
+  const [workPrint,setWorkPrint]=useState(false);
+  const templatePage = Object.hasOwn(templatePages,currentTab) ? currentTab as keyof typeof templatePages : undefined;
+  const templateAllowed = !["template-ready","template-email","template-sms","template-terms","template-files"].includes(currentTab) || (settings.businessSetup?.enabledModules ?? LEGACY_ENABLED_MODULES).includes("sales") || currentTab==="template-files";
   const [clientId,selectClient]=useState("");
   const [receiptTarget,setReceiptTarget]=useState<{id:string;target:string}>();
   const clientPage=Object.hasOwn(clientPages,currentTab);
@@ -193,7 +201,7 @@ export default function App() {
   }, []);
   guardedNavigationRef.current = requestLedgerNavigation;
   const setCurrentTab = useCallback((next: React.SetStateAction<string>) => {
-    const action = () => { setInitialLedgerMode("vertical"); setPurchaseTarget(undefined); setCurrentTabRaw(next); };
+    const action = () => { setInitialLedgerMode("vertical"); setPurchaseTarget(undefined); setInvoiceTemplate(undefined); setWorkPrint(false); setCurrentTabRaw(next); };
     if (typeof next === "string" && next === currentTab) return;
     requestLedgerNavigation(action);
   }, [currentTab, requestLedgerNavigation]);
@@ -861,6 +869,8 @@ export default function App() {
                 {currentTab === "activityLog" && "سجل الحركات"}
                 {currentTab === "downloads" && "التنزيلات"}
                 {currentTab === "settings" && "الإعدادات وتأمين البيانات"}
+                {templatePage && templatePages[templatePage]}
+                {currentTab === "work-orders" && "أوامر الشغل"}
               </h1>
             </div>
           </div>
@@ -1041,6 +1051,14 @@ export default function App() {
             />
           )}
 
+          {templatePage && templateAllowed && <TemplatesWorkspace key={(currentUser?.uid || "guest")+templatePage}
+            page={templatePage} initialPrintKind={workPrint?"workOrders":undefined} uid={currentUser?.uid} invoices={activeInvoices} receipts={activePayments} customers={activeCustomers}
+            products={products} suppliers={suppliers} settings={settings} save={saveDocumentTemplates} navigate={setCurrentTab}
+            draft={template=>requestLedgerNavigation(()=>{setInvoiceTemplate(template);setCurrentTabRaw("create-invoice");})} />}
+          {currentTab === "work-orders" && posEnabled && (settings.businessSetup?.enabledModules??LEGACY_ENABLED_MODULES).includes("customers") &&
+            <WorkOrdersView key={currentUser?.uid||"guest"} uid={currentUser?.uid} customers={activeCustomers} invoices={activeInvoices}
+              templates={()=>requestLedgerNavigation(()=>{setWorkPrint(true);setCurrentTabRaw("template-print");})}
+              openInvoice={handleSelectInvoiceForLedger} />}
           {currentTab === "invoices" && (
             <InvoicesView
               onCreate={() => setCurrentTab("create-invoice")}
@@ -1070,7 +1088,8 @@ export default function App() {
 
           {["create-invoice", "quotes", "orders", "returns", "installments"].includes(currentTab) && (
             <SalesOperationsView
-              key={currentTab}
+              key={currentTab+(invoiceTemplate?.id||"")}
+              invoiceTemplate={currentTab==="create-invoice"?invoiceTemplate:undefined}
               openPosReturns={() => setCurrentTab("pos-returns")}
               mode={currentTab as "create-invoice" | "quotes" | "orders" | "returns" | "installments"}
               customers={activeCustomers}

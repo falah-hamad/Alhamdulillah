@@ -1,3 +1,4 @@
+import {safeDocumentUrl} from "../lib/documentTemplates";
 import {approveCredit} from "../lib/clientAccounts";
 import {customerSources} from "../lib/sheetReferences";
 import { SheetPicker, SheetName, ReferenceNotice, ReferenceSummaryRow } from "./SheetPicker";
@@ -5835,10 +5836,19 @@ ${folderCustomers
                                   <label className="space-y-1 text-sm font-semibold text-slate-700">قيمة الخصم<input type="number" min="0" value={accountingInvoiceExtrasDraft.discountValue ?? 0} onChange={e => updateAccountingInvoiceExtrasDraft("discountValue", Number(e.target.value) || 0)} className="w-full rounded-xl border border-slate-200 px-3 py-2.5 font-normal" /></label>
                                 </div>}
                                 {accountingInvoiceExtraTab === "notes" && <div className="grid gap-3 sm:grid-cols-2">
+                                  {!!settings.documentTemplates?.terms?.length && <label className="text-sm font-bold sm:col-span-2">إدراج شروط محفوظة<select className="mr-2 rounded-lg border p-2" value="" onChange={e=>{
+                                    const t=settings.documentTemplates?.terms?.find(t=>t.id===e.target.value);
+                                    if(t && (!accountingInvoiceExtrasDraft.terms || window.confirm("استبدال نص الشروط الحالي؟")))updateAccountingInvoiceExtrasDraft("terms",t.body);
+                                  }}><option value="">اختر قالب الشروط</option>{settings.documentTemplates.terms.map(t=><option key={t.id} value={t.id}>{t.name}</option>)}</select></label>}
                                   <label className="space-y-1 text-sm font-semibold text-slate-700">الملاحظات<textarea rows={4} value={accountingInvoiceExtrasDraft.notes || ""} onChange={e => updateAccountingInvoiceExtrasDraft("notes", e.target.value)} className="w-full rounded-xl border border-slate-200 px-3 py-2.5 font-normal" placeholder="ملاحظات تظهر ضمن تفاصيل الفاتورة" /></label>
                                   <label className="space-y-1 text-sm font-semibold text-slate-700">الشروط والأحكام<textarea rows={4} value={accountingInvoiceExtrasDraft.terms || ""} onChange={e => updateAccountingInvoiceExtrasDraft("terms", e.target.value)} className="w-full rounded-xl border border-slate-200 px-3 py-2.5 font-normal" placeholder="شروط البيع أو الضمان" /></label>
                                 </div>}
                                 {accountingInvoiceExtraTab === "attachments" && <div className="space-y-3">
+                                  {!!settings.documentTemplates?.files?.length && <label className="block text-sm font-bold">من مكتبة المستندات<select className="mr-2 rounded-lg border p-2" value="" onChange={e=>{
+                                    const f=settings.documentTemplates?.files?.find(f=>f.id===e.target.value && safeDocumentUrl(f.url));
+                                    const attached=accountingInvoiceExtrasDraft.attachments||[];
+                                    if(f&&!attached.some(a=>a.id===f.id))updateAccountingInvoiceExtrasDraft("attachments",[...attached,f]);
+                                  }}><option value="">اختر مستنداً</option>{settings.documentTemplates.files.filter(f=>safeDocumentUrl(f.url)).map(f=><option key={f.id} value={f.id}>{f.name}</option>)}</select></label>}
                                   <label className="inline-flex cursor-pointer items-center rounded-xl border border-slate-200 bg-slate-50 px-4 py-2.5 text-sm font-bold text-slate-700">{isUploadingAccountingInvoiceAttachment ? "جارٍ رفع المرفق..." : "اختيار مرفقات"}<input type="file" multiple onChange={uploadAccountingInvoiceAttachments} className="hidden" /></label><span className="mr-2 text-xs text-slate-500">حد الملف الواحد 10 MB</span>
                                   {(accountingInvoiceExtrasDraft.attachments || []).map(file => <div key={file.id} className="flex items-center justify-between gap-3 rounded-xl border border-slate-200 p-3 text-sm"><a href={file.url} target="_blank" rel="noreferrer" className="min-w-0 truncate font-semibold text-blue-700 underline">{file.name}</a><button type="button" onClick={() => updateAccountingInvoiceExtrasDraft("attachments", (accountingInvoiceExtrasDraft.attachments || []).filter(item => item.id !== file.id))} className="shrink-0 text-rose-600">إزالة</button></div>)}
                                   {(accountingInvoiceExtrasDraft.attachments || []).length === 0 && <p className="text-sm text-slate-500">لا توجد مرفقات لهذه الفاتورة.</p>}

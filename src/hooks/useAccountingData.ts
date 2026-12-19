@@ -1,3 +1,4 @@
+import type { DocumentTemplateSettings } from "../lib/documentTemplates";
 import { applyRequestAction, readLocalRequests, REQUEST_STORAGE_KEY, type RequestAction, type PurchaseRequest } from "../lib/purchaseRequests";
 import { stockCountPatch } from "../lib/sidebarOperations";
 import { useState, useEffect, useRef } from "react";
@@ -1561,6 +1562,36 @@ export function useAccountingData() {
     }
   };
 
+  const saveDocumentTemplates = async <K extends keyof DocumentTemplateSettings>(
+    kind: K, items: NonNullable<DocumentTemplateSettings[K]>,
+  ): Promise<"local" | "synced" | "pending"> => {
+    const uid = currentUser?.uid;
+    const key = getScopedKey("settings", uid);
+    const updateLocal = () => {
+      if (activeUserIdRef.current !== (uid || null)) return;
+      const prev = latestState.current.settings;
+      const next = { ...prev, documentTemplates: { ...prev.documentTemplates, [kind]: items } };
+      localStorage.setItem(key, JSON.stringify(next));
+      latestState.current.settings = next;
+      setSettings(next);
+    };
+    if (!uid) { updateLocal(); return "local"; }
+    const patch = { documentTemplates: { [kind]: items } };
+    const write = setDoc(doc(db, "users", uid, "settings", "general"), cleanForFirestore(patch), {
+      mergeFields: ["documentTemplates." + kind],
+    });
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    try {
+      const result = await Promise.race([
+        write.then(() => "synced" as const),
+        new Promise<"pending">((resolve) => { timer = setTimeout(() => resolve("pending"), 1600); }),
+      ]);
+      updateLocal();
+      if (result === "pending") void write.catch(error => console.warn("Template sync failed",error));
+      return result;
+    } finally { if (timer !== undefined) clearTimeout(timer); }
+  };
+
   const saveBusinessSetup = async (fields: BusinessSetupFields): Promise<BusinessSetupSaveResult> => {
     const uid = currentUser?.uid;
     const previous = latestState.current;
@@ -2091,6 +2122,7 @@ export function useAccountingData() {
     addPayment,
     deletePayment,
     updateSettings,
+    saveDocumentTemplates,
     saveBusinessSetup,
     addChangeLog,
     deleteChangeLog,
