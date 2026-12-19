@@ -1,3 +1,7 @@
+import Preview from "../studio/Preview";
+import { sale } from "../studio/model";
+import { output } from "../studio/paint";
+import { invoicePrintSettings } from "../studio/invoiceDesign";
 import React,{useState,useEffect,useRef} from "react";
 import type {Customer,Invoice,Product,SystemSettings} from "../types";
 import {activities,adjustSale,availableHolds,checkSale,day,defaultRules,drawer,now,ownerRights,posPages,round,totals,uid,
@@ -5,7 +9,7 @@ import {activities,adjustSale,availableHolds,checkSale,day,defaultRules,drawer,n
 import {usePosRecords} from "../lib/usePosRecords";
 import {canCreateCreditSale} from "../lib/operationalModules";
 import {methods} from "../lib/salesBranches";
-import {printElement} from "../utils/printUtils";
+import {exportElementToPDF, printElement} from "../utils/printUtils";
 import SalesOperationsView from "./SalesOperationsView";
 
 type Props={
@@ -61,9 +65,17 @@ export default function PosWorkspace({account,owner,page,navigate,invoices,custo
   const [filters,filter]=useState({from:"",to:"",operator:"",terminal:"",shift:"",method:"",session:"",q:""});
   const autoPrint=useRef(false);
   const print=(id:string,title:string)=>printElement(id,{title}).catch(()=>say("تعذّرت الطباعة. أعد المحاولة من سجل البيع."));
+  async function exportReceipt(invoice: Invoice, mode: "print" | "pdf") {
+    try {
+      const snap = invoice.printSnapshot;
+      if (snap) await output(snap.design, sale(invoice, customers.find(c => c.id === invoice.customerId), products), invoicePrintSettings(snap, settings), mode);
+      else if (mode === "pdf") await exportElementToPDF("pos-receipt", { filename: invoice.invoiceNumber });
+      else await printElement("pos-receipt", { title: invoice.invoiceNumber });
+    } catch { say(mode === "pdf" ? "تعذّر تنزيل ملف PDF." : "تعذّرت الطباعة. أعد المحاولة من سجل البيع."); }
+  }
   useEffect(()=>{
     if(receipt) document.getElementById("pos-top")?.scrollIntoView({block:"start"});
-    if(receipt && autoPrint.current){autoPrint.current=false;void print("pos-receipt",receipt.invoiceNumber);}
+    if(receipt && autoPrint.current){autoPrint.current=false;void exportReceipt(receipt, "print");}
   },[receipt]);
   useEffect(()=>{say("");show(null);if(page!=="pos")setResume("");},[page]);
   const money=(n:number)=>round(n).toLocaleString("en-US",{maximumFractionDigits:2})+" "+settings.currency;
@@ -298,13 +310,16 @@ export default function PosWorkspace({account,owner,page,navigate,invoices,custo
     {page==="pos" && !session && !rules.requireSession && <p className="rounded-xl bg-amber-50 p-3 text-sm text-amber-900">أنت تبيع دون جلسة. تُسجّل الفاتورة في المبيعات والتقارير ولا تدخل في مطابقة درج جلسة لاحقة.</p>}
     {error&&<p role="alert" className="text-rose-700">{error}</p>}
     {message&&<p role="status" className="rounded-xl bg-blue-50 p-3 text-blue-900">{message}</p>}
-    {receipt&&<div className={panel}><article id="pos-receipt" dir="rtl" className="mx-auto max-w-md space-y-2">
+    {receipt&&<div className={panel}>{receipt.printSnapshot ?
+      <><p className="font-bold">القالب المحفوظ: {receipt.printSnapshot.name}</p><Preview design={receipt.printSnapshot.design}
+        doc={sale(receipt, customers.find(c => c.id === receipt.customerId), products)} settings={invoicePrintSettings(receipt.printSnapshot, settings)}/></> : <article id="pos-receipt" dir="rtl" className="mx-auto max-w-md space-y-2">
       <h3 className="text-center font-bold">{settings.companyName} · {receipt.invoiceNumber}</h3>
       <p>{receipt.customerName} · {receipt.date} · {receipt.employeeName}</p>
       {receipt.items.filter(i=>!i.isPaymentRow&&!i.isSeparator&&!i.isRemainingRow).map(i=><div className="flex justify-between gap-2" key={i.id}><span>{i.details} {i.quantity>0&&" × "+i.quantity}</span><bdi>{money(i.total)}</bdi></div>)}
       <p>الإجمالي {money(receipt.grandTotal)} · المسدّد {money(receipt.paidAmount)} · المتبقي {money(receipt.remainingAmount)}</p>
-      <p>{receipt.notes}</p></article>
-      <div className="flex gap-2"><button className={btn} onClick={()=>void print("pos-receipt",receipt.invoiceNumber)}>طباعة الوصل</button>
+      <p>{receipt.notes}</p></article>}
+      <div className="flex gap-2"><button className={btn} onClick={()=>void exportReceipt(receipt, "print")}>طباعة الوصل</button>
+        <button className={link} onClick={()=>void exportReceipt(receipt, "pdf")}>تنزيل PDF</button>
         <button className={link} onClick={()=>show(null)}>إغلاق</button></div>
     </div>}
     <React.Fragment key={page}>{body()}</React.Fragment>

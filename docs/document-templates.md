@@ -14,3 +14,9 @@
 - فحص مستقل: فاتورة شراء بـ28,000 ومذكرة استلام بلا أسعار، وقسيمة مصروف قرأت القيد 17 والمبلغ 20,000، ونسخ التصميم لا ينسخ القيد. جُرّب أمر شغل مرتبط بفاتورة حتى الإكمال والمعاينة؛ لم تتكرر الفاتورة.
 - يمكن بناء قالب فاتورة جاهزة من الصفر: اختر أصناف المخزون وأدخل الكمية والسعر والخصم والملاحظات. الاستيراد من فاتورة سابقة اختياري. يمكن تعديل البنود ونسخ القالب؛ اعتماد البيع نفسه غير تلقائي.
 - غطى فحص الواجهة قالباً أُنشئ من الصفر بثلاث قطع وخصم 5,000: ظهرت مسودة 70,000 دون حركة مخزون أو فاتورة ثانية. لم يُنشر التعديل.
+
+### Default sales-invoice design
+
+Set a design as default under **القوالب ← قوالب للطباعة ← عروض الأسعار والفواتير ← فواتير المبيعات**. This is a print design, not the ready-invoice feature that prefills items. The new-sales form and POS display a live preview from the active sale (no invoice, payment or stock change is made by previewing). Cash, credit and installment amounts continue to come from the sales workflow.
+
+At issue time, the invoice records its own copy of the design and company display settings. Preview, print and PDF use that copy after reopening the invoice, even when the template is edited, archived, deleted or replaced as default. Older sales invoices and new invoices issued with no default use the built-in receipt unless a different design is explicitly selected for that preview. Manual preview selection never modifies the invoice. The accounting ledger/statement design and purchase templates are separate.

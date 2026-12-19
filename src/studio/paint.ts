@@ -172,7 +172,7 @@ export async function output(d:Design,doc:Doc,s:SystemSettings,mode:Output,range
   const [start,end]=seg.split("-").map(Number);return i+1>=start&&i+1<=(end||start)
  }));
  if(!ids.length||!Number.isInteger(copies)||copies<1||copies>10)throw Error("راجع أرقام الصفحات والنسخ");
- const name=doc.title.replace(/[^\p{L}0-9 _-]/gu,"").slice(0,80)||"Master";
+ const name=(doc.reference ? `${doc.title} ${doc.reference}` : doc.title).replace(/[^\p{L}0-9 _-]/gu,"").slice(0,80)||"Master";
  const first=pages[ids[0]],size=(p:Paper)=>p.width>p.height?"landscape" as const:"portrait" as const;
  const {jsPDF}=await import("jspdf");
  const pdf=new jsPDF({unit:"mm",format:[first.width,first.height],orientation:size(first),compress:true});

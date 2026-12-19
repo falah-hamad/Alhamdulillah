@@ -1,3 +1,7 @@
+import Preview from "../studio/Preview";
+import { sale } from "../studio/model";
+import { output } from "../studio/paint";
+import { captureInvoicePrint, defaultInvoicePrintTemplate, invoicePrintSettings, assertInvoicePrintFits } from "../studio/invoiceDesign";
 import { prepareTemplateLines, type ReadyInvoiceTemplate } from "../lib/documentTemplates";
 import {approveCredit} from "../lib/clientAccounts";
 import type {Draft} from "../lib/pos";
@@ -64,6 +68,17 @@ const dayKey = () => {
   const d = new Date();
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
 };
+function buildInstallments(balance: number, count: number, frequency: "weekly" | "monthly", key = "draft"): Invoice["installments"] {
+  if (!Number.isInteger(count) || count < 2 || count > 36 || balance <= 0) return undefined;
+  const chunk = Math.floor(balance / count);
+  return Array.from({ length: count }, (_, index) => {
+    const due = new Date();
+    if (frequency === "weekly") due.setDate(due.getDate() + 7 * (index + 1));
+    else due.setMonth(due.getMonth() + index + 1);
+    const dueDate = `${due.getFullYear()}-${String(due.getMonth() + 1).padStart(2, "0")}-${String(due.getDate()).padStart(2, "0")}`;
+    return { id: `installment-${key}-${index + 1}`, dueDate, amount: index === count - 1 ? balance - chunk * index : chunk, paidAmount: 0, status: "due" };
+  });
+}
 const recordKey = (uid?: string) => `master-sales-records-${uid || "guest"}`;
 const inputClass = "w-full rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-sm outline-none focus:border-blue-500 focus:ring-2 focus:ring-blue-100";
 
@@ -114,6 +129,10 @@ export default function SalesOperationsView({ mode, till, openPosReturns, recurr
       autoTemplate.current=true;setChosenTemplate(invoiceTemplate.id);applyInvoiceTemplate(invoiceTemplate);
     }
   },[creating,recurring,invoiceTemplate]);
+  const [issuedInvoice, setIssuedInvoice] = useState<Invoice | null>(null);
+  const [showPrintPreview, setShowPrintPreview] = useState(true);
+  const defaultTemplate = defaultInvoicePrintTemplate(settings);
+  const draftPrint = useMemo(() => defaultTemplate ? captureInvoicePrint(settings, defaultTemplate) : null, [defaultTemplate, settings]);
   const [previewRecord, setPreviewRecord] = useState<SalesRecord | null>(null);
   const [exportBusy, setExportBusy] = useState(false);
 
@@ -205,7 +224,9 @@ export default function SalesOperationsView({ mode, till, openPosReturns, recurr
   const makeInvoice = (items: InvoiceItem[], amountPaid: number, customer: Customer, invoiceNote?: string, extra: Partial<Invoice> = {}) => {
     const amount = items.reduce((sum, item) => sum + item.total, 0);
     if(!approveCredit(customer,invoices,settings,amount-amountPaid,setMessage))return;
-    return onAddInvoice({ invoiceNumber: `INV-${Date.now().toString().slice(-8)}`, date: dayKey(), customerId: customer.id, customerName: customer.name, customerPhone: customer.phone || "", customerAddress: customer.address || "", items, grandTotal: amount, paidAmount: Math.max(0, Math.min(amount, amountPaid)), remainingAmount: Math.max(0, amount - amountPaid), notes: invoiceNote || "", ...extra });
+    const invoice = { invoiceNumber: `INV-${Date.now().toString().slice(-8)}`, date: dayKey(), customerId: customer.id, customerName: customer.name, customerPhone: customer.phone || "", customerAddress: customer.address || "", items, grandTotal: amount, paidAmount: Math.max(0, Math.min(amount, amountPaid)), remainingAmount: Math.max(0, amount - amountPaid), notes: invoiceNote || "", ...extra, printSnapshot: draftPrint };
+    assertInvoicePrintFits(invoice);
+    return onAddInvoice(invoice);
   };
   const checkout = async (kind: "pos" | "quote" | "order") => {
     if (recurring && nextCycle(recurring.source, invoices) !== recurring.date) {
@@ -240,18 +261,13 @@ export default function SalesOperationsView({ mode, till, openPosReturns, recurr
         if (salePaymentMode === "installments") {
           const count = Number(installmentCount), balance = netTotal - paid;
           if (!Number.isInteger(count) || count < 2 || count > 36 || balance <= 0) { setMessage("حدد من 2 إلى 36 قسطاً، واجعل هناك مبلغاً متبقياً للتقسيط."); return; }
-          installments = Array.from({ length: count }, (_, index) => {
-            const amount = index === count - 1 ? balance - Math.floor(balance / count) * (count - 1) : Math.floor(balance / count);
-            const due = new Date();
-            if (installmentFrequency === "weekly") due.setDate(due.getDate() + 7 * (index + 1));
-            else due.setMonth(due.getMonth() + index + 1);
-            return { id: `installment-${Date.now()}-${index + 1}`, dueDate: `${due.getFullYear()}-${String(due.getMonth() + 1).padStart(2, "0")}-${String(due.getDate()).padStart(2, "0")}`, amount, paidAmount: 0, status: "due" as const };
-          });
+          installments = buildInstallments(balance, count, installmentFrequency, String(Date.now()));
         }
         const firstDueDate = installments?.[0]?.dueDate;
         if (salePaymentMode === "credit" && !creditDueDate) { setMessage("حدد تاريخ استحقاق البيع الآجل."); return; }
         const invoice = makeInvoice(finalItems, paid, selectedCustomer || till!.guest(), note, { ...(recurring ? {repeatSource: recurring.source.id, repeatDate: recurring.date} : {}), salePriceMode: priceMode, initialPaymentMethod: paymentMethod, installments, dueDate: firstDueDate || (salePaymentMode === "credit" ? creditDueDate : undefined) });
         if(!invoice)return;
+        if (creating) setIssuedInvoice(invoice);
         setMessage(`تم تسجيل فاتورة البيع رقم ${invoice.invoiceNumber}.`);
         setCart([]); setPaidAmount("0"); setNote(settings.salesDefaults?.note || ""); setDiscountAmount("0"); recurring?.finish(invoice);
       } else {
@@ -267,10 +283,12 @@ export default function SalesOperationsView({ mode, till, openPosReturns, recurr
     const customer = customers.find((item) => item.id === record.customerId);
     if (!customer) { setMessage("العميل المرتبط غير موجود."); return; }
     if (record.items.some((item) => { if (!item.productId) return false; const product = products.find((p) => p.id === item.productId); return !product || product.quantity < item.quantity; })) { setMessage("المخزون الحالي لا يكفي لتحويل هذا العرض أو الطلب إلى فاتورة."); return; }
-    const invoice = makeInvoice(record.items, 0, customer, record.note, { ...(record.salePriceMode ? { salePriceMode: record.salePriceMode } : {}), inventoryDeductedByOrder: record.status === "delivered", sourceSalesOrderId: record.status === "delivered" ? record.id : undefined });
-    if(!invoice)return;
-    void persist({ ...record, status: "invoiced", invoiceId: invoice.id });
-    setMessage(`تحول إلى فاتورة رقم ${invoice.invoiceNumber}.`);
+    try {
+      const invoice = makeInvoice(record.items, 0, customer, record.note, { ...(record.salePriceMode ? { salePriceMode: record.salePriceMode } : {}), inventoryDeductedByOrder: record.status === "delivered", sourceSalesOrderId: record.status === "delivered" ? record.id : undefined });
+      if(!invoice)return;
+      void persist({ ...record, status: "invoiced", invoiceId: invoice.id });
+      setMessage(`تحول إلى فاتورة رقم ${invoice.invoiceNumber}.`);
+    } catch (error) { setMessage(error instanceof Error ? error.message : "تعذر إصدار الفاتورة."); }
   };
   const updateRecord = (record: SalesRecord, status: SalesRecordStatus) => void persist({ ...record, status });
   const convertAcceptedQuoteToOrder = async (quote: SalesRecord) => {
@@ -351,6 +369,25 @@ export default function SalesOperationsView({ mode, till, openPosReturns, recurr
 
   const quoteRecords = records.filter((record) => record.kind === "quote").sort((a, b) => b.createdAt.localeCompare(a.createdAt));
   const orderRecords = records.filter((record) => record.kind === "order").sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+  const draftPaid = salePaymentMode === "cash" ? netTotal : Math.min(netTotal, Math.max(0, Number(paidAmount) || 0));
+  const draftDocument = (): Invoice => ({
+    id: "draft", invoiceNumber: "مسودة", createdAt: "", date: dayKey(),
+    customerId, customerName: selectedCustomer?.name ?? (walkIn ? "زبون عابر" : ""),
+    customerPhone: selectedCustomer?.phone ?? "", customerAddress: selectedCustomer?.address ?? "",
+    items: draftPaid > 0 ? [...finalItems, { id: "draft-payment", details: "دفعة مقدّمة", quantity: 1,
+      unitPrice: draftPaid, total: draftPaid, isPaymentRow: true, paymentMethod }] : finalItems,
+    grandTotal: netTotal, paidAmount: draftPaid, remainingAmount: netTotal - draftPaid,
+    initialPaymentMethod: paymentMethod, dueDate: creditDueDate, notes: note,
+    installments: salePaymentMode === "installments" ? buildInstallments(netTotal - draftPaid, Number(installmentCount), installmentFrequency) : undefined,
+  });
+  async function exportIssued(mode: "print" | "pdf") {
+    if (!issuedInvoice?.printSnapshot || exportBusy) return;
+    setExportBusy(true);
+    const snap = issuedInvoice.printSnapshot;
+    try { await output(snap.design, sale(issuedInvoice, customers.find(c => c.id === issuedInvoice.customerId), products), invoicePrintSettings(snap, settings), mode); }
+    catch (error) { setMessage(error instanceof Error ? error.message : "تعذر تجهيز المستند."); }
+    finally { setExportBusy(false); }
+  }
   const statusLabel: Record<SalesRecordStatus, string> = { draft: "مسودة", sent: "مرسل للعميل", accepted: "مقبول", rejected: "مرفوض", open: "جديد", confirmed: "مؤكد", delivered: "تم التسليم", converted: "تحول إلى طلب", invoiced: "مفوتر", cancelled: "ملغى", returned: "مرتجع" };
   const createMode = mode === "quotes" || mode === "orders";
   const kind = mode === "quotes" ? "quote" : "order";
@@ -417,6 +454,24 @@ export default function SalesOperationsView({ mode, till, openPosReturns, recurr
       </section>
     </div>}
 
+    {(creating || mode === "pos") && draftPrint && <section className="space-y-3 rounded-2xl bg-white p-4" aria-label="معاينة القالب الافتراضي">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <h3 className="font-bold">معاينة القالب الافتراضي: {draftPrint.name}</h3>
+        <button type="button" aria-expanded={showPrintPreview} className="rounded-lg border px-3 py-2" onClick={() => setShowPrintPreview(!showPrintPreview)}>{showPrintPreview ? "إخفاء المعاينة" : "إظهار المعاينة"}</button>
+      </div>
+      {showPrintPreview && <><p className="text-xs text-slate-500">مسودة للمعاينة فقط. يُضاف رقم الفاتورة عند الإصدار.</p>
+        <Preview design={draftPrint.design} settings={invoicePrintSettings(draftPrint, settings)} doc={sale(draftDocument(), selectedCustomer, products)}/></>}
+    </section>}
+    {creating && issuedInvoice?.printSnapshot && <section className="space-y-3 rounded-2xl bg-white p-4" aria-label="الفاتورة الصادرة">
+      <h3 className="font-bold">الفاتورة الصادرة: {issuedInvoice.invoiceNumber} · {issuedInvoice.printSnapshot.name}</h3>
+      <div className="flex flex-wrap gap-2">
+        <button type="button" className="rounded-lg border px-3 py-2" disabled={exportBusy} onClick={() => void exportIssued("print")}>طباعة الفاتورة</button>
+        <button type="button" className="rounded-lg border px-3 py-2" disabled={exportBusy} onClick={() => void exportIssued("pdf")}>تنزيل الفاتورة PDF</button>
+        <button type="button" className="rounded-lg border px-3 py-2" onClick={() => setIssuedInvoice(null)}>إغلاق الفاتورة الصادرة</button>
+      </div>
+      <Preview design={issuedInvoice.printSnapshot.design} settings={invoicePrintSettings(issuedInvoice.printSnapshot, settings)}
+        doc={sale(issuedInvoice, customers.find(c => c.id === issuedInvoice.customerId), products)}/>
+    </section>}
     {createMode && <section className="space-y-4 rounded-2xl bg-white p-4 shadow-sm ring-1 ring-slate-100">
       <form onSubmit={createWorkflowDocument} className="space-y-4">
         <div className="grid gap-3 sm:grid-cols-3"><label className="text-sm font-bold">العميل<select required className={`${inputClass} mt-1`} value={customerId} onChange={(event) => setCustomerId(event.target.value)}><option value="">اختر العميل</option>{customers.map((customer) => <option key={customer.id} value={customer.id}>{customer.name}</option>)}</select></label>{mode === "quotes" && <label className="text-sm font-bold">صلاحية العرض حتى<input className={`${inputClass} mt-1`} type="date" min={dayKey()} value={validUntil} onChange={(event) => setValidUntil(event.target.value)} /></label>}<label className="text-sm font-bold">ملاحظات/شروط<textarea className={`${inputClass} mt-1`} rows={2} value={note} onChange={(event) => setNote(event.target.value)} /></label></div>

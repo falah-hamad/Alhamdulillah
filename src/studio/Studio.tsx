@@ -1,3 +1,4 @@
+import { templateDesign } from "./invoiceDesign";
 import {bounds,translate,handles,resizeBox,units,contexts,type Rect} from "./geometry";
 import {Glyph,group,officeTabs,labelOf} from "./Commands";
 import {cellStyle} from "./model";
@@ -27,15 +28,6 @@ function NumberTool({v,min,max,step,fn}:{v:number;min:number;max:number;step:num
 }
 const clone=(b:Block)=>({...b,id:uid(),group:""});
 const moneyFields=["الإجمالي","المسدّد","المتبقي","الصافي","قبل الخصم","الخصم","الكمية","عدد البنود","دفعة مقدمة"];
-function initialDesign(t:PrintTemplate,k:PrintKind){
- if(t.design)return {...t.design,blocks:t.design.blocks.map(a=>({...block(a.type),...a}))};
- const d=preset(k,t.color==="green"?"زمرد":t.color==="gray"?"كلاسيكي":"ماستر");
- if(t.title)d.blocks.find(b=>b.heading)!.text=t.title+" {{الرقم}}";
- if(t.footer)d.blocks.at(-1)!.text=t.footer;
- if(!t.contact)d.blocks=d.blocks.filter(b=>!b.text.includes("هاتف المؤسسة"));
- if(t.compact)d.blocks=d.blocks.map(b=>({...b,gap:1,row:6,pad:.5,size:Math.min(10,b.size)}));
- return d
-}
 function picture(src:string,alt:string){return src?<img src={src} alt={alt}/>:null}
 export function Sheet({d,settings,page,index,count}: {d:Design;settings:SystemSettings;page:Paper;index:number;count:number}){
  const ref=useRef<HTMLCanvasElement>(null),[err,fail]=useState("");
@@ -50,7 +42,7 @@ export function Sheet({d,settings,page,index,count}: {d:Design;settings:SystemSe
 }
 export default function Studio({kind,settings,account,initial,documents,docId,close,save}:Props){
  const saved=settings.documentTemplates?.print||[],key="master-studio:"+JSON.stringify([account||"local",kind]);
- const [t,setT]=useState(initial),[d,set]=useState<Design>(()=>initialDesign(initial,kind));
+ const [t,setT]=useState(initial),[d,set]=useState<Design>(()=>templateDesign(initial,kind));
  const [tab,main]=useState<Tab>("التنسيق"),[sub,section]=useState(initial.id?"الحفظ":"جديد");
  const [ids,select]=useState<string[]>([]),[multi,multiple]=useState(false),[col,pickCol]=useState(0);
  const [docKey,pickDoc]=useState(docId||"demo"),[zoom,scale]=useState(100),[page,flip]=useState(0);
@@ -238,7 +230,7 @@ export default function Studio({kind,settings,account,initial,documents,docId,cl
  const n=tabNames.indexOf(tab),i=tabs[tab as Tab].indexOf(sub);
  if(n===0){
    if(i===0)return <>{["فارغ",...Object.keys(palettes),"حراري 58","حراري 80"].map(name=>button(name,()=>replace(preset(kind,name),{...defaultPrintTemplate,name:"تصميم "+name})))}</>;
-   if(i===1)return <>{saved.filter(x=>!x.documentKind||x.documentKind===kind).map(x=>button(x.name,()=>replace(initialDesign(x,kind),x),x.id===t.id))}{!saved.length&&"لا توجد قوالب محفوظة"}</>;
+   if(i===1)return <>{saved.filter(x=>!x.documentKind||x.documentKind===kind).map(x=>button(x.name,()=>replace(templateDesign(x,kind),x),x.id===t.id))}{!saved.length&&"لا توجد قوالب محفوظة"}</>;
    if(i===4)return <>{draft&&button("استعادة المسودة",()=>{const r=JSON.parse(draft);replace(r.design,r.t)})}{versions.map((v:any)=>button(v.name+" · "+v.at,()=>replace(v.design,{...defaultPrintTemplate,name:v.name+" مستعاد"})))}{!draft&&!versions.length&&"تظهر النسخ السابقة هنا بعد تعديل قالب محفوظ"}</>;
    if(i===5)return <>{button("تصدير JSON",()=>download(new Blob([JSON.stringify(d)],{type:"application/json"}),"master-template.json"))}{upload("استيراد JSON",raw=>replace(parseDesign(raw),{...defaultPrintTemplate,name:"تصميم مستورد"}),true)}</>;
    return <>{input("اسم التصميم",t.name,name=>meta({name}))}{defaults}{button("حفظ",()=>run(()=>commit()))}{button("حفظ نسخة",()=>run(()=>commit(true)))}

@@ -1262,6 +1262,13 @@ export function useAccountingData() {
       userId: currentUser?.uid,
     };
 
+    if (newInvoice.printSnapshot && !currentUser) {
+      // A visual design can contain images. Reject a full guest store before
+      // committing the sale or changing stock instead of issuing a volatile invoice.
+      try { localStorage.setItem(getScopedKey("invoices"), JSON.stringify([newInvoice, ...invoices])); }
+      catch { throw Error("مساحة حفظ الفواتير على الجهاز غير كافية. لم تُسجل الفاتورة أو تُخصم البضاعة."); }
+    }
+
     setInvoices((prev) => {
       const next = [newInvoice, ...prev];
       saveScopedStorage("invoices", next);

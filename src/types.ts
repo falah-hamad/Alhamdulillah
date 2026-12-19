@@ -331,6 +331,8 @@ export interface InvoiceInstallment {
 }
 
 export interface Invoice {
+  /** Sales-invoice design captured at issue time. Older invoices are never backfilled. */
+  printSnapshot?: import("./studio/invoiceDesign").InvoicePrintSnapshot | null;
   pos?: import("./lib/pos").Ticket;
   posAdjustments?: import("./lib/pos").Adjustment[];
   repeatPlan?: { first: string; frequency: "weekly" | "monthly"; active: boolean };

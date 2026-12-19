@@ -1,3 +1,4 @@
+import { resolvedInvoicePrint, invoicePrintSettings } from "../studio/invoiceDesign";
 import Preview from "../studio/Preview";
 import {output} from "../studio/paint";
 import {sale} from "../studio/model";
@@ -56,8 +57,8 @@ export default function InvoicesView({
   const [paymentStatus, setPaymentStatus] = useState<"all" | "paid" | "remaining" | "overdue">("all");
   const [previewInvoiceId, setPreviewInvoiceId] = useState<string | null>(null);
   const [designId,chooseDesign]=useState("");
-  const designs=(settings.documentTemplates?.print||[]).filter(t=>t.design&&!t.archived&&t.documentKind==="sales");
-  const design=(designId?designs.find(t=>t.id===designId):designs.find(t=>t.isDefault))?.design;
+  const designs=(settings.documentTemplates?.print||[]).filter(t=>!t.archived&&t.documentKind==="sales");
+  const openPreview = (id: string) => { chooseDesign(""); setPreviewInvoiceId(id); };
   const [isPrinting, setIsPrinting] = useState(false);
   const [isExportingPDF, setIsExportingPDF] = useState(false);
   const [copiedInvoiceId, setCopiedInvoiceId] = useState<string | null>(null);
@@ -124,6 +125,9 @@ export default function InvoicesView({
   });
 
   const previewInvoice = invoices.find((inv) => inv.id === previewInvoiceId);
+  const printSnapshot = React.useMemo(() => resolvedInvoicePrint(previewInvoice, settings, designId), [previewInvoice, settings, designId]);
+  const design = printSnapshot?.design;
+  const printSettings = printSnapshot ? invoicePrintSettings(printSnapshot, settings) : settings;
   const previewTotals = previewInvoice ? getInvoiceLedgerTotals(previewInvoice) : null;
   const previewDiscount = previewInvoice?.items
     .filter((item) => item.isDiscountRow)
@@ -213,7 +217,7 @@ export default function InvoicesView({
             {visible.slice(first,first+30).map(({inv,sales,paid,remaining,empty,overdue,days})=>{
               const status = empty ? "empty" : !remaining ? "paid" : overdue ? "late" : "open";
               const label = empty ? "كشف فارغ" : !remaining ? "مسدّدة" : overdue ? "متأخرة" : paid>0 ? "جزئية" : "غير مسدّدة";
-              const preview = ()=>setPreviewInvoiceId(inv.id);
+              const preview = ()=>openPreview(inv.id);
               const ledger = ()=>onSelectInvoiceForLedger(inv.customerId, inv.id);
               return <article className="ih-line ih-row" key={inv.id}>
                 <button className="ih-client" title="معاينة الفاتورة" onClick={preview}>
@@ -250,7 +254,7 @@ export default function InvoicesView({
           {actionInvoice && <>
             <header><strong>{actionInvoice.customerName} · <bdi>{actionInvoice.invoiceNumber}</bdi></strong>
               <button onClick={()=>actionsRef.current?.close()} aria-label="إغلاق"><X size={19}/></button></header>
-            <button onClick={()=>{actionsRef.current?.close();setPreviewInvoiceId(actionInvoice.id)}}><Printer size={18}/> معاينة وطباعة الوصل</button>
+            <button onClick={()=>{actionsRef.current?.close();openPreview(actionInvoice.id)}}><Printer size={18}/> معاينة وطباعة الوصل</button>
             <button onClick={()=>{actionsRef.current?.close();onSelectInvoiceForLedger(actionInvoice.customerId,actionInvoice.id)}}><BookOpen size={18}/> فتح الدفتر</button>
             <button className="ih-remove" onClick={()=>{actionsRef.current?.close();handleDelete(actionInvoice.id,actionInvoice.invoiceNumber)}}><Trash2 size={18}/> حذف الفاتورة</button>
           </>}
@@ -312,7 +316,7 @@ export default function InvoicesView({
                     if (isPrinting) return;
                     setIsPrinting(true);
                     try {
-                      if(design)await output(design,sale(previewInvoice,customers?.find(c=>c.id===previewInvoice.customerId),products),settings,"print");else await printElement("invoice-receipt-voucher", {
+                      if(design)await output(design,sale(previewInvoice,customers?.find(c=>c.id===previewInvoice.customerId),products),printSettings,"print");else await printElement("invoice-receipt-voucher", {
                         title: `وصل_فاتورة_${previewInvoice.invoiceNumber}_${previewInvoice.customerName}`,
                       });
                     } catch (error) {
@@ -335,7 +339,7 @@ export default function InvoicesView({
                   onClick={async () => {
                     setIsExportingPDF(true);
                     try {
-                      if(design)await output(design,sale(previewInvoice,customers?.find(c=>c.id===previewInvoice.customerId),products),settings,"pdf");else await exportElementToPDF("invoice-receipt-voucher", {
+                      if(design)await output(design,sale(previewInvoice,customers?.find(c=>c.id===previewInvoice.customerId),products),printSettings,"pdf");else await exportElementToPDF("invoice-receipt-voucher", {
                         filename: `وصل_فاتورة_${previewInvoice.invoiceNumber}_${previewInvoice.customerName}`,
                       });
                     } catch (err) {
@@ -367,9 +371,9 @@ export default function InvoicesView({
               </div>
             </div>
 
-            {!!designs.length&&<label className="block p-3 no-print">قالب الطباعة <select className="rounded-lg border p-2" value={designId} onChange={e=>chooseDesign(e.target.value)}><option value="">الافتراضي</option><option value="builtin">الوصل الأصلي</option>{designs.map(x=><option key={x.id} value={x.id}>{x.name}</option>)}</select></label>}
+            {(!!designs.length || !!previewInvoice.printSnapshot)&&<label className="block p-3 no-print">قالب الطباعة <select className="rounded-lg border p-2" value={designId} onChange={e=>chooseDesign(e.target.value)}><option value="">{previewInvoice.printSnapshot ? "القالب المحفوظ: "+previewInvoice.printSnapshot.name : "الوصل الأصلي"}</option>{previewInvoice.printSnapshot && <option value="builtin">الوصل الأصلي</option>}{designs.map(x=><option key={x.id} value={x.id}>{x.name}</option>)}</select></label>}
             <div className="p-6 max-h-[75vh] overflow-y-auto">
-              {design?<Preview design={design} doc={sale(previewInvoice,customers?.find(c=>c.id===previewInvoice.customerId),products)} settings={settings}/>:<div
+              {design?<Preview design={design} doc={sale(previewInvoice,customers?.find(c=>c.id===previewInvoice.customerId),products)} settings={printSettings}/>:<div
                 id="invoice-receipt-voucher"
                 className="invoice-receipt-voucher-printable bg-white border-2 border-slate-300 rounded-xl p-6 text-slate-800 space-y-5 relative"
               >

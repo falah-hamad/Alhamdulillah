@@ -1,0 +1,69 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { assertInvoicePrintFits, captureInvoicePrint, invoicePrintSettings, resolvedInvoicePrint } from "../src/studio/invoiceDesign";
+import { block, column, preset, sale } from "../src/studio/model";
+import { layout } from "../src/studio/layout";
+import { defaultPrintTemplate } from "../src/lib/documentTemplates";
+import type { SystemSettings, Invoice } from "../src/types";
+
+function fixture() {
+  const design = preset("sales");
+  design.background = "#ede3b0";
+  design.font = "Cairo";
+  const logo = {...block("logo", "", "free"), x: 12, y: 18, w: 40, h: 15};
+  const table = design.blocks.find(b => b.type === "table")!;
+  table.columns[1] = {...column(), order: 3, color: "#264d80"};
+  table.styles["cell:0:0"] = { bg: "#264d80", color: "#ffffff", size: 14, bold: true, align: "center" };
+  design.blocks.push(logo);
+  const template = {...defaultPrintTemplate, id: "sales-v1", name: "القالب الأول", documentKind: "sales" as const, isDefault: true, design};
+  const settings = {companyName: "الشركة الأصلية", currency: "د.ع", logoUrl: "data:image/png;base64,AA==", documentTemplates: {print: [template]}} as SystemSettings;
+  const invoice: Invoice = {id:"i", invoiceNumber:"INV-72", date:"2026-12-19", createdAt:"2026-12-19", customerId:"c",customerName:"علي",customerPhone:"",grandTotal:70000,paidAmount:20000,remainingAmount:50000,items:[
+    { id: "p", details: "مصباح", quantity: 3, unitPrice: 25000, total: 75000 },
+    { id: "d", details: "خصم", quantity: 0, unitPrice: -5000, total: -5000, isDiscountRow: true },
+    { id: "a", details: "دفعة", quantity: 1, unitPrice: 20000, total: 20000, isPaymentRow: true },
+  ]};
+  return {logo, design, table, template, settings, invoice};
+}
+
+test("new invoice captures design and branding with every nested style; stored snapshot never follows later defaults", () => {
+  const {logo, table, design, settings, invoice} = fixture();
+  const snapshot = captureInvoicePrint(settings)!;
+  assert.deepEqual(snapshot.design, design);
+  const issued = JSON.parse(JSON.stringify({...invoice, printSnapshot:snapshot})) as Invoice;
+  logo.x = 42; table.styles["cell:0:0"].size = 8; design.background = "#000000";
+  const laterSettings = {...settings, companyName:"شركة جديدة", logoUrl:"", currency:"USD", documentTemplates:{print:[]}};
+  const result = resolvedInvoicePrint(issued,laterSettings)!;
+  assert.equal(result.design.blocks.at(-1)?.x,12);
+  assert.equal(result.design.blocks.find(b => b.type === "table")?.styles["cell:0:0"].size,14);
+  assert.equal(result.design.background,"#ede3b0");
+  const branding = invoicePrintSettings(result,laterSettings);
+  assert.equal(branding.companyName,"الشركة الأصلية");
+  assert.equal(branding.logoUrl,"data:image/png;base64,AA==");
+  assert.equal(branding.currency,"د.ع");
+});
+
+test("legacy invoice, archived designs, and unrelated defaults are not retroactively applied", () => {
+  const {settings, template, invoice} = fixture();
+  const alternatives = {...settings, documentTemplates:{print:[{...template, id:"archived", archived:true}, {...template,id:"quote",documentKind:"quotes" as const}]}};
+  assert.equal(captureInvoicePrint(alternatives),null);
+  assert.equal(resolvedInvoicePrint(invoice,settings),null);
+  assert.equal(resolvedInvoicePrint({...invoice,printSnapshot:null},settings),null);
+  assert.equal(resolvedInvoicePrint(invoice,settings,template.id)?.templateId,template.id);
+  assert.equal(resolvedInvoicePrint({...invoice,printSnapshot:captureInvoicePrint(settings)},settings,"builtin"),null);
+});
+
+test("the captured template positions and real invoice data reach the shared page layout", () => {
+  const {settings, invoice} = fixture();
+  const snap = captureInvoicePrint(settings)!;
+  const doc = sale(invoice);
+  assert.equal(doc.party,"علي");
+  assert.equal(doc.reference,"INV-72");
+  assert.deepEqual(doc.totals?.map(r => r[1]),[70000,20000,50000]);
+  const ctx = { font:"", measureText:(v:string)=>({width:v.length*1.5} as TextMetrics) };
+  const boxes = layout(snap.design,doc,invoicePrintSettings(snap,settings),ctx).pages.flatMap(p=>p.boxes);
+  assert.ok(boxes.some(b=>b.lines.some(l=>l.includes("مصباح"))));
+  assert.ok(boxes.some(b=>b.lines.some(l=>l.includes("INV-72"))));
+  assert.ok(boxes.some(b=>b.b.type==="table" && b.index===0 && !b.head && b.b.bg==="#264d80"));
+  assert.doesNotThrow(()=>assertInvoicePrintFits({...invoice, printSnapshot:snap}));
+  assert.throws(()=>assertInvoicePrintFits({...invoice, printSnapshot:snap, notes:"ز".repeat(500000)}), /سعة الحفظ/);
+});
