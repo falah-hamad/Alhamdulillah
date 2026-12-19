@@ -15,3 +15,14 @@ test("search accepts Iraqi wording, paper widths and common export names",()=>{
  }
  assert.equal(searchTools("zzxz").length,0)
 });
+
+test("horizontal ribbon exposes all main tabs, including the invoice and print tools",async()=>{
+ const {icons,Rail}=await import("../src/studio/Toolbox");
+ const {createElement}=await import("react");
+ const {renderToStaticMarkup}=await import("react-dom/server");
+ const children=tabNames.map(name=>createElement("button",{key:name},createElement(icons[name]),name));
+ const markup=renderToStaticMarkup(createElement(Rail,{label:"التبويبات الرئيسية",variant:"ps-primary",children}));
+ assert.match(markup,/ps-track/);
+ assert.equal(markup.split("<button").length-1,tabNames.length);
+ for(const tab of tabNames)assert.ok(markup.includes(tab));
+});

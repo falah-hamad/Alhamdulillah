@@ -1,5 +1,5 @@
 import {createPortal} from "react-dom";
-import Toolbox from "./Toolbox";
+import Toolbox,{Rail,icons} from "./Toolbox";
 type Panel="main"|"add"|"look"|"layers"|"all"|"detail";
 import React,{useEffect,useRef,useState} from "react";
 import {Undo2,Redo2,Save,Eye,FileText,ImagePlus,Table2,Receipt,User,Type,Braces,QrCode,PenLine,EyeOff,Lock,Unlock,LayoutGrid,Plus,Palette,Layers,Search,ChevronUp,ChevronDown,Printer,X,Maximize2,Minimize2} from "lucide-react";
@@ -95,7 +95,7 @@ export default function Studio({kind,settings,account,initial,documents,docId,cl
  }
  function nav(name:Tab,part=tabs[name][0]){
   setPanel("detail");main(name);section(part);expand(true);view(false);
-  requestAnimationFrame(()=>board.current?.querySelector?.(".ps-body")?.scrollTo?.(0,0))
+  multiple(false);
  }
  function choose(b:Block,columnIndex?:number){
   pickCol(columnIndex??0);
@@ -438,6 +438,7 @@ export default function Studio({kind,settings,account,initial,documents,docId,cl
       <button aria-label={a.locked?"فتح القفل":"قفل"} onClick={()=>update({locked:!a.locked},[a.id])}>{a.locked?<Lock/>:<Unlock/>}</button>
     </div>)}</div>;
    return <>
+    <div className="ps-tools" key={tab+sub+(selected?.id||"")}>{controls()}</div>
     {selected&&tab!=="ملف"&&tab!=="الطباعة والتصدير"&&tab!=="العرض والمعاينة"&&<div className="ps-selected">
       <strong>{kinds[selected.type]} {ids.length>1?"("+ids.length+")":""}</strong>
       {button("الموقع",()=>nav("الترتيب والطبقات","الموقع والأبعاد"))}
@@ -446,14 +447,13 @@ export default function Studio({kind,settings,account,initial,documents,docId,cl
       {button("حذف",()=>{patch({blocks:d.blocks.filter(a=>a.locked||!ids.includes(a.id))});select([]);multiple(false);setPanel("layers")},false,!!selected.locked)}
       <button aria-label="إلغاء التحديد" onClick={()=>{select([]);multiple(false);setPanel("main")}}><X/></button>
     </div>}
-    <div className="ps-tools" key={tab+sub+(selected?.id||"")}>{controls()}</div>
    </>
  }
  const dock=[
   ["main","الرئيسية",LayoutGrid],["add","إضافة",Plus],["look","المظهر",Palette],
-  ["layers","العناصر",Layers],["all","كل الأدوات",Search]
+  ["layers","العناصر",Layers]
  ] as const;
- const title=panel==="detail"?tab:dock.find(x=>x[0]===panel)?.[1];
+
  const saveScreen=()=>{
   if(t.name.trim()){void run(()=>commit());return}
   select([]);multiple(false);nav("ملف","الحفظ");
@@ -471,6 +471,27 @@ export default function Studio({kind,settings,account,initial,documents,docId,cl
  </header>
  {(msg||result.warnings.length>0)&&<div className="ps-notice" role="status">{msg} {result.warnings.join(" · ")}{msg&&<button aria-label="إغلاق الرسالة" onClick={()=>status("")}><X/></button>}</div>}
  <div className="ps-stage" inert={busy||!!confirm}>
+ {!preview&&<section className="ps-ribbon" aria-label="أدوات تصميم القالب">
+  <div className="ps-topline">
+   <button aria-label="بحث في الأدوات" aria-pressed={open&&panel==="all"} onClick={()=>dockTo("all")}><Search/></button>
+   <Rail label="التبويبات الرئيسية" variant="ps-primary" active={panel==="detail"?tab:panel}>
+    {dock.map(([key,name,Icon])=><button key={key} aria-pressed={panel===key} onClick={()=>dockTo(key)}><Icon/>{name}</button>)}
+    {tabNames.map(name=>{
+     const Icon=icons[name];
+     return <button key={name} aria-pressed={panel==="detail"&&tab===name} onClick={()=>nav(name,tab===name?sub:tabs[name][0])}><Icon/>{name}</button>
+    })}
+   </Rail>
+   <button aria-label={open?"طي الأدوات":"فتح الأدوات"} aria-expanded={open} onClick={()=>expand(!open)}>{open?<ChevronUp/>:<ChevronDown/>}</button>
+  </div>
+  {open&&panel==="detail"&&<Rail label="التبويبات الفرعية" variant="ps-secondary" active={tab+sub}>
+    {tabs[tab].map(x=><button key={x} aria-pressed={x===sub} onClick={()=>nav(tab,x)}>{x}</button>)}
+  </Rail>}
+  {open&&<Rail variant="ps-body" label="الأدوات" key={panel==="detail"?tab+sub+(selected?.id||""):panel}>
+    {panel==="layers"&&toggle("تحديد متعدد",multi,multiple)}
+    {panel==="layers"&&multi&&ids.length>0&&button("تحرير ("+ids.length+")",()=>{multiple(false);nav("الترتيب والطبقات","تجميع")})}
+    {panelBody()}
+  </Rail>}
+ </section>}
  <main className="ps-canvas">
  <div className="ps-info">
  <button onClick={()=>nav("العرض والمعاينة","بيانات المعاينة")}>{doc.id==="demo"?"بيانات تجريبية":doc.label}<ChevronDown/></button>
@@ -499,21 +520,7 @@ export default function Studio({kind,settings,account,initial,documents,docId,cl
  {button("−",()=>scale(limit(zoom-15,25,300)))}{button(Math.round(zoom)+"%",()=>scale(100))}{button("+",()=>scale(limit(zoom+15,25,300)))}
  {preview&&button("العودة للتحرير",()=>view(false))}</footer>
  </main>
- {!preview&&<aside className={open?"ps-inspector":"ps-inspector ps-closed"}>
-  {open&&<><div className="ps-heading">
-   {panel==="detail"&&<button aria-label="فهرس الأدوات" onClick={()=>setPanel("all")}><LayoutGrid/></button>}
-   <b>{title}</b>
-   {panel==="detail"&&<select aria-label="قسم الأدوات" value={sub} onChange={e=>nav(tab,e.target.value)}>
-    {tabs[tab].map(x=><option key={x} value={x}>{x}</option>)}
-   </select>}
-   {panel==="layers"&&toggle("تحديد متعدد",multi,multiple)}
-   {panel==="layers"&&multi&&ids.length>0&&button("تحرير ("+ids.length+")",()=>{multiple(false);nav("الترتيب والطبقات","تجميع")})}
-   {panel==="main"&&<small>اضغط على أي عنصر لتعديله</small>}
-   <button aria-label="طي الأدوات" onClick={()=>expand(false)}><ChevronDown/></button>
-  </div>
-  <div className="ps-body" key={panel}>{panelBody()}</div></>}
-  <nav className="ps-dock">{dock.map(([key,name,Icon])=><button key={key} aria-pressed={open&&panel===key} onClick={()=>dockTo(key)}><Icon/>{name}</button>)}</nav>
- </aside>}
+
  </div>
  {confirm&&<div className="ps-shade"><div role="dialog" aria-modal="true"><p>{confirm.msg}</p>{button("متابعة",()=>{ask(null);confirm.fn()})}{button("إلغاء",()=>ask(null))}</div></div>}
  </section>;
