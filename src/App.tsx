@@ -1060,7 +1060,7 @@ export default function App() {
               templates={()=>requestLedgerNavigation(()=>{setWorkPrint(true);setCurrentTabRaw("template-print");})}
               openInvoice={handleSelectInvoiceForLedger} />}
           {currentTab === "invoices" && (
-            <InvoicesView
+            <InvoicesView customers={activeCustomers} products={products}
               onCreate={() => setCurrentTab("create-invoice")}
               invoices={activeInvoices}
               settings={settings}

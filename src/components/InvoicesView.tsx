@@ -1,3 +1,6 @@
+import Preview from "../studio/Preview";
+import {output} from "../studio/paint";
+import {sale} from "../studio/model";
 import "./invoiceHub.css";
 import React, { useState } from "react";
 import {
@@ -31,7 +34,9 @@ import {
 import { formatThousands } from "../utils/numberFormatting";
 
 
+import type {Customer as PrintCustomer,Product as PrintProduct} from "../types";
 interface InvoicesViewProps {
+  customers?:PrintCustomer[];products?:PrintProduct[];
   onCreate: () => void;
   invoices: Invoice[];
   settings: SystemSettings;
@@ -40,7 +45,7 @@ interface InvoicesViewProps {
 }
 
 export default function InvoicesView({
-  invoices, onCreate,
+  invoices, onCreate, customers, products,
   settings,
   deleteInvoice,
   onSelectInvoiceForLedger,
@@ -50,6 +55,9 @@ export default function InvoicesView({
   const [dateFilter, setDateFilter] = useState("");
   const [paymentStatus, setPaymentStatus] = useState<"all" | "paid" | "remaining" | "overdue">("all");
   const [previewInvoiceId, setPreviewInvoiceId] = useState<string | null>(null);
+  const [designId,chooseDesign]=useState("");
+  const designs=(settings.documentTemplates?.print||[]).filter(t=>t.design&&!t.archived&&t.documentKind==="sales");
+  const design=(designId?designs.find(t=>t.id===designId):designs.find(t=>t.isDefault))?.design;
   const [isPrinting, setIsPrinting] = useState(false);
   const [isExportingPDF, setIsExportingPDF] = useState(false);
   const [copiedInvoiceId, setCopiedInvoiceId] = useState<string | null>(null);
@@ -304,7 +312,7 @@ export default function InvoicesView({
                     if (isPrinting) return;
                     setIsPrinting(true);
                     try {
-                      await printElement("invoice-receipt-voucher", {
+                      if(design)await output(design,sale(previewInvoice,customers?.find(c=>c.id===previewInvoice.customerId),products),settings,"print");else await printElement("invoice-receipt-voucher", {
                         title: `وصل_فاتورة_${previewInvoice.invoiceNumber}_${previewInvoice.customerName}`,
                       });
                     } catch (error) {
@@ -327,7 +335,7 @@ export default function InvoicesView({
                   onClick={async () => {
                     setIsExportingPDF(true);
                     try {
-                      await exportElementToPDF("invoice-receipt-voucher", {
+                      if(design)await output(design,sale(previewInvoice,customers?.find(c=>c.id===previewInvoice.customerId),products),settings,"pdf");else await exportElementToPDF("invoice-receipt-voucher", {
                         filename: `وصل_فاتورة_${previewInvoice.invoiceNumber}_${previewInvoice.customerName}`,
                       });
                     } catch (err) {
@@ -359,9 +367,9 @@ export default function InvoicesView({
               </div>
             </div>
 
-            {/* Printable Voucher Content */}
+            {!!designs.length&&<label className="block p-3 no-print">قالب الطباعة <select className="rounded-lg border p-2" value={designId} onChange={e=>chooseDesign(e.target.value)}><option value="">الافتراضي</option><option value="builtin">الوصل الأصلي</option>{designs.map(x=><option key={x.id} value={x.id}>{x.name}</option>)}</select></label>}
             <div className="p-6 max-h-[75vh] overflow-y-auto">
-              <div
+              {design?<Preview design={design} doc={sale(previewInvoice,customers?.find(c=>c.id===previewInvoice.customerId),products)} settings={settings}/>:<div
                 id="invoice-receipt-voucher"
                 className="invoice-receipt-voucher-printable bg-white border-2 border-slate-300 rounded-xl p-6 text-slate-800 space-y-5 relative"
               >
@@ -591,7 +599,7 @@ export default function InvoicesView({
                     </p>
                   </div>
                 </div>
-              </div>
+              </div>}
             </div>
           </div>
         </div>

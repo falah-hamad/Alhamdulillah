@@ -1,3 +1,7 @@
+import Studio from "../studio/Studio";
+import Preview from "../studio/Preview";
+import {output} from "../studio/paint";
+import {preset} from "../studio/model";
 import {useWorkOrders} from "./WorkOrdersView";
 import React, { useEffect, useState } from "react";
 import { ReceiptText, FileText, RotateCcw, ShoppingBag, Wallet, HandCoins, ArrowUpRight, Users,
@@ -26,11 +30,12 @@ const pretty=(v:string|number)=>typeof v==="number"?v.toLocaleString("en-US",{ma
 const safeName=(raw:string)=>raw.replace(/[\\/]/g,"_").slice(0,140);
 const dateSpan=(raw?:string)=>raw?.slice(0,10)||"";
 const previewId="master-template-preview";
-const printIcons = {sales:ReceiptText,quotes:FileText,salesReturns:RotateCcw,purchases:ShoppingBag,purchaseOrders:ClipboardList,purchaseReceipt:Package,purchaseReturns:RotateCcw,
+const printIcons = {statement:FileText,sheets:FileText,sales:ReceiptText,quotes:FileText,salesReturns:RotateCcw,purchases:ShoppingBag,purchaseOrders:ClipboardList,purchaseReceipt:Package,purchaseReturns:RotateCcw,
   receipts:HandCoins,customerPayments:Wallet,supplierPayments:ArrowUpRight,expenses:Wallet,customers:Users,count:ClipboardList,
   stock:Package,journals:BookOpen,appointments:CalendarDays,workOrders:ClipboardList};
 type PrintGroup={id:string;title:string;detail:string;kinds:PrintKind[]};
 const printGroups:PrintGroup[]=[
+  {id:"ledger",title:"الكشوف والقوائم الحسابية",detail:"تصاميم الحساب العمودي والقائمة الحسابية",kinds:["statement","sheets"]},
   {id:"sale",title:"عروض الأسعار والفواتير",detail:"تصاميم فواتير البيع والعروض والمرتجعات.",kinds:["sales","quotes","salesReturns"]},
   {id:"purchase",title:"فواتير الشراء",detail:"تصاميم فواتير الشراء والأوامر والاستلام والمرتجعات.",kinds:["purchases","purchaseOrders","purchaseReceipt","purchaseReturns"]},
   {id:"expenses",title:"المصروفات",detail:"تصميم قسائم الصرف من قيود المصروف الفعلية.",kinds:["expenses"]},
@@ -77,6 +82,8 @@ export default function TemplatesWorkspace(p:Props) {
   const readyGross=readyLines.reduce((n,l)=>n+(Number(l.quantity)*Number(l.price)||0),0);
   const [print,setPrint]=useState<PrintTemplate>(defaultPrintTemplate);
   const [kind,setKind]=useState<PrintKind>(p.initialPrintKind);
+  const [studio,openStudio]=useState<PrintTemplate|null>(null);
+  const [archive,showArchive]=useState(false);
   const [printEditor,setPrintEditor]=useState(false);
   const [docId,setDocId]=useState("");
   const [filter,setFilter]=useState("");
@@ -108,7 +115,7 @@ export default function TemplatesWorkspace(p:Props) {
   const designs=(store.print||[]).filter(t=>!t.documentKind||t.documentKind===selectedKind);
   const chooseKind=(next:PrintKind)=>{
     setKind(next);setDocId("");setFilter("");setPrintEditor(false);
-    setPrint((store.print||[]).find(t=>t.documentKind===next&&t.isDefault)||defaultPrintTemplate);
+    setPrint((store.print||[]).find(t=>t.documentKind===next&&!t.archived&&t.isDefault)||defaultPrintTemplate);
   };
   const documents=p.page==="template-print"&&selectedKind?templateDocuments(selectedKind,{
     invoices:p.invoices,receipts:p.receipts,customers:p.customers,suppliers:p.suppliers,products:p.products,records,entries,accounts,workOrders:work.rows,
@@ -144,6 +151,8 @@ export default function TemplatesWorkspace(p:Props) {
       :`sms:+${phone}?body=${encodeURIComponent(rendered.body)}`:null;
   const color={blue:"#1d4ed8",green:"#047857",gray:"#334155"}[print.color]||"#334155";
   const [chosenFile,setChosenFile]=useState<File>();
+  if(studio&&selectedKind&&p.page==="template-print")return <Studio settings={p.settings} account={p.uid} kind={selectedKind} initial={studio}
+    documents={documents} docId={docId} close={()=>{openStudio(null);setPrint(defaultPrintTemplate);setPrintEditor(false)}} save={next=>p.save("print",next)}/>;
   return <div className="mx-auto max-w-5xl space-y-4" dir="rtl">
     <header className={panel}><h1 className="text-xl font-black">{templatePages[p.page]}</h1></header>
     {error&&<p className="rounded-xl bg-rose-50 p-3 text-rose-900" role="alert">{error}</p>}
@@ -168,21 +177,24 @@ export default function TemplatesWorkspace(p:Props) {
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div><button type="button" className={button} onClick={()=>{setKind(undefined);setDocId("");setPrintEditor(false);}}>الرجوع إلى قوالب الطباعة</button>
           <h2 className="mt-2 text-lg font-black">تصاميم {printKinds[selectedKind][0]}</h2></div>
-          <button type="button" className={primary} onClick={()=>{setPrint({...defaultPrintTemplate,name:""});setPrintEditor(true);}}>تصميم جديد</button>
+          <button type="button" className={primary} onClick={()=>openStudio({...defaultPrintTemplate,name:""})}>تصميم جديد</button>
         </div>
         {!!group&&group.kinds.length>1&&<div className="flex flex-wrap gap-2" aria-label={group.title}>
           {group.kinds.filter(k=>kinds.includes(k)).map(k=><button type="button" aria-pressed={k===selectedKind}
             key={k} className={k===selectedKind?primary:button} onClick={()=>chooseKind(k)}>{printKinds[k][0]}</button>)}
         </div>}
+        <div className="flex flex-wrap gap-2"><button className={button} onClick={()=>openStudio({...defaultPrintTemplate,name:"تصميم فارغ",design:preset(selectedKind,"فارغ")})}>ورقة فارغة</button>
+        <button className={button} onClick={()=>showArchive(!archive)}>{archive?"القوالب النشطة":"الأرشيف"}</button>
+        <button className={button} onClick={()=>{setPrint({...defaultPrintTemplate,name:""});setPrintEditor(true)}}>المحرر المبسط</button></div>
         {!designs.length && <p className="text-sm text-slate-600">ماكو تصاميم مخصصة لهذا النوع بعد. تگدر تستخدم التصميم الأساسي مباشرةً.</p>}
         {!!designs.length && <ul className="divide-y rounded-xl border border-slate-200">
-          {designs.map(t=><li className="flex flex-wrap items-center justify-between gap-2 p-3" key={t.id}>
-            <b>{t.name}{t.isDefault&&<span className="mr-2 rounded-full bg-blue-50 px-2 py-1 text-xs text-blue-800">افتراضي</span>}</b>
+          {designs.filter(t=>!!t.archived===archive).sort((a,b)=>Number(!!b.favorite)-Number(!!a.favorite)).map(t=><li className="flex flex-wrap items-center justify-between gap-2 p-3" key={t.id}>
+            <b>{t.favorite?"★ ":""}{t.name}{t.isDefault&&<span className="mr-2 rounded-full bg-blue-50 px-2 py-1 text-xs text-blue-800">افتراضي</span>}</b>
             <div className="flex flex-wrap gap-2">
               <button type="button" className={button} onClick={()=>{setPrint(t);setPrintEditor(false);document.querySelector("#template-document-picker")?.scrollIntoView({block:"start"});}}>معاينة</button>
-              <button type="button" className={button} onClick={()=>{setPrint(t);setPrintEditor(true);}}>تعديل</button>
-              <button type="button" className={button} onClick={()=>{setPrint({...t,id:"",name:(t.name+" - نسخة").slice(0,90),isDefault:false});setPrintEditor(true);}}>نسخ</button>
-              {!t.isDefault&&<button type="button" className={button} disabled={busy} onClick={()=>void run(async()=>{
+              <button type="button" className={button} onClick={()=>openStudio(t)}>تعديل</button>
+              <button type="button" className={button} onClick={()=>openStudio({...t,id:"",name:(t.name+" - نسخة").slice(0,90),isDefault:false})}>نسخ</button>
+              {!t.archived&&!t.isDefault&&<button type="button" className={button} disabled={busy} onClick={()=>void run(async()=>{
                 const next={...t,isDefault:true};
                 await persist("print",(store.print||[]).map(x=>x.id===t.id?next:x.documentKind===selectedKind?{...x,isDefault:false}:x));
                 setPrint(next);
@@ -199,7 +211,7 @@ export default function TemplatesWorkspace(p:Props) {
       </section>
       {printEditor&&<section className={panel}>
         <p className="text-sm text-slate-600">اختيار التصميم يغيّر شكل الطباعة فقط؛ لا يغيّر المستند أو حساباته. الأرقام المالية تبقى كما هي في المستند.</p>
-        <label className="block">تصميم محفوظ<select className={field} value={print.id} onChange={e=>setPrint(designs.find(x=>x.id===e.target.value)||defaultPrintTemplate)}><option value="">التصميم الأساسي</option>{designs.map(x=><option key={x.id} value={x.id}>{x.name}</option>)}</select></label>
+        <label className="block">تصميم محفوظ<select className={field} value={print.id} onChange={e=>setPrint(designs.find(x=>x.id===e.target.value)||defaultPrintTemplate)}><option value="">التصميم الأساسي</option>{designs.filter(x=>!x.design).map(x=><option key={x.id} value={x.id}>{x.name}</option>)}</select></label>
         <div className="flex flex-wrap gap-2"><span className="self-center text-sm font-semibold">ابدأ من تصميم:</span>
           {starterDesigns.map(t=><button key={t.name} type="button" className={button} onClick={()=>setPrint(t)}>{t.name}</button>)}</div>
         <form className="grid gap-3 sm:grid-cols-2" onSubmit={e=>{e.preventDefault();void run(async()=>{
@@ -226,7 +238,7 @@ export default function TemplatesWorkspace(p:Props) {
               onClick={()=>setPrint({...print,expenseText:((print.expenseText||"")+" {{"+key+"}}").slice(0,1600)})}>{key.replaceAll("_"," ")}</button>)}</div>
           </div>}
           <div className="flex flex-wrap gap-2"><button className={primary} disabled={busy}>حفظ تصميم</button>
-            <button className={button} type="button" onClick={()=>{setPrint(designs.find(t=>t.isDefault)||defaultPrintTemplate);setPrintEditor(false);}}>إلغاء التعديل</button>
+            <button className={button} type="button" onClick={()=>{setPrint(designs.find(t=>!t.archived&&t.isDefault)||defaultPrintTemplate);setPrintEditor(false);}}>إلغاء التعديل</button>
           </div>
         </form>
       </section>}
@@ -234,7 +246,7 @@ export default function TemplatesWorkspace(p:Props) {
         <h2 className="font-black">معاينة {printKinds[selectedKind][0]}</h2>
         {selectedKind==="workOrders"&&<button type="button" className={button} onClick={()=>p.navigate("work-orders")}>إدارة أوامر الشغل</button>}
         <label className="block">تصميم المستند<select className={field} value={print.id} onChange={e=>{setPrint(designs.find(t=>t.id===e.target.value)||defaultPrintTemplate);setPrintEditor(false);}}>
-          <option value="">التصميم الأساسي</option>{designs.map(t=><option key={t.id} value={t.id}>{t.name}</option>)}
+          <option value="">التصميم الأساسي</option>{designs.filter(t=>!t.archived).map(t=><option key={t.id} value={t.id}>{t.name}</option>)}
         </select></label>
         {!kinds.length||!documents.length?<p className="text-sm text-slate-600">لا توجد مستندات مسجّلة من هذا النوع.</p>:<>
           <label className="block">بحث عن مستند<input className={field} value={filter} onChange={e=>setFilter(e.target.value)}/></label>
@@ -242,9 +254,9 @@ export default function TemplatesWorkspace(p:Props) {
             {documents.filter(d=>d.id===docId||d.label.toLowerCase().includes(filter.trim().toLowerCase())).slice(0,150).map(d=><option key={d.id} value={d.id}>{d.label}</option>)}</select></label>
         </>}
         {doc&&<>
-          <div className="flex flex-wrap gap-2"><button className={primary} disabled={busy} onClick={()=>void run(()=>printElement(previewId,{title:doc.title}).then(()=>undefined))}>طباعة المستند</button>
-            <button className={button} disabled={busy} onClick={()=>void run(()=>exportElementToPDF(previewId,{filename:doc.title+".pdf", title:doc.title}).then(()=>undefined))}>تنزيل PDF</button></div>
-          <article id={previewId} className="bg-white p-3 text-slate-950 sm:p-5" dir="rtl">
+          <div className="flex flex-wrap gap-2"><button className={primary} disabled={busy} onClick={()=>void run(()=>(print.design?output(print.design,doc,p.settings,"print"):printElement(previewId,{title:doc.title})).then(()=>undefined))}>طباعة المستند</button>
+            <button className={button} disabled={busy} onClick={()=>void run(()=>(print.design?output(print.design,doc,p.settings,"pdf"):exportElementToPDF(previewId,{filename:doc.title+".pdf", title:doc.title})).then(()=>undefined))}>تنزيل PDF</button></div>
+          {print.design?<Preview design={print.design} doc={doc} settings={p.settings}/>:<article id={previewId} className="bg-white p-3 text-slate-950 sm:p-5" dir="rtl">
             <header className="space-y-1 border-b-4 pb-3" style={{borderColor:color}}>
               <p className="font-bold">{p.settings.companyName||"المؤسسة"}</p>
               {print.contact&&<p className="text-sm">{[p.settings.companyAddress,p.settings.companyPhone].filter(Boolean).join(" · ")}</p>}
@@ -260,7 +272,7 @@ export default function TemplatesWorkspace(p:Props) {
             {doc.totals?.map(([key,value])=><p className="font-bold" key={key}>{key}: {pretty(value)} {p.settings.currency}</p>)}
             {doc.note&&<p className="mt-2 whitespace-pre-wrap break-words">{doc.note}</p>}
             {print.footer&&<p className="mt-3 whitespace-pre-wrap border-t pt-2">{print.footer}</p>}
-          </article>
+          </article>}
         </>}
       </section>
       </>}

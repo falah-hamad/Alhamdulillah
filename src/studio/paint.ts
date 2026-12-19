@@ -1,0 +1,178 @@
+import {Capacitor,registerPlugin} from "@capacitor/core";
+import QRCode from "./qr.js";
+import {font,fontSize,layout,type Paper} from "./layout";
+import {type Design,type Doc} from "./model";
+import type {SystemSettings} from "../types";
+const native=registerPlugin<{printHtml(o:{html:string;title:string}):Promise<void>;savePdfBase64(o:{base64:string;fileName:string}):Promise<unknown>}>("NativePrint");
+const pool=new Map<string,Promise<HTMLImageElement>>();
+async function image(src:string){
+ if(!/^data:image\/(png|jpeg|webp);base64,/i.test(src)&&!src.startsWith("https://firebasestorage.googleapis.com/"))throw Error("اختر صورة محلية صالحة");
+ if(!pool.has(src)){
+  if(pool.size>32)pool.delete(pool.keys().next().value!);
+  const i=new Image();i.crossOrigin="anonymous";i.src=src;
+  pool.set(src,i.decode().then(()=>i).catch(()=>{pool.delete(src);throw Error("تعذّر فتح الصورة، أعد رفعها")}));
+ }
+ return pool.get(src)!;
+}
+export async function readImage(f:File){
+ if(!["image/png","image/webp","image/jpeg"].includes(f.type)||f.size>8000000)throw Error("اختر صورة PNG أو JPEG أو WebP حتى 8 ميغابايت");
+ const img=await createImageBitmap(f);
+ const c=document.createElement("canvas"),scale=Math.min(1,1000/Math.max(img.width,img.height));
+ c.width=img.width*scale;c.height=img.height*scale;c.getContext("2d")!.drawImage(img,0,0,c.width,c.height);img.close();
+ return c.toDataURL("image/webp",.84)
+}
+function code(ctx:CanvasRenderingContext2D,value:string,w:number,h:number,qr:boolean){
+ ctx.fillStyle="white";ctx.fillRect(0,0,w,h);ctx.fillStyle="#000";
+ if(qr){
+  const q=new QRCode(0,0);
+  if(!value||value.length>650)throw Error("راجع محتوى رمز QR");
+  q.addData(String.fromCharCode(...new TextEncoder().encode(value)));q.make();
+  const n=q.getModuleCount(),step=Math.min(w,h)/(n+8);
+  const scale=ctx.getTransform().a,sz=Math.floor(scale*step);
+  if(sz<1)throw Error("كبّر رمز QR");
+  ctx.translate(w/2,h/2);ctx.scale(1/scale,1/scale);
+  for(let r=0;r<n;r++)for(let c=0;c<n;c++)if(q.isDark(r,c))ctx.fillRect((c-n/2)*sz,(r-n/2)*sz,sz+.12,sz+.12);
+ }else{
+  const alphabet="0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ-. $/+%*";
+  const codes=[52,289,97,352,49,304,112,37,292,100,265,73,328,25,280,88,13,268,76,28,259,67,322,19,274,82,7,262,70,22,385,193,448,145,400,208,133,388,196,168,162,138,42,148];
+  if(!value||/[^0-9A-Z. $/+%\-]/.test(value))throw Error("باركود Code 39 يحتاج أرقاماً أو أحرفاً إنجليزية كبيرة");
+  const unit=w/((value.length+2)*13+20);let x=10*unit;
+  for(const ch of "*"+value+"*"){
+   const bits=codes[alphabet.indexOf(ch)];
+   for(let k=0;k<9;k++){const bar=unit*(bits&(256>>k)?2:1);if(k%2===0)ctx.fillRect(x,0,bar,h);x+=bar}
+   x+=unit
+  }
+ }
+}
+export function plan(d:Design,doc:Doc,s:SystemSettings){
+ return layout(d,doc,s,document.createElement("canvas").getContext("2d")!)
+}
+export async function paint(d:Design,p:Paper,s:SystemSettings,index:number,total:number,quality=4){
+ const {width:w,height:h}=p,c=document.createElement("canvas");
+ const scale=Math.min(quality,8000/h,Math.sqrt(12000000/(w*h)));
+ c.width=Math.round(w*scale);c.height=Math.round(h*scale);
+ const ctx=c.getContext("2d",{willReadFrequently:d.gray})!;ctx.scale(scale,scale);ctx.fillStyle="#fff";ctx.fillRect(0,0,w,h);
+ async function draw(src:string,width:number,height:number,fit:string){
+   const i=await image(src);
+   const m=Math.min(width/i.width,height/i.height);
+   if(fit==="تكرار"){
+    const size=width/4;
+    for(let x=0;x<4;x++)for(let y=0;y<height;y+=size)ctx.drawImage(i,x*size,y,size,size)
+   }else if(fit==="تمديد")ctx.drawImage(i,0,0,width,height);
+   else ctx.drawImage(i,(width-i.width*m)/2,(height-i.height*m)/2,i.width*m,i.height*m)
+ }
+ if(!d.ink&&(!index||!d.firstBg)){
+   ctx.save();ctx.fillStyle=d.background;
+   if(d.gradient){const g=ctx.createLinearGradient(0,0,w,h);g.addColorStop(0,d.background);g.addColorStop(1,d.gradient);ctx.fillStyle=g}
+   ctx.fillRect(0,0,w,h);ctx.globalAlpha=d.pictureAlpha;
+   if(d.picture)await draw(d.picture,w,h,d.pictureFit);ctx.restore()
+ }
+ const water=async()=>{
+   ctx.save();ctx.translate(w/2,h/2);ctx.rotate(d.waterAngle*Math.PI/180);ctx.globalAlpha=d.waterOpacity;
+   if(d.waterImage){ctx.translate(-w*.35,-h*.25);await draw(d.waterImage,w*.7,h*.5,"احتواء")}
+   else{ctx.fillStyle=d.accent;ctx.font="bold "+d.waterSize*.353+'px "'+d.font+'"';ctx.textAlign="center";ctx.fillText(d.watermark,0,0,w*.9)}
+   ctx.restore()
+ };
+ if(!d.waterFront)await water();
+ if(d.frame!=="بدون"){
+  ctx.save();ctx.strokeStyle=d.frameColor||d.accent;ctx.globalAlpha=d.frameOpacity;ctx.lineWidth=d.thick;
+  if(d.frame==="منقط")ctx.setLineDash([.4,1]);if(d.frame==="متقطع")ctx.setLineDash([3,2]);
+  for(let j=0;j<(d.frame==="ثلاثي"?3:d.frame==="مزدوج"?2:1);j++){
+   const a=d.edge+j*(d.frameGap+d.thick);ctx.beginPath();
+   if(d.sides.trim().split(/\s+/).length===4)ctx.roundRect(a,a,w-2*a,h-2*a,d.radius);
+   else for(const [side,x,y,u,v] of [["يمين",w-a,a,w-a,h-a],["يسار",a,a,a,h-a],["أعلى",a,a,w-a,a],["أسفل",a,h-a,w-a,h-a]] as const){
+    if(d.sides.includes(side)){ctx.moveTo(x,y);ctx.lineTo(u,v)}
+   }
+   ctx.stroke();
+   if(d.frame==="مزخرف"||d.frame==="زوايا")for(const x of [a,w-a])for(const y of [a,h-a]){
+    ctx.save();ctx.translate(x,y);ctx.scale(x===a?1:-1,y===a?1:-1);ctx.lineWidth=d.thick*3;
+    ctx.beginPath();ctx.moveTo(0,12);ctx.lineTo(0,0);ctx.lineTo(12,0);ctx.stroke();
+    if(d.frame==="مزخرف")ctx.strokeRect(1,1,3,3);ctx.restore()
+   }
+  }
+  ctx.restore()
+ }
+ for(const {b,x,y,w:width,h:height,lines,index:col} of p.boxes){
+   ctx.save();ctx.translate(x+width/2,y+height/2);ctx.rotate(b.angle*Math.PI/180);ctx.translate(-width/2,-height/2);
+   ctx.globalAlpha=b.opacity;ctx.lineWidth=b.line||.2;ctx.strokeStyle=b.stroke||d.accent;
+   if(b.shadow){ctx.shadowColor="#0004";ctx.shadowOffsetY=scale;ctx.shadowBlur=scale}
+   ctx.beginPath();
+   if(b.type==="ellipse")ctx.ellipse(width/2,height/2,width/2,height/2,0,0,Math.PI*2);
+   else ctx.roundRect(0,0,width,height,b.radius);
+   if(!d.ink&&(b.bg||b.heading)){ctx.fillStyle=b.heading?d.accent:b.bg;ctx.fill()}
+   if(col!==undefined){
+    ctx.strokeStyle=b.stroke||"#bac6d3";
+    if(b.rules==="كاملة")ctx.stroke();
+    else if(b.rules!=="بدون"){ctx.beginPath();ctx.moveTo(0,0);ctx.lineTo(b.rules==="أفقية"?width:0,b.rules==="أفقية"?0:height);ctx.stroke()}
+   }else if(b.stroke||["rect","ellipse"].includes(b.type))ctx.stroke();
+   if(["logo","image","signature","stamp"].includes(b.type)){
+     const src=b.src||s.logoUrl;if(src)await draw(src,width,height,b.fit)
+   }else if(b.type==="barcode"||b.type==="qr")code(ctx,lines[0],width,height,b.type==="qr");
+   else if(b.type==="line"||b.type==="arrow"){
+     ctx.beginPath();ctx.moveTo(0,height/2);ctx.lineTo(width,height/2);
+     if(b.type==="arrow"){ctx.lineTo(width-3,height/2-2);ctx.moveTo(width,height/2);ctx.lineTo(width-3,height/2+2)}
+     ctx.stroke()
+   }else if(!["ellipse","rect"].includes(b.type)){
+     ctx.font=font(b,d);ctx.direction=b.dir==="ltr"?"ltr":"rtl";ctx.textBaseline="middle";
+     ctx.fillStyle=d.ink?"#111":b.heading?"white":b.color||"#17283a";
+     ctx.textAlign=b.align as CanvasTextAlign;
+     const step=fontSize(b)*b.spacing,dx=b.align==="left"?b.pad:b.align==="center"?width/2:width-b.pad;
+     const start=b.vertical==="top"?b.pad:b.vertical==="bottom"?height-b.pad-lines.length*step:(height-lines.length*step)/2;
+     lines.forEach((t,j)=>{
+       const dy=start+step*(j+.5),max=Math.max(.1,width-b.pad*2);
+       ctx.fillText(t,dx,dy,max);
+       if(b.strike||b.underline){const length=Math.min(max,ctx.measureText(t).width);ctx.fillRect(dx-length*(b.align==="left"?0:b.align==="center"?.5:1),dy+(b.strike?0:fontSize(b)*.55),length,.2)}
+     })
+   }
+   ctx.restore()
+ }
+ if(d.waterFront)await water();
+ if(d.pageNumbers){ctx.font="3px Arial";ctx.textAlign="center";ctx.fillStyle="#4e5966";ctx.fillText((index+1)+" / "+total,w/2,h-d.bottom-1)}
+ if(d.gray){
+  const pixels=ctx.getImageData(0,0,c.width,c.height),a=pixels.data;
+  for(let i=0;i<a.length;i+=4)a[i]=a[i+1]=a[i+2]=Math.round(.299*a[i]+.587*a[i+1]+.114*a[i+2]);
+  ctx.putImageData(pixels,0,0)
+ }
+ return c
+}
+export function download(file:Blob,name:string){
+ const a=document.createElement("a");a.href=URL.createObjectURL(file);a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(a.href),60000)
+}
+export type Output="pdf"|"print"|"share"|"png";
+export async function output(d:Design,doc:Doc,s:SystemSettings,mode:Output,range="",copies=1){
+ await document.fonts.ready;
+ const {pages}=plan(d,doc,s);
+ const ids=pages.map((_,i)=>i).filter(i=>!range||range.split(",").some(seg=>{
+  const [start,end]=seg.split("-").map(Number);return i+1>=start&&i+1<=(end||start)
+ }));
+ if(!ids.length||!Number.isInteger(copies)||copies<1||copies>10)throw Error("راجع أرقام الصفحات والنسخ");
+ const name=doc.title.replace(/[^\p{L}0-9 _-]/gu,"").slice(0,80)||"Master";
+ const first=pages[ids[0]],size=(p:Paper)=>p.width>p.height?"landscape" as const:"portrait" as const;
+ const {jsPDF}=await import("jspdf");
+ const pdf=new jsPDF({unit:"mm",format:[first.width,first.height],orientation:size(first),compress:true});
+ let html='<html><head><style>@page{size:'+first.width+'mm '+first.height+'mm;margin:0}body{margin:0}img{display:block;max-width:100%;break-after:page}img:last-child{break-after:auto}</style></head><body>';
+ let count=0;
+ for(const i of ids){
+  const page=pages[i],canvas=await paint(d,page,s,i,pages.length,9);
+  if(mode==="png"){const blob=await new Promise<Blob|null>(res=>canvas.toBlob(res));if(blob)download(blob,name+"-"+(i+1)+".png");continue}
+  const url=canvas.toDataURL("image/jpeg",.97);
+  for(let copy=0;copy<copies;copy++){
+    if(mode==="print")html+='<img style="width:'+page.width+'mm;height:'+page.height+'mm" src="'+url+'">';
+    else {if(count++)pdf.addPage([page.width,page.height],size(page));pdf.addImage(url,"JPEG",0,0,page.width,page.height,"p"+i)}
+  }
+  canvas.width=0
+ }
+ if(mode==="png")return;
+ if(mode==="print"){
+  html+="</body></html>";
+  if(Capacitor.isNativePlatform())return native.printHtml({title:name,html});
+  const f=document.createElement("iframe");f.style.cssText="position:fixed;bottom:0;width:1px;height:1px;border:0";
+  f.onload=async()=>{await Promise.all(Array.from(f.contentDocument!.images).map(img=>img.decode()));f.contentWindow?.print();setTimeout(()=>f.remove(),60000)};
+  f.srcdoc=html;document.body.appendChild(f);return
+ }
+ const blob=pdf.output("blob"),fileName=name+".pdf";
+ const file=new File([blob],fileName,{type:"application/pdf"});
+ if(mode==="share"&&navigator.canShare?.({files:[file]}))return navigator.share({files:[file]});
+ if(Capacitor.isNativePlatform())await native.savePdfBase64({base64:pdf.output("datauristring").split(",")[1],fileName});
+ else download(blob,fileName);
+}

@@ -1,0 +1,68 @@
+.ps-studio{
+ --ink:#122d4a;--blue:#185ed4;--line:#dbe4ef;
+ color:var(--ink);background:white;display:flex;flex-direction:column;
+ border:1px solid var(--line);border-radius:18px;overflow:hidden;
+ font:14px/1.55 "Noto Sans Arabic",Tahoma,sans-serif;position:relative;
+ height:clamp(520px,82dvh,1100px);isolation:isolate
+}
+.ps-studio.ps-full{position:fixed;inset:0;z-index:2000;height:100dvh;width:100vw;border:0;border-radius:0;padding:env(safe-area-inset-top) 0 env(safe-area-inset-bottom)}
+.ps-studio :is(button,label),.ps-bar,.ps-strip,.ps-tools,.ps-caption,.ps-shade>div,.ps-studio .ps-file{
+ display:flex;align-items:center;gap:6px
+}
+.ps-studio :is(button,.ps-file){background:white;border:1px solid var(--line);border-radius:9px;min-height:37px;
+ font:600 13px/1.4 "Noto Sans Arabic",sans-serif;padding:6px 11px;cursor:pointer;white-space:nowrap;justify-content:center;flex:none}
+.ps-studio button:disabled{opacity:.45;cursor:default}
+.ps-studio button:focus-visible{outline:2px solid #619bef}
+.ps-studio .ps-bar{background:#102c50;color:white;padding:9px;flex:none;gap:4px;flex-wrap:wrap}
+.ps-bar strong{flex:1;min-width:52px;white-space:nowrap;text-overflow:ellipsis;overflow:hidden}
+.ps-studio .ps-bar button{color:white;background:#ffffff10;border:0;min-width:35px;padding:7px}
+.ps-studio .ps-bar button:hover,.ps-studio .ps-bar .ps-save{background:#2168e7}
+.ps-studio svg{width:18px;height:18px}
+.ps-strip{padding:6px 10px;overflow:auto;flex:none;border-bottom:1px solid var(--line);scrollbar-width:thin;scrollbar-color:#bbcde1 transparent}
+.ps-studio .ps-strip button{border:0;white-space:nowrap;flex:none}
+.ps-strip button small{font:600 11px Arial;color:#78899c}
+.ps-studio button[aria-pressed=true],.ps-studio button.ps-on{background:#e7f0ff;color:#164fae}
+.ps-studio .ps-sub{background:#f1f6fc}
+.ps-studio .ps-sub button{background:none;color:#405779;font-weight:600}
+.ps-studio .ps-sub button[aria-pressed=true]{background:white;box-shadow:0 1px 5px #2e547922;color:var(--blue)}
+.ps-studio .ps-context{background:#eef9fa;color:#096763;font-size:12px}
+.ps-context b{white-space:nowrap}
+.ps-tools{min-height:60px;max-height:160px;overflow:auto;flex-wrap:wrap;padding:10px;gap:8px;flex:none;border-bottom:1px solid var(--line)}
+.ps-tools label,.ps-context label{font-weight:600;font-size:12px;white-space:nowrap}
+.ps-studio .ps-tools :is(input:not([type=checkbox]),select,textarea){background:#f8fafc;font-size:14px;border:1px solid #ccd9ea;border-radius:8px;padding:6px;min-width:0;max-width:190px;min-height:37px}
+.ps-studio .ps-tools input[type=number]{width:80px;direction:ltr}
+.ps-studio .ps-tools input[type=color]{padding:2px!important;width:38px}
+.ps-tools input[type=file]{display:none}
+.ps-tools textarea{height:70px}
+.ps-tools input[type=checkbox]{accent-color:#155acc;width:17px;height:17px}
+.ps-studio .ps-tools button:hover,.ps-studio .ps-tools .ps-file:hover{background:#eef6ff;border-color:#89aff6}
+.ps-studio .ps-viewport{flex:1;min-height:0;background:#e3eaf2;overflow:auto;padding:0 clamp(12px,4vw,48px) 36px;overscroll-behavior:contain;direction:ltr;touch-action:pan-y pan-x}
+.ps-caption{font-size:12px;color:#435977;justify-content:center;direction:rtl;margin:14px auto;overflow-wrap:anywhere}
+.ps-paper{position:relative;margin:auto;box-shadow:0 4px 20px #102d521f;background:white;direction:rtl}
+.ps-ruler:before,.ps-ruler:after{content:"";position:absolute;top:-10px;left:0;width:100%;height:6px;background:repeating-linear-gradient(90deg,#7290ac 0 1px,transparent 1px var(--tick,10px))}
+.ps-ruler:after{top:0;left:-10px;height:100%;width:6px;background:repeating-linear-gradient(#7290ac 0 1px,transparent 1px var(--tick,10px))}
+.ps-guide,.ps-grid{position:absolute;pointer-events:none;border:1px dashed #4482d36b}
+.ps-grid{inset:0;background-image:linear-gradient(#276cb535 1px,transparent 1px),linear-gradient(90deg,#276cb535 1px,transparent 1px)}
+.ps-studio .ps-paper button.ps-hit,.ps-studio .ps-paper button.ps-handle{
+ position:absolute;min-height:0;min-width:0;padding:0;border:0;background:transparent;border-radius:0;cursor:move;touch-action:none;user-select:none
+}
+.ps-studio .ps-paper .ps-hit:hover,.ps-studio .ps-paper button.ps-picked{outline:1.5px solid #1679ea;outline-offset:-1px;background:#1679ea12}
+.ps-studio .ps-paper button.ps-handle{background:#0b63cc;border:2px solid white;width:19px;height:19px;border-radius:50%;transform:translate(-50%,-50%);cursor:nwse-resize;z-index:3}
+.ps-studio footer{justify-content:safe center;font:600 14px Arial}
+.ps-studio footer span{white-space:nowrap}
+.ps-notice,.ps-error{color:#7c4312;background:#fff3d6;padding:6px 12px;font-size:12px}
+.ps-error{position:absolute;top:0;right:0}
+.ps-shade{position:absolute;inset:0;background:#071d3880;display:grid;place-items:center;z-index:5}
+.ps-shade>div{flex-wrap:wrap;width:min(90%,360px);background:white;border-radius:16px;padding:20px}
+.ps-shade p{width:100%;padding-bottom:10px}
+@media(max-width:650px){
+ .ps-studio .ps-bar strong{display:none}
+ .ps-studio .ps-bar{justify-content:space-between;flex-wrap:nowrap;padding:6px;gap:2px}
+ .ps-studio .ps-bar button{min-width:30px;padding:5px}
+ .ps-studio .ps-bar .ps-save svg{display:none}
+ .ps-studio .ps-tools{flex-wrap:nowrap;max-height:108px;overflow-x:auto;scrollbar-width:thin}
+ .ps-studio .ps-tools>*{flex:none}
+ .ps-studio .ps-strip{padding:5px 7px;gap:4px}
+ .ps-studio .ps-strip button{padding-inline:9px}
+ .ps-studio .ps-caption{margin:10px auto}
+}

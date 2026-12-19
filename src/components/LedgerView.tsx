@@ -1,3 +1,5 @@
+import {output} from "../studio/paint";
+import {sale,sheetDoc} from "../studio/model";
 import {safeDocumentUrl} from "../lib/documentTemplates";
 import {approveCredit} from "../lib/clientAccounts";
 import {customerSources} from "../lib/sheetReferences";
@@ -1909,15 +1911,20 @@ ${folderCustomers
     if (!selectedCustomer || !window.confirm('هل تريد تفريغ جميع بنود القائمة الحسابية للزبون "' + selectedCustomer.name + '"؟')) return;
     setAccountingDraftRows([]); persistAccountingRows([]); setAccountingSelectedRow(0); showToast("تم تفريغ القائمة الحسابية.");
   };
+  const printDesign=(kind:"statement"|"sheets")=>accountEntityLabel==="المورد"?undefined:settings.documentTemplates?.print?.find(t=>t.documentKind===kind&&t.isDefault&&!t.archived)?.design;
   const handlePrintAccountingSheet = async () => {
     if (isAccountingPrinting) return; setIsAccountingPrinting(true);
-    try { await printElement("accounting-report-document", { title: "قائمة_حسابية_" + (selectedCustomer?.name || "زبون") }); }
+    try { const design=printDesign("sheets");
+      if(design&&selectedCustomer&&activeAccountingSheet){await output(design,sheetDoc(selectedCustomer,{...activeAccountingSheet,rows:accountingDraftRows,invoiceExtras:accountingInvoiceExtrasDraft}),settings,"print");return}
+      await printElement("accounting-report-document", { title: "قائمة_حسابية_" + (selectedCustomer?.name || "زبون") }); }
     catch (error) { console.error("Accounting sheet print failed:", error); showToast("تعذرت الطباعة. حاول مرة أخرى."); }
     finally { setIsAccountingPrinting(false); }
   };
   const handleExportAccountingSheetPDF = async () => {
     if (isAccountingExportingPDF) return; setIsAccountingExportingPDF(true);
-    try { await exportElementToPDF("accounting-report-document", { filename: "قائمة_حسابية_" + (selectedCustomer?.name || "زبون") }); showToast("تم تجهيز طلب حفظ PDF."); }
+    try { const design=printDesign("sheets");
+      if(design&&selectedCustomer&&activeAccountingSheet){await output(design,sheetDoc(selectedCustomer,{...activeAccountingSheet,rows:accountingDraftRows,invoiceExtras:accountingInvoiceExtrasDraft}),settings,"pdf");return}
+      await exportElementToPDF("accounting-report-document", { filename: "قائمة_حسابية_" + (selectedCustomer?.name || "زبون") }); showToast("تم تجهيز طلب حفظ PDF."); }
     catch (error) { console.error("Accounting sheet PDF export failed:", error); showToast("تعذر حفظ PDF. حاول مرة أخرى."); }
     finally { setIsAccountingExportingPDF(false); }
   };
@@ -2848,6 +2855,8 @@ ${folderCustomers
     if (isPrinting) return;
     setIsPrinting(true);
     try {
+      const design=printDesign("statement");
+      if(design&&currentInvoice){await output(design,{...sale(currentInvoice,selectedCustomer||undefined,products,true),title:"كشف حساب",reference:currentInvoice.displayName||currentInvoice.invoiceNumber},settings,"print");return}
       await printElement("paper-ledger", {
         title: `قائمة_حساب_${currentInvoice?.invoiceNumber || "فاتورة"}_${currentInvoice?.customerName || ""}`,
         onComplete: () => setIsPrinting(false),
@@ -2868,6 +2877,8 @@ ${folderCustomers
       // Pause slightly so all pages render flat and visible in the DOM during export
       await new Promise((resolve) => setTimeout(resolve, 80));
 
+      const design=printDesign("statement");
+      if(design&&currentInvoice){await output(design,{...sale(currentInvoice,selectedCustomer||undefined,products,true),title:"كشف حساب",reference:currentInvoice.displayName||currentInvoice.invoiceNumber},settings,"pdf");return}
       await exportElementToPDF("paper-ledger", {
         filename: `قائمة_حساب_${currentInvoice.invoiceNumber}_${currentInvoice.customerName || "عميل"}`,
         title: `قائمة حساب رقم ${currentInvoice.invoiceNumber} - ${currentInvoice.customerName || ""}`,

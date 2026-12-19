@@ -168,10 +168,15 @@ function ReceiptBrand({ settings }: { settings: SystemSettings }) {
   );
 }
 
+import {output} from "../studio/paint";
+import {receiptDoc} from "../studio/model";
+import Preview from "../studio/Preview";
 function ReceiptActions({
+  renderTemplate,
   elementId,
   fileName,
 }: {
+  renderTemplate?:(action:"print"|"pdf")=>Promise<unknown>;
   elementId: string;
   fileName: string;
 }) {
@@ -183,6 +188,7 @@ function ReceiptActions({
         type="button"
         onClick={() => {
           setIsPrinting(true);
+          if(renderTemplate){void renderTemplate("print").catch(()=>alert("تعذرت الطباعة")).finally(()=>setIsPrinting(false));return}
           printElement(elementId, { title: fileName, onComplete: () => setIsPrinting(false) });
           window.setTimeout(() => setIsPrinting(false), 2000);
         }}
@@ -196,7 +202,7 @@ function ReceiptActions({
         onClick={async () => {
           setIsExporting(true);
           try {
-            await exportElementToPDF(elementId, { filename: fileName });
+            if(renderTemplate)await renderTemplate("pdf");else await exportElementToPDF(elementId, { filename: fileName });
           } catch (error) {
             console.error("Receipt PDF export failed", error);
             alert("تعذر إنشاء ملف PDF.");
@@ -354,6 +360,9 @@ export default function PaymentsView({ customers, invoices, payments, folders, s
 
   const renderIndividualReceipt = () => {
     if (!selectedCustomer || !selectedPayment) return null;
+    const designs=settings.documentTemplates?.print?.filter(t=>t.design&&t.isDefault&&!t.archived);
+    const design=(designs?.find(t=>t.documentKind==="receipts")||designs?.find(t=>t.documentKind==="customerPayments"&&selectedPayment.invoiceId))?.design;
+    const doc=receiptDoc(selectedPayment);
     const receiptCode = selectedPayment.id.slice(-8).toUpperCase();
     return (
       <div className="space-y-3">
@@ -361,10 +370,10 @@ export default function PaymentsView({ customers, invoices, payments, folders, s
           <div className="flex items-center gap-2 text-sm font-extrabold text-slate-800">
             <ReceiptText className="h-5 w-5 text-[#a88c54]" /> وصل التسديد {paymentOrdinal(selectedPaymentIndex)}
           </div>
-          <ReceiptActions elementId="customer-payment-receipt" fileName={`وصل_تسديد_${selectedCustomer.name}_${receiptCode}`} />
+          <ReceiptActions renderTemplate={design?action=>output(design,doc,settings,action):undefined} elementId="customer-payment-receipt" fileName={`وصل_تسديد_${selectedCustomer.name}_${receiptCode}`} />
         </div>
         <div id="customer-payment-receipt">
-          <ReceiptShell settings={settings} title="وصل تسديد">
+          {design?<Preview design={design} doc={doc} settings={settings}/>:<ReceiptShell settings={settings} title="وصل تسديد">
             <div className="mb-4 grid grid-cols-1 gap-2 border border-slate-300 sm:grid-cols-3">
               <div className="p-3"><span className="text-xs text-slate-500">اسم العميل</span><p className="mt-1 font-extrabold">{selectedCustomer.name}</p></div>
               <div className="border-t border-slate-300 p-3 sm:border-r sm:border-t-0"><span className="text-xs text-slate-500">عنوان السكن</span><p className="mt-1 font-bold">{selectedCustomer.address || "غير مسجل"}</p></div>
@@ -392,7 +401,7 @@ export default function PaymentsView({ customers, invoices, payments, folders, s
               <div><p className="mb-8">توقيع المستلم</p><div className="border-t border-slate-500 pt-1">{settings.signaturePlaceholder || ""}</div></div>
               <div><p className="mb-8">توقيع العميل</p><div className="border-t border-slate-500 pt-1">{selectedCustomer.name}</div></div>
             </div>
-          </ReceiptShell>
+          </ReceiptShell>}
         </div>
       </div>
     );
