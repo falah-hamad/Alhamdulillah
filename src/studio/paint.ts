@@ -1,6 +1,6 @@
 import {Capacitor,registerPlugin} from "@capacitor/core";
 import QRCode from "./qr.js";
-import {font,fontSize,layout,type Paper} from "./layout";
+import {pads,font,fontSize,layout,type Paper} from "./layout";
 import {type Design,type Doc} from "./model";
 import type {SystemSettings} from "../types";
 const native=registerPlugin<{printHtml(o:{html:string;title:string}):Promise<void>;savePdfBase64(o:{base64:string;fileName:string}):Promise<unknown>}>("NativePrint");
@@ -100,27 +100,53 @@ export async function paint(d:Design,p:Paper,s:SystemSettings,index:number,total
    if(b.type==="ellipse")ctx.ellipse(width/2,height/2,width/2,height/2,0,0,Math.PI*2);
    else ctx.roundRect(0,0,width,height,b.radius);
    if(!d.ink&&(b.bg||b.heading)){ctx.fillStyle=b.heading?d.accent:b.bg;ctx.fill()}
+   if(b.borderStyle==="متقطع")ctx.setLineDash([2,1]);
+   if(b.borderStyle==="منقط")ctx.setLineDash([.4,.8]);
    if(col!==undefined){
     ctx.strokeStyle=b.stroke||"#bac6d3";
     if(b.rules==="كاملة")ctx.stroke();
     else if(b.rules!=="بدون"){ctx.beginPath();ctx.moveTo(0,0);ctx.lineTo(b.rules==="أفقية"?width:0,b.rules==="أفقية"?0:height);ctx.stroke()}
-   }else if(b.stroke||["rect","ellipse"].includes(b.type))ctx.stroke();
+   }else if((b.stroke||["rect","ellipse"].includes(b.type))&&!["line","arrow"].includes(b.type)){
+    if(!b.edges||b.edges==="يمين يسار أعلى أسفل"||b.type==="ellipse")ctx.stroke();
+    else{
+     ctx.beginPath();
+     for(const [key,x1,y1,x2,y2] of [["يمين",width,0,width,height],["يسار",0,0,0,height],["أعلى",0,0,width,0],["أسفل",0,height,width,height]] as const){
+      if(b.edges.includes(key)){ctx.moveTo(x1,y1);ctx.lineTo(x2,y2)}
+     }
+     ctx.stroke()
+    }
+    if(b.borderStyle==="مزدوج"&&width>3&&height>3)ctx.strokeRect(1,1,width-2,height-2)
+   }
    if(["logo","image","signature","stamp"].includes(b.type)){
      const src=b.src||s.logoUrl;if(src)await draw(src,width,height,b.fit,b.type==="logo"?b.align:"center")
    }else if(b.type==="barcode"||b.type==="qr")code(ctx,lines[0],width,height,b.type==="qr");
    else if(b.type==="line"||b.type==="arrow"){
      ctx.beginPath();ctx.moveTo(0,height/2);ctx.lineTo(width,height/2);
      if(b.type==="arrow"){ctx.lineTo(width-3,height/2-2);ctx.moveTo(width,height/2);ctx.lineTo(width-3,height/2+2)}
-     ctx.stroke()
+     ctx.stroke();
+     if(b.borderStyle==="مزدوج"){ctx.beginPath();ctx.moveTo(0,height/2+1);ctx.lineTo(width,height/2+1);ctx.stroke()}
    }else if(!["ellipse","rect"].includes(b.type)){
      ctx.font=font(b,d);ctx.direction=b.dir==="ltr"?"ltr":"rtl";ctx.textBaseline="middle";
-     ctx.fillStyle=d.ink?"#111":b.heading?"white":b.color||"#17283a";
-     ctx.textAlign=b.align as CanvasTextAlign;
-     const step=fontSize(b)*b.spacing,dx=b.align==="left"?b.pad:b.align==="center"?width/2:width-b.pad;
-     const start=b.vertical==="top"?b.pad:b.vertical==="bottom"?height-b.pad-lines.length*step:(height-lines.length*step)/2;
+     const ink=d.ink?"#111":b.color||(b.heading?"white":"#17283a");
+     const align=b.align==="justify"?"right":b.align;
+     ctx.textAlign=align as CanvasTextAlign;
+     if("letterSpacing" in ctx)ctx.letterSpacing=(b.tracking||0)+"px";
+     const [pl,pr,pt,pb]=pads(b);
+     const step=fontSize(b)*b.spacing+(b.paragraph||0),dx=align==="left"?pl:align==="center"?(pl+width-pr)/2:width-pr;
+     const textH=lines.length*step-(b.paragraph||0);
+     const start=b.vertical==="top"?pt:b.vertical==="bottom"?height-pb-textH:(height+pt-pb-textH)/2;
      lines.forEach((t,j)=>{
-       const dy=start+step*(j+.5),max=Math.max(.1,width-b.pad*2);
-       ctx.fillText(t,dx,dy,max);
+       const dy=start+step*j+fontSize(b)*b.spacing/2,max=Math.max(.1,width-pl-pr);
+       const length=Math.min(max,ctx.measureText(t).width);
+       const words=t.trim().split(/\s+/),justify=b.align==="justify"&&j<lines.length-1&&words.length>1;
+       const span=justify?max:length;
+       if(b.highlight){ctx.fillStyle=b.highlight;ctx.fillRect(dx-span*(align==="left"?0:align==="center"?.5:1),dy-fontSize(b)*.65,span,fontSize(b)*1.3)}
+       ctx.fillStyle=ink;
+       if(justify){
+        const gap=(max-words.reduce((n,v)=>n+ctx.measureText(v).width,0))/(words.length-1);
+        let at=dx;
+        for(const word of b.dir==="ltr"?words.reverse():words){ctx.fillText(word,at,dy);at-=ctx.measureText(word).width+gap}
+       }else ctx.fillText(t,dx,dy,max);
        if(b.strike||b.underline){const length=Math.min(max,ctx.measureText(t).width);ctx.fillRect(dx-length*(b.align==="left"?0:b.align==="center"?.5:1),dy+(b.strike?0:fontSize(b)*.55),length,.2)}
      })
    }

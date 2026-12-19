@@ -1,7 +1,7 @@
 import type { SystemSettings } from "../types";
 import {dimensions,values,column,type Block,type Design,type Doc,type Cell,type DataTable} from "./model";
 
-export type Box={b:Block;x:number;y:number;w:number;h:number;lines:string[];head?:boolean;index?:number};
+export type Box={b:Block;x:number;y:number;w:number;h:number;lines:string[];head?:boolean;index?:number;row?:number};
 export type Paper={width:number;height:number;boxes:Box[]};
 export const tables=["table","plan","payments","custom","totals"];
 export function source(b:Block,doc:Doc):DataTable{
@@ -39,6 +39,7 @@ export function wrap(text:string,w:number,measure:(s:string)=>number){
  }
  return out;
 }
+export const pads=(b:Block)=>[b.padLeft,b.padRight,b.padTop,b.padBottom].map(v=>v>=0?v:b.pad);
 export const fontSize=(b:Block)=>b.size*25.4/72;
 export const font=(b:Block,d:Design)=>(b.italic?"italic ":"")+(b.bold?"bold ":"")+fontSize(b)+'px "'+(b.font||d.font).replace(/["\\]/g,"")+'","DejaVu Sans",sans-serif';
 export function layout(d:Design,doc:Doc,s:SystemSettings,ctx:Pick<CanvasRenderingContext2D,"measureText"|"font">){
@@ -51,7 +52,8 @@ export function layout(d:Design,doc:Doc,s:SystemSettings,ctx:Pick<CanvasRenderin
  next();
  const enabled=(b:Block)=>!b.hidden&&({"دائماً":true,"عند الخصم":!!fields["الخصم"],"عند وجود دين":Number(fields["المتبقي"])>0,"عند السداد الكامل":fields["المتبقي"]===0,"عند التقسيط":!!doc.plan?.rows.length,"عند وجود تسديد":!!doc.payments?.rows.length}[b.condition]??true);
  const lines=(b:Block,t:string,w:number)=>{
-   ctx.font=font(b,d);return b.wrap?wrap(t,Math.max(w-b.pad*2,1),v=>ctx.measureText(v).width):t.split("\n");
+   ctx.font=font(b,d);const [l,r]=pads(b);
+   return b.wrap?wrap(t,Math.max(w-l-r,1),v=>ctx.measureText(v).width+Math.max(0,v.length-1)*(b.tracking||0)):t.split("\n");
  };
  const text=(b:Block)=>{
    if(b.type==="field"&&fields[b.text]==null&&b.hideBlank)return "";
@@ -79,7 +81,10 @@ export function layout(d:Design,doc:Doc,s:SystemSettings,ctx:Pick<CanvasRenderin
        const val=head?c.label||c.k:b.type==="totals"&&typeof v==="number"?amount(v):format(v,d);
        const cb={...b,size:c.size||b.size,bold:head||b.bold||c.bold,align:c.align,
         color:head?"#ffffff":c.color||b.color,bg:head?b.headColor||d.accent:c.fill||b.bg||(b.stripes&&idx%2?b.stripeColor:"")};
-       return {x:at,w:cw,b:cb,lines:lines(cb,val,cw),index:c.i,head};
+       for(const key of ["col:"+c.i,"row:"+idx,"cell:"+idx+":"+c.i]){
+         const style=b.styles?.[key];if(style)Object.assign(cb,Object.fromEntries(Object.entries(style).filter(([,v])=>!!v)))
+       }
+       return {x:at,w:cw,b:cb,lines:lines(cb,val,cw),index:c.i,head,row:idx};
      });
      if(b.merge&&idx>=0&&!head&&b.type==="custom"){
        const [r,col,count]=b.merge.split(",").map(Number);
@@ -129,7 +134,8 @@ export function layout(d:Design,doc:Doc,s:SystemSettings,ctx:Pick<CanvasRenderin
    if(isText&&!t&&b.hideBlank)return;
    if(["image","logo","signature","stamp"].includes(b.type)&&!b.src&&!(b.type==="logo"&&s.logoUrl))return;
    const l=isText?lines(b,t,w):[t],step=fontSize(b)*b.spacing;
-   const h=Math.max(b.h,isText?l.length*step+2*b.pad:0);
+   const [,,pt,pb]=pads(b);
+   const h=Math.max(b.h,isText?l.length*step+pt+pb+Math.max(0,l.length-1)*(b.paragraph||0):0);
    if(fixed){
      const at=b.placement==="footer"?height-d.bottom-b.h-b.y:d.top+b.y;
      if(at<0||at+h>height)warnings.add("عنصر ثابت خارج الورقة");
@@ -138,9 +144,9 @@ export function layout(d:Design,doc:Doc,s:SystemSettings,ctx:Pick<CanvasRenderin
    }
    if(y+h>bottom&&y>top)next();
    if(h>bottom-top&&isText){
-     const count=Math.floor((bottom-top-2*b.pad)/step);
+     const count=Math.floor((bottom-top-pt-pb)/(step+(b.paragraph||0)));
      if(count<1)throw Error("النص يتجاوز حجم الورقة");
-     while(l.length){const ls=l.splice(0,count),part=ls.length*step+2*b.pad;page.boxes.push({b,x,y,w,h:part,lines:ls});y+=part;if(l.length)next()}
+     while(l.length){const ls=l.splice(0,count),part=ls.length*(step+(b.paragraph||0))+pt+pb;page.boxes.push({b,x,y,w,h:part,lines:ls});y+=part;if(l.length)next()}
    }else{
      if(h>bottom-top)warnings.add("ارتفاع عنصر أكبر من الصفحة");
      page.boxes.push({b,x,y,w,h,lines:l});y+=h
@@ -148,13 +154,25 @@ export function layout(d:Design,doc:Doc,s:SystemSettings,ctx:Pick<CanvasRenderin
    y+=b.gap
  }
  const active=d.blocks.filter(enabled);
- for(const b of active)if(b.placement==="flow"||tables.includes(b.type))element(b,false);
+ for(const b of active)if(b.placement==="flow"||b.placement==="free"||tables.includes(b.type))element(b,false);
  if(d.auto&&pages.length){
    const last=pages.at(-1)!;last.height=Math.min(height,Math.max(40,y+d.bottom+Math.max(d.footer,d.pageNumbers?6:0)));
  }
  for(const [i,p] of pages.entries()){
    page=p;
-   for(const b of active)if(b.placement!=="flow"&&!tables.includes(b.type)&&
+   for(const a of active){
+    if(a.placement!=="free"&&!(tables.includes(a.type)&&a.placement==="fixed"))continue;
+    if(i&&pages[i-1].boxes.some(q=>q.b.id===a.id))continue;
+    const group=p.boxes.filter(q=>q.b.id===a.id);
+    if(!group.length)continue;
+    const dy=d.top+a.y-group[0].y;
+    for(const box of group){
+     box.y+=dy;
+     if(d.auto)p.height=Math.min(height,Math.max(p.height,box.y+box.h+d.bottom+d.footer));
+     if(box.y<0||box.y+box.h>p.height+.01)warnings.add("عنصر خارج الورقة، راجع موقعه")
+    }
+   }
+   for(const b of active)if(b.placement!=="flow"&&b.placement!=="free"&&!tables.includes(b.type)&&
      (b.repeat==="الكل"||b.repeat==="الأولى"&&!i||b.repeat==="الأخيرة"&&i===pages.length-1||b.repeat==="محددة"&&b.page===i+1)){
       element(b,true);const q=p.boxes.at(-1);if(q?.b===b&&b.placement==="footer")q.y-=height-p.height;
    }

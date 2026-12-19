@@ -15,8 +15,10 @@ export const kinds={text:"نص",field:"حقل",table:"جدول البنود",cus
 export type ElementKind=keyof typeof kinds;
 export const uid=()=>crypto.randomUUID();
 export const column=()=>({order:-1,label:"",width:1,hidden:false,align:"center",color:"",fill:"",bold:false,size:0});
+export const cellStyle=()=>({bg:"",color:"",align:"",size:0,bold:false});
 export function block(type:ElementKind,text="",placement="flow"){
- return {id:uid(),type,text,placement,x:0,y:0,w:100,h:10,angle:0,gap:2,align:"right",vertical:"middle",size:11,font:"",bold:false,italic:false,underline:false,strike:false,dir:"rtl",color:"",bg:"",stroke:"",line:0.3,radius:0,pad:1,spacing:1.45,opacity:1,shadow:false,src:"",locked:false,hidden:false,group:"",condition:"دائماً",hideBlank:true,repeat:"الأولى",page:1,columns:{} as Record<string,ReturnType<typeof column>>,header:true,repeatHeader:true,stripes:true,headColor:"",stripeColor:"#f1f5fb",rules:"كاملة",row:8,headerHeight:9,minimum:0,layout:"عمودي",only:"",merge:"",customCSS:"",html:"",fit:"احتواء",prefix:"",suffix:"",wrap:true,heading:false};
+ return {id:uid(),type,text,placement,ratio:false,borderStyle:"متصل",edges:"يمين يسار أعلى أسفل",tracking:0,paragraph:0,highlight:"",
+ padLeft:-1,padRight:-1,padTop:-1,padBottom:-1,styles:{} as Record<string,ReturnType<typeof cellStyle>>,x:0,y:0,w:100,h:10,angle:0,gap:2,align:"right",vertical:"middle",size:11,font:"",bold:false,italic:false,underline:false,strike:false,dir:"rtl",color:"",bg:"",stroke:"",line:0.3,radius:0,pad:1,spacing:1.45,opacity:1,shadow:false,src:"",locked:false,hidden:false,group:"",condition:"دائماً",hideBlank:true,repeat:"الأولى",page:1,columns:{} as Record<string,ReturnType<typeof column>>,header:true,repeatHeader:true,stripes:true,headColor:"",stripeColor:"#f1f5fb",rules:"كاملة",row:8,headerHeight:9,minimum:0,layout:"عمودي",only:"",merge:"",customCSS:"",html:"",fit:"احتواء",prefix:"",suffix:"",wrap:true,heading:false};
 }
 export type Block=ReturnType<typeof block>;
 export function design(){
@@ -127,6 +129,9 @@ export function parseDesign(raw:string):Design{
    if(!r||!Object.hasOwn(kinds,r.type)||!r.id||typeof r.id!=="string"||ids.has(r.id))throw Error("عنصر غير صالح");
    ids.add(r.id);const b=read(block(r.type),r);
    for(const k of Object.keys(r.columns||{}))if(/^\d{1,3}$/.test(k))b.columns[k]=read(column(),r.columns[k]);
+   for(const k of Object.keys(r.styles||{}))if(/^(row|col|cell):-?\d{1,6}(:\d{1,4})?$/.test(k)){
+    const a=read(cellStyle(),r.styles[k]);if(a.size<0||a.size>100)throw Error("راجع حجم الخط");b.styles[k]=a;
+   }
    if(b.size<4||b.spacing<.8||b.row<1||b.h<0||b.pad<0||b.minimum>200||b.w<1||b.w>100||b.line<0||b.radius<0)throw Error("راجع أبعاد العنصر");
    return b
  });

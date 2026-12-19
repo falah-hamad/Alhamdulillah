@@ -1,6 +1,10 @@
+import {bounds,translate,handles,resizeBox,units,contexts,type Rect} from "./geometry";
+import {Glyph,group,officeTabs,labelOf} from "./Commands";
+import {cellStyle} from "./model";
+import {Move,RotateCw,Paintbrush} from "lucide-react";
 import {createPortal} from "react-dom";
 import Toolbox,{Rail,icons} from "./Toolbox";
-type Panel="main"|"add"|"look"|"layers"|"all"|"detail";
+type Panel="context"|"all"|"detail";
 import React,{useEffect,useRef,useState} from "react";
 import {Undo2,Redo2,Save,Eye,FileText,ImagePlus,Table2,Receipt,User,Type,Braces,QrCode,PenLine,EyeOff,Lock,Unlock,LayoutGrid,Plus,Palette,Layers,Search,ChevronUp,ChevronDown,Printer,X,Maximize2,Minimize2} from "lucide-react";
 import {block,column,dimensions,fonts,kinds,palettes,papers,parseDesign,preset,resize,sample,uid,values,type Block,type Design,type Doc,type ElementKind} from "./model";
@@ -24,7 +28,7 @@ function NumberTool({v,min,max,step,fn}:{v:number;min:number;max:number;step:num
 const clone=(b:Block)=>({...b,id:uid(),group:""});
 const moneyFields=["الإجمالي","المسدّد","المتبقي","الصافي","قبل الخصم","الخصم","الكمية","عدد البنود","دفعة مقدمة"];
 function initialDesign(t:PrintTemplate,k:PrintKind){
- if(t.design)return t.design;
+ if(t.design)return {...t.design,blocks:t.design.blocks.map(a=>({...block(a.type),...a}))};
  const d=preset(k,t.color==="green"?"زمرد":t.color==="gray"?"كلاسيكي":"ماستر");
  if(t.title)d.blocks.find(b=>b.heading)!.text=t.title+" {{الرقم}}";
  if(t.footer)d.blocks.at(-1)!.text=t.footer;
@@ -47,11 +51,13 @@ export function Sheet({d,settings,page,index,count}: {d:Design;settings:SystemSe
 export default function Studio({kind,settings,account,initial,documents,docId,close,save}:Props){
  const saved=settings.documentTemplates?.print||[],key="master-studio:"+JSON.stringify([account||"local",kind]);
  const [t,setT]=useState(initial),[d,set]=useState<Design>(()=>initialDesign(initial,kind));
- const [tab,main]=useState<Tab>("ملف"),[sub,section]=useState(initial.id?"الحفظ":"جديد");
+ const [tab,main]=useState<Tab>("التنسيق"),[sub,section]=useState(initial.id?"الحفظ":"جديد");
  const [ids,select]=useState<string[]>([]),[multi,multiple]=useState(false),[col,pickCol]=useState(0);
  const [docKey,pickDoc]=useState(docId||"demo"),[zoom,scale]=useState(100),[page,flip]=useState(0);
+ const [target,focusGroup]=useState("");
+ const [tool,setTool]=useState(""),[row,setRow]=useState(0);
  const [open,expand]=useState(true),[preview,view]=useState(false),[full,maximize]=useState(true);
- const [panel,setPanel]=useState<Panel>("main"),[query,setQuery]=useState("");
+ const [panel,setPanel]=useState<Panel>("detail"),[query,setQuery]=useState("");
  useEffect(()=>{
   if(!full)return;
   const old=document.body.style.overflow;
@@ -87,38 +93,30 @@ export default function Studio({kind,settings,account,initial,documents,docId,cl
   undo.current=[...undo.current.slice(-39),d];redo.current=[];set(next);mark(true);status("")
  }
  function moveHistory(back=true){
-  const a=back?undo:redo,b=back?redo:undo,v=a.current.pop();if(v){b.current.push(d);set(v);mark(true)}
+  const a=back?undo:redo,b=back?redo:undo,v=a.current.pop();if(v){b.current.push(d);set(v);select(ids.filter(id=>v.blocks.some(x=>x.id===id)));mark(true)}
  }
  function patch(x:Partial<Design>){change({...d,...x})}
  function update(x:Partial<Block>,target=ids){
   patch({blocks:d.blocks.map((b:Block)=>target.includes(b.id)&&(!b.locked||"locked" in x||"hidden" in x)?{...b,...x}:b)})
  }
  function nav(name:Tab,part=tabs[name][0]){
-  setPanel("detail");main(name);section(part);expand(true);view(false);
+  focusGroup("");setPanel("detail");main(name);section(part);expand(true);view(false);
   multiple(false);
  }
- function choose(b:Block,columnIndex?:number){
-  pickCol(columnIndex??0);
-  if(multi){select(ids.includes(b.id)?ids.filter((id:string)=>id!==b.id):[b.id,...ids]);return}
-  select(b.group?d.blocks.filter((x:Block)=>x.group===b.group).map((x:Block)=>x.id):[b.id]);
-  if(b.locked)nav("الترتيب والطبقات","قفل وإخفاء");
-  else if(b.type==="totals")nav("الإجماليات","نمط العرض");
-  else if(tables.includes(b.type))nav("الجداول",columnIndex===undefined?"إنشاء الجدول":"الأعمدة");
-  else if(["text","field"].includes(b.type))nav("التنسيق","الخط");
-  else if(["stamp","signature","logo","image"].includes(b.type))nav("إدراج","الصور");
-  else nav("الترتيب والطبقات","الموقع والأبعاد")
+ function choose(b:Block,columnIndex?:number,rowIndex?:number){
+  focusGroup("");pickCol(columnIndex??0);setRow(rowIndex??0);
+  const groupIds=b.group?d.blocks.filter(x=>x.group===b.group).map(x=>x.id):[b.id];
+  const next=multi?(ids.includes(b.id)?ids.filter(id=>!groupIds.includes(id)):[...groupIds,...ids]):groupIds;
+  select(next);expand(true);setTool(rowIndex!==undefined&&b.type!=="totals"?"تنسيق الخلية":"");
+  setPanel(next.length?"context":"detail")
  }
  function chooseAfterInsert(b:Block){
-  select([b.id]);
-  if(tables.includes(b.type))nav("الجداول","الأعمدة");
-  else if(b.type==="text"||b.type==="field")nav("التنسيق","الخط");
-  else if(["stamp","signature","logo","image"].includes(b.type))nav("إدراج","الصور");
-  else if(b.type==="break")setPanel("layers");
-  else nav("الترتيب والطبقات","الموقع والأبعاد")
+  focusGroup("");select([b.id]);setRow(0);setTool(b.type==="custom"?"تخطيط الجدول":"");setPanel("context");expand(true)
  }
  function add(type:ElementKind,text="",extra:Partial<Block>={}){
-  const b={...block(type,text),...extra};const blocks=[...d.blocks,b];
+  const b={...block(type,text),...(["text","field"].includes(type)?{w:65,x:inside*.35}:{}),...extra};const blocks=[...d.blocks,b];
   patch({blocks});multiple(false);chooseAfterInsert(b);pickCol(0);
+  requestAnimationFrame(()=>area.current?.querySelector?.(".ps-picked")?.scrollIntoView({block:"nearest",inline:"nearest"}));
   try{const p=plan({...d,blocks},doc,settings).pages;const at=p.findIndex(q=>q.boxes.some(r=>r.b.id===b.id));flip(at<0?p.length-1:at)}catch{}
  }
  function replace(next:Design,meta:PrintTemplate){
@@ -139,13 +137,13 @@ export default function Studio({kind,settings,account,initial,documents,docId,cl
   if(local(":history",JSON.stringify(old)))history(old)
  }
  const print=(mode:Output,test=false)=>run(()=>output(d,test?sample():doc,settings,mode,range,copies));
- const button=(label:string,fn:()=>unknown,active=false,disabled=false)=><button key={label} disabled={disabled||busy} type="button" className={active?"ps-on":""} onClick={()=>void fn()}>{label}</button>;
+ const button=(label:string,fn:()=>unknown,active=false,disabled=false)=><button key={label} disabled={disabled||busy} type="button" className={active?"ps-on":""} onClick={()=>void fn()}><Glyph name={label}/>{label}</button>;
  const toggle=(label:string,v:boolean,fn:(b:boolean)=>void)=><label key={label}><input type="checkbox" checked={!!v} onChange={e=>fn(e.target.checked)}/>{label}</label>;
  const list=(label:string,v:string,items:string[],fn:(s:string)=>void)=><label key={label}>{label}<select value={v} onChange={e=>fn(e.target.value)}>{items.map(x=><option key={x} value={x}>{x||"تلقائي"}</option>)}</select></label>;
  const input=(label:string,v:string,fn:(s:string)=>void)=><label key={label}>{label}<input value={v} onChange={e=>fn(e.target.value)}/></label>;
  const num=(label:string,v:number,fn:(n:number)=>void,min=0,max=500,step=.5)=><label key={label}>{label}<NumberTool v={v} min={min} max={max} step={step} fn={fn}/></label>;
  const color=(label:string,v:string,fn:(s:string)=>void)=><label key={label}>{label}<input type="color" value={v||d.accent} onChange={e=>fn(e.target.value)}/></label>;
- const upload=(label:string,fn:(s:string)=>void,json=false)=><label key={label} className="ps-file">{label}<input type="file" accept={json?".json":"image/png,image/jpeg,image/webp"} onChange={e=>{const f=e.target.files?.[0];e.target.value="";if(f)void run(async()=>{if(f.size>8000000)throw Error("حجم الملف كبير");fn(json?await f.text():await readImage(f))})}}/></label>;
+ const upload=(label:string,fn:(s:string)=>void,json=false)=><label key={label} className="ps-file"><Glyph name={label}/>{label}<input type="file" accept={json?".json":"image/png,image/jpeg,image/webp"} onChange={e=>{const f=e.target.files?.[0];e.target.value="";if(f)void run(async()=>{if(f.size>8000000)throw Error("حجم الملف كبير");fn(json?await f.text():await readImage(f))})}}/></label>;
  const factor=({mm:1,cm:10,inch:25.4,px:25.4/96} as Record<string,number>)[unit];
  const dim=(label:string,k:keyof Design,min=0,max=100)=>num(label+" "+unit,Number(d[k])/factor,n=>patch({[k]:n*factor}),min/factor,max/factor,1/factor);
  const dp=(label:string,k:keyof Design)=>toggle(label,!!d[k],v=>patch({[k]:v}));
@@ -158,10 +156,10 @@ export default function Studio({kind,settings,account,initial,documents,docId,cl
  const position=selected&&<>
    {bn("العرض %","w",1)}{bn("الإزاحة من اليسار","x",-inside,inside)}
    {!isTable&&<>{bn("الارتفاع","h",1,500)}{bn("الدوران","angle",-180,180)}
-   <select value={selected.placement} onChange={e=>update({placement:e.target.value})}><option value="flow">متدفق</option><option value="fixed">ثابت من الأعلى</option><option value="footer">ثابت من الأسفل</option></select>
+   <select value={selected.placement} onChange={e=>update({placement:e.target.value})}><option value="free">حر</option><option value="flow">متدفق</option><option value="fixed">ثابت من الأعلى</option><option value="footer">ثابت من الأسفل</option></select>
    {selected.placement!=="flow"&&<>{bn("الإزاحة الرأسية","y",-50,paperH)}{list("الظهور",selected.repeat,["الأولى","الكل","الأخيرة","محددة"],repeat=>update({repeat}))}{selected.repeat==="محددة"&&bn("صفحة","page",1,250,1)}</>}</>}
    {bn("مسافة بعده","gap")}</>;
- const fieldEdit=selected&&<>
+ const fieldEdit=selected&&ids.length===1&&["text","field","qr","barcode"].includes(selected.type)&&<>
    {selected.type==="text"?<label>المحتوى<textarea value={selected.text} onChange={e=>update({text:e.target.value})}/></label>:input(selected.type==="field"?"اسم الحقل":"المحتوى",selected.text,text=>update({text}))}
    {input("قبل",selected.prefix,prefix=>update({prefix}))}{input("بعد",selected.suffix,suffix=>update({suffix}))}
    {list("إدراج قيمة","",["",...Object.keys(data)],v=>v&&update({text:selected.type==="field"?v:selected.text+"{{"+v+"}}"}))}
@@ -169,18 +167,18 @@ export default function Studio({kind,settings,account,initial,documents,docId,cl
  const formatting=selected&&<>{list("الخط",selected.font,["",...fonts],font=>update({font}))}{bn("حجم الخط","size",4,100)}{bc("لون الخط","color")}{bp("عريض","bold")}{bp("مائل","italic")}{bp("تسطير","underline")}{bp("شطب","strike")}</>;
  const looks=<>{bc("الخلفية","bg")}{bc("الحدود","stroke")}{bn("السماكة","line",.05,5,.1)}{bn("الزوايا","radius")}{bn("الشفافية","opacity",0,1,.05)}{bp("ظل","shadow")}{button("شفاف",()=>update({bg:"",stroke:"",heading:false}))}</>;
  const align=selected&&<>{["يمين","وسط","يسار"].map((k,i)=>button(k,()=>update({align:["right","center","left"][i]})))}{list("الاتجاه",selected.dir,["rtl","ltr"],dir=>update({dir}))}<select value={selected.vertical} onChange={e=>update({vertical:e.target.value})}><option value="top">أعلى</option><option value="middle">وسط</option><option value="bottom">أسفل</option></select></>;
- const need=<>{button("اختيار عنصر من القائمة",()=>dockTo("layers"))}{button("إضافة عنصر جديد",()=>dockTo("add"))}</>;
+ const need=<>{button("اختيار عنصر من القائمة",()=>nav("الترتيب والطبقات"))}{button("إضافة عنصر جديد",()=>nav("إدراج"))}</>;
  function reorder(offset:number){
   if(!selected||selected.locked)return;
   const arr=[...d.blocks],i=arr.indexOf(selected);arr.splice(i,1);arr.splice(limit(i+offset,0,arr.length),0,selected);patch({blocks:arr})
  }
  const layerTools=<>{button("تقديم",()=>reorder(1))}{button("تأخير",()=>reorder(-1))}{button("للمقدمة",()=>reorder(999))}{button("للخلف",()=>reorder(-999))}</>;
- function tableTools(){
+ function tableTools(sub:string){
    if((!selected||!isTable)&&sub!=="إنشاء الجدول")return <><span>اختر الجدول الذي تريد تعديله</span>{d.blocks.filter(a=>tables.includes(a.type)).map((a,i)=>button(kinds[a.type]+" "+(i+1),()=>{select([a.id]);pickCol(0);locate(a)}))}{button("إضافة جدول",()=>nav("الجداول"))}</>;
    if(!selected||!isTable||sub==="إنشاء الجدول")return <>{insert("table")}{insert("custom","جدول مخصص","البيان|القيمة\nنص|100")}{insert("payments")}{insert("plan")}{insert("totals")}</>;
    const a=selected,src=source(a,doc),idx=Math.min(col,Math.max(0,src.headers.length-1));
    const columnData={...column(),...a.columns[idx]};
-   const changeCol=(x:Partial<typeof columnData>)=>update({columns:{...a.columns,[idx]:{...columnData,...x}}});
+   const changeCol=(x:Partial<typeof columnData>)=>update({columns:{...a.columns,[idx]:{...columnData,...x}}},[a.id]);
    const picker=<select aria-label="العمود" value={idx} onChange={e=>pickCol(+e.target.value)}>{src.headers.map((v,i)=><option key={i} value={i}>{v}</option>)}</select>;
    const order=src.headers.map((_,i)=>i).sort((i,j)=>{const rank=(k:number)=>a.columns[k]?.order>=0?a.columns[k].order:k;return rank(i)-rank(j)});
    const moveColumn=(delta:number)=>{
@@ -226,7 +224,7 @@ export default function Studio({kind,settings,account,initial,documents,docId,cl
    const b={...block("logo"),src,h:20,align:"center"};
    patch({blocks:[b,...d.blocks]});select([b.id])
   }
-  flip(0);nav("رأس المستند","الشعار");
+  flip(0);setTool("");setPanel("context");
   requestAnimationFrame(()=>area.current?.scrollTo?.(0,0))
  }
  const logoUpload=upload(logo?.src||logo&&settings.logoUrl?"تبديل الشعار":"رفع الشعار",putLogo);
@@ -236,7 +234,7 @@ export default function Studio({kind,settings,account,initial,documents,docId,cl
  function applyColor(v:string,ink=false){
   patch({accent:v,ink,blocks:d.blocks.map(a=>({...a,color:a.color===d.accent?v:a.color,headColor:a.headColor===d.accent?v:a.headColor}))})
  }
- const controls=()=>{
+ const controls=(tab:Tab,sub:string)=>{
  const n=tabNames.indexOf(tab),i=tabs[tab as Tab].indexOf(sub);
  if(n===0){
    if(i===0)return <>{["فارغ",...Object.keys(palettes),"حراري 58","حراري 80"].map(name=>button(name,()=>replace(preset(kind,name),{...defaultPrintTemplate,name:"تصميم "+name})))}</>;
@@ -286,19 +284,19 @@ export default function Studio({kind,settings,account,initial,documents,docId,cl
  if(n===5){
    if(i===0)return <>{logoUpload}{!!settings.logoUrl&&button("شعار المؤسسة",()=>putLogo(""))}
     {logo&&button(logo.hidden?"إظهار الشعار":"إخفاء الشعار",()=>update({hidden:!logo.hidden},[logo.id]))}
-    {logo&&button("تعديل الحجم والموقع",()=>{multiple(false);select([logo.id]);nav("الترتيب والطبقات","الموقع والأبعاد")})}
+    {logo&&button("تعديل الحجم والموقع",()=>{multiple(false);select([logo.id]);setPanel("context")})}
     {logo&&["يمين","وسط","يسار"].map((k,i)=>button(k,()=>update({align:["right","center","left"][i]},[logo.id]),logo.align===["right","center","left"][i]))}</>;
    if(i===5||i===6)return <>{dim("حجز مساحة الرأس","head")}{selected?<>{button("تثبيت كرأس متكرر",()=>update({placement:"fixed",repeat:"الكل"}))}{align}{position}</>:need}</>;
-   return <>{fields([[],["المؤسسة","وصف النشاط"],["هاتف المؤسسة","عنوان المؤسسة"],[],["العنوان","الرقم"]][i])}{insert("text","نص "+sub,sub)}{fieldEdit}</>
+   return <>{fields([[],["المؤسسة","وصف النشاط"],["هاتف المؤسسة","عنوان المؤسسة"],[],["العنوان","الرقم"]][i])}{insert("text","نص "+sub,sub)}</>
  }
- if(n===6)return <>{fields([["الطرف","رقم العميل","هاتف العميل","عنوان العميل","الكفيل"],["الطرف","هاتف المورد","عنوان المورد"],["الرقم","التاريخ","الاستحقاق","العنوان"],["حالة السداد","طريقة الدفع","نوع البيع"],["الموظف"],["نقطة البيع","الفرع","المخزن"],Object.keys(data)][i])}{insert("text","نص مخصص",sub)}{fieldEdit}</>;
- if(n===7)return tableTools();
+ if(n===6)return <>{fields([["الطرف","رقم العميل","هاتف العميل","عنوان العميل","الكفيل"],["الطرف","هاتف المورد","عنوان المورد"],["الرقم","التاريخ","الاستحقاق","العنوان"],["حالة السداد","طريقة الدفع","نوع البيع"],["الموظف"],["نقطة البيع","الفرع","المخزن"],Object.keys(data)][i])}{insert("text","نص مخصص",sub)}</>;
+ if(n===7)return tableTools(sub);
  if(n===8){
-   if(i===6)return <>{insert("totals")}{selected?.type==="totals"&&<>{list("النمط",selected.layout,["عمودي","أفقي"],layout=>update({layout}))}{(doc.totals||[]).map(([k])=>toggle(k,!selected.only||selected.only.split("|").includes(k),v=>{const arr=selected.only?selected.only.split("|"):(doc.totals||[]).map(([s])=>s);update({only:v?[...arr,k].join("|"):arr.filter((s:string)=>s!==k).join("|")||"—"})}))}{position}</>}</>;
+   if(i===6)return <>{selected?.type!=="totals"&&insert("totals")}{selected?.type==="totals"&&<>{list("النمط",selected.layout,["عمودي","أفقي"],layout=>update({layout}))}{(doc.totals||[]).map(([k])=>toggle(k,!selected.only||selected.only.split("|").includes(k),v=>{const arr=selected.only?selected.only.split("|"):(doc.totals||[]).map(([s])=>s);update({only:v?[...arr,k].join("|"):arr.filter((s:string)=>s!==k).join("|")||"—"})}))}{position}</>}</>;
    if(i===7)return selected?<>{formatting}{looks}</>:need;
-   return <>{insert("totals")}{fields([moneyFields,["الخصم","قبل الخصم","الصافي"],["الضريبة","النقل","التوصيل"],["المسدّد","دفعة مقدمة","المتبقي"],["الرصيد السابق","الرصيد الكلي","المتبقي"],["تفقيط الإجمالي","تفقيط المتبقي"]][i])}{i===2&&insert("text","بيان إضافي","ملاحظات التوصيل")}{dp("إخفاء الأصفار","hideZero")}</>
+   return <>{i===0&&insert("totals")}{fields([moneyFields,["الخصم","قبل الخصم","الصافي"],["الضريبة","النقل","التوصيل"],["المسدّد","دفعة مقدمة","المتبقي"],["الرصيد السابق","الرصيد الكلي","المتبقي"],["تفقيط الإجمالي","تفقيط المتبقي"]][i])}{i===2&&insert("text","بيان إضافي","ملاحظات التوصيل")}{dp("إخفاء الأصفار","hideZero")}</>
  }
- if(n===9)return <>{i===0?insert("payments"):i<3?insert("plan"):fields(["حالة السداد","عدد الأقساط","المسدّد","المتبقي","الاستحقاق"])}{button("تخصيص الأعمدة",()=>nav("الجداول","الأعمدة"))}{selected&&position}</>;
+ if(n===9)return <>{i===0?insert("payments"):i<3?insert("plan"):fields(["حالة السداد","عدد الأقساط","المسدّد","المتبقي","الاستحقاق"])}{button("تخصيص الأعمدة",()=>{if(isTable){setPanel("context");setTool("تخطيط الجدول")}else status("حدّد الجدول من الورقة أولاً")})}{selected&&position}</>;
  if(n===10){
   if(i===2||i===3)return <>{imageTools}{["البائع","المشتري","المحاسب","المستلم"].map(v=>insert("text","توقيع "+v,"توقيع "+v+"  ................"))}</>;
   if(i===5)return <>{dp("رقم الصفحة من الإجمالي","pageNumbers")}{dim("ارتفاع التذييل","footer")}</>;
@@ -336,32 +334,96 @@ export default function Studio({kind,settings,account,initial,documents,docId,cl
  return <>{picker}{num("النسخ",copies,copyCount,1,10,1)}{input("الصفحات 1-3,5",range,setRange)}{dp("رمادي","gray")}{defaults}
  {button("إعداد الطابعة والطباعة",()=>print("print"))}{button("اختبار",()=>print("print",true))}{button("PDF",()=>print("pdf"))}{button("PNG",()=>print("png"))}{button("مشاركة",()=>print("share"))}</>
  };
- function drag(e:React.PointerEvent<HTMLButtonElement>,b:Block,handle=false){
-   if(multi||b.locked||preview||!e.isPrimary||(!handle&&e.pointerType==="touch"&&!ids.includes(b.id)))return;
-   const el=e.currentTarget,ratio=width/el.parentElement!.getBoundingClientRect().width;
-   const original=el.style.transform;const startX=e.clientX,startY=e.clientY;el.setPointerCapture(e.pointerId);
-   const round=(n:number)=>snap?Math.round(n/2)*2:Math.round(n*10)/10;
-   let dx=0,dy=0;
-   el.onpointermove=ev=>{
-     dx=(ev.clientX-startX)*ratio;dy=(ev.clientY-startY)*ratio;
-     el.style.transform="translate("+dx/ratio+"px,"+dy/ratio+"px)"
-   };
-   el.onpointercancel=()=>{el.style.transform=original;el.onpointermove=null;el.onpointerup=null};
-   el.onpointerup=()=>{
-     el.style.transform=original;el.onpointermove=null;el.onpointerup=null;
-     if(Math.abs(dx)+Math.abs(dy)<Math.max(1,ratio*5))return;
-     const active=ids.includes(b.id)?ids:[b.id];select(active);
-     patch({blocks:d.blocks.map((a:Block)=>{
-       if(!active.includes(a.id)||a.locked)return a;
-       if(handle)return {...a,w:limit(round(a.w+100*dx/inside),2,100),h:limit(round(a.h+dy),1,paperH)};
-       const x=limit(round(a.x+dx),0,inside*(1-a.w/100));
-       if(tables.includes(a.type))return {...a,x,gap:limit(round(a.gap+dy),0,100)};
-       const box=paper?.boxes.find(q=>q.b.id===a.id);
-       if(!box)return a;
-       if(a.placement==="flow"&&Math.abs(dy)<1)return {...a,x};
-       return {...a,x,placement:"fixed",repeat:"محددة",page:pageNo+1,y:limit(round(box.y-d.top+dy),-d.top,paper.height-d.top-box.h)}
-     })})
+ const [motionUnit,setMotionUnit]=useState("mm"),[step,stepTo]=useState(1),[smart,setSmart]=useState(true);
+ const [guides,showGuides]=useState<number[]>([]),[ghost,showGhost]=useState<Rect|null>(null);
+ const suppress=useRef(false);
+ const current=ids.filter(id=>d.blocks.some(a=>id===a.id&&!a.locked));
+ const box=paper&&bounds(paper,current);
+ function revealGroup(name:string){
+   const groups=board.current?.querySelectorAll<HTMLElement>(".ps-cluster");
+   groups?.forEach(node=>{if(node.getAttribute("aria-label")===name)node.scrollIntoView({inline:"start",block:"nearest"})})
+ }
+ const fx=units(motionUnit,width),fy=units(motionUnit,paper?.height||paperH);
+ function shift(dx:number,dy:number){
+   if(!paper||!box)return;
+   patch({blocks:translate(d,paper,current,dx,dy).blocks})
+ }
+ function changeSize(w:number,h:number){
+  if(!paper||!box||!selected||selected.locked)return;
+  if(isTable){
+    update({w:limit(w*100/inside,1,100),row:limit(selected.row*h/box.h,1,100),headerHeight:limit(selected.headerHeight*h/box.h,1,100)});
+  }else update(resizeBox(selected,box,d,w===box.w?"s":"e",w-box.w,h-box.h))
+ }
+ const movement=box&&paper&&selected&&<>
+  {group("تحريك",<>
+    {button("→",()=>shift(step*fx,0))}{button("←",()=>shift(-step*fx,0))}
+    {button("↑",()=>shift(0,-step*fy))}{button("↓",()=>shift(0,step*fy))}
+    {num("الخطوة",step,stepTo,.01,500,.1)}
+  </>)}
+  {group("الموقع من أعلى اليسار",<>
+   {list("الوحدة",motionUnit,["mm","cm","inch","px","%"],setMotionUnit)}
+   {num("X",box.x/fx,n=>shift(n*fx-box.x,0),0,width/fx,.1)}
+   {num("Y",box.y/fy,n=>shift(0,n*fy-box.y),0,paper.height/fy,.1)}
+  </>)}
+  {ids.length===1&&group("الحجم",<>
+   {num("العرض",box.w/fx,n=>changeSize(n*fx,box.h),.01,inside/fx,.1)}
+   {isTable?bn("ارتفاع الصف","row",1):<>{num("الارتفاع",box.h/fy,n=>changeSize(box.w,n*fy),.01,paperH/fy,.1)}
+   {bp("حفظ التناسب","ratio")}{bn("الدوران °","angle",-180,180,1)}</>}
+   {bn("الشفافية","opacity",0,1,.05)}
+  </>)}
+  {group("محاذاة مع الورقة",<>
+   {button("يمين",()=>shift(width-box.x-box.w,0))}
+   {button("وسط",()=>shift((width-box.w)/2-box.x,0))}
+   {button("يسار",()=>shift(-box.x,0))}
+   {button("أعلى",()=>shift(0,-box.y))}
+   {button("توسيط",()=>shift(0,(paper.height-box.h)/2-box.y))}
+   {button("أسفل",()=>shift(0,paper.height-box.h-box.y))}
+  </>)}
+  {group("الموضع والإرشادات",<>
+   {ids.length===1&&<select aria-label="موضع العنصر" value={selected.placement} onChange={e=>{
+     const placement=e.target.value;
+     update({placement,y:placement==="footer"?paper.height-d.bottom-box.y-box.h:box.y-d.top,page:pageNo+1,repeat:"محددة"})
+   }}>
+    <option value="free">حر</option><option value="flow">متدفق</option><option value="fixed">ثابت</option>
+    {!isTable&&<option value="footer">ثابت من الأسفل</option>}
+   </select>}
+   {toggle("محاذاة ذكية",smart,setSmart)}{toggle("التصاق بالشبكة",snap,grid)}
+  </>)}
+ </>;
+ function drag(e:React.PointerEvent<HTMLButtonElement>,b:Block,handle="move"){
+  if(!paper||multi||b.locked||preview||!e.isPrimary||!ids.includes(b.id)||!box)return;
+  e.stopPropagation();
+  const el=e.currentTarget;
+  const surface=el.closest(".ps-paper")!.getBoundingClientRect(),ratio=paper.width/surface.width;
+  const cx=surface.left+(box.x+box.w/2)/ratio,cy=surface.top+(box.y+box.h/2)/ratio;
+  const angle=(x:number,y:number)=>Math.atan2(y-cy,x-cx)*180/Math.PI;
+  const startAngle=angle(e.clientX,e.clientY);
+  let resultBlocks:Block[]|undefined;
+  el.setPointerCapture(e.pointerId);
+  el.onpointermove=ev=>{
+    const dx=(ev.clientX-e.clientX)*ratio,dy=(ev.clientY-e.clientY)*ratio;
+    if(Math.hypot(dx,dy)<ratio*3)return;
+    if(handle==="move"){
+     const r=translate(d,paper,current,dx,dy,snap?2:0,smart&&!snap?ratio*4:0);
+     resultBlocks=r.blocks;showGuides(r.guides);
+     const a=r.blocks.find(x=>x.id===b.id)!;
+     const p=bounds(paper,[b.id])!;
+     showGhost({...box,x:box.x+a.x-b.x,y:box.y+(a.placement==="footer"?b.y-a.y:a.placement==="flow"?0:d.top+a.y-p.y)})
+    }else{
+     const v=handle==="rotate"?{...b,angle:((Math.round(b.angle+angle(ev.clientX,ev.clientY)-startAngle)+540)%360)-180}:resizeBox(b,box,d,handle,dx,dy);
+     resultBlocks=d.blocks.map(a=>a.id===b.id?v:a);
+     showGhost({x:d.left+v.x,y:v.placement==="footer"?paper.height-d.bottom-v.y-v.h:d.top+v.y,w:inside*v.w/100,h:handle==="rotate"?box.h:v.h,angle:v.angle})
+    }
+  };
+  function clear(){showGhost(null);showGuides([]);el.onpointermove=null;el.onpointercancel=null;el.onpointerup=null}
+  el.onpointercancel=clear;
+  el.onpointerup=()=>{
+   clear();
+   if(resultBlocks){
+    suppress.current=true;setTimeout(()=>suppress.current=false,200);
+    patch({blocks:resultBlocks})
    }
+  }
  }
  const area=useRef<HTMLDivElement>(null),pinch=useRef(0);
  useEffect(()=>{area.current?.scrollTo?.(0,0)},[pageNo,docKey]);
@@ -369,97 +431,187 @@ export default function Studio({kind,settings,account,initial,documents,docId,cl
   const [a,b]=Array.from(e.touches) as Touch[],dist=Math.hypot(a.clientX-b.clientX,a.clientY-b.clientY);
   if(pinch.current)scale(limit(zoom*dist/pinch.current,25,300));pinch.current=dist
  }
- const home=()=>{
-   const common=["A4","A5","حراري 80","حراري 58"];
-   return <>
-    <div className="ps-options ps-shortcuts">
-     <button onClick={()=>nav("إعداد الصفحة")}><FileText/>{d.paper}</button>
-     <button onClick={()=>nav("رأس المستند")}><ImagePlus/>شعار المحل</button>
-     <button onClick={()=>focusType("table","الجداول","الأعمدة")}><Table2/>جدول البنود</button>
-     <button onClick={()=>focusType("totals","الإجماليات","نمط العرض")}><Receipt/>الإجماليات</button>
-     <button onClick={()=>nav("بيانات المستند")}><User/>بيانات العميل</button>
-     <button onClick={()=>nav("العرض والمعاينة","بيانات المعاينة")}><Eye/>اختيار فاتورة</button>
-    </div>
-    {draft&&!dirty&&<div className="ps-restore">{button("استعادة مسودة سابقة",()=>nav("ملف","الإصدارات"))}</div>}
-    <h4>مقاسات شائعة</h4>
-    <div className="ps-options">{common.map(x=>button(x,()=>change(resize(d,x)),d.paper===x))}</div>
-    <h4>إدارة القالب</h4>
-    <div className="ps-options">{["جديد","فتح","الحفظ","الإصدارات"].map(k=>button(k,()=>nav("ملف",k)))}</div>
-   </>
- };
- function focusType(type:ElementKind,name:Tab,part:string){
-   const a=d.blocks.find(b=>b.type===type&&!b.hidden)??d.blocks.find(b=>b.type===type);
-   if(!a){add(type);return}
-   select([a.id]);multiple(false);pickCol(0);
-   locate(a);
-   if(a.hidden||a.locked)nav("الترتيب والطبقات","قفل وإخفاء");
-   else nav(name,part)
- }
  function locate(a:Block){
    const at=result.pages.findIndex(v=>v.boxes.some(q=>q.b.id===a.id));
    if(at<0)return;
    flip(at);
    requestAnimationFrame(()=>area.current?.querySelector?.(".ps-picked")?.scrollIntoView({block:"center",inline:"nearest"}))
  }
- function dockTo(k:Panel){
-   if(k!=="layers")multiple(false);
-   if(k===panel&&open){expand(false);return}
-   setPanel(k);expand(true);setQuery("");view(false)
- }
- function panelBody(){
-   if(panel==="all")return <Toolbox go={nav} query={query} search={setQuery}/>;
-   if(panel==="main")return home();
-   if(panel==="add")return <>
-    <div className="ps-options ps-shortcuts">
-      <button onClick={()=>add("text","اكتب هنا")}><Type/>نص</button>
-      <button onClick={()=>nav("إدراج","الصور")}><ImagePlus/>صور وشعار</button>
-      <button onClick={()=>nav("إدراج","الحقول الديناميكية")}><Braces/>حقل تلقائي</button>
-      <button onClick={()=>nav("إدراج","الجداول")}><Table2/>جدول</button>
-      <button onClick={()=>nav("إدراج","الرموز")}><QrCode/>رمز وباركود</button>
-      <button onClick={()=>nav("التذييل والتواقيع","التواقيع")}><PenLine/>توقيع وختم</button>
-    </div>
-    <h4>محتوى إضافي</h4><div className="ps-options">
-    {["الأشكال","الخطوط","التاريخ والوقت","عناصر أخرى"].map(x=>button(x,()=>nav("إدراج",x)))}
-    {button("الشروط والأحكام",()=>nav("التذييل والتواقيع","الشروط والأحكام"))}
-    {button("التسديدات والأقساط",()=>nav("التسديدات والأقساط"))}</div></>;
-   if(panel==="look")return <>
-    <h4>لون القالب</h4>
-    <div className="ps-swatches">{Object.entries(palettes).map(([name,v])=><button key={name} aria-pressed={d.accent===v} onClick={()=>applyColor(v,name==="اقتصادي")}><i style={{background:v}}/>{name}</button>)}</div>
-    <div className="ps-options">
-     {button("الإطار",()=>nav("الإطارات والخلفيات"))}{button("الخلفية",()=>nav("الإطارات والخلفيات","الخلفية"))}
-     {button("الخط العام",()=>nav("التصميم والسمات","الخطوط"))}{button("علامة مائية",()=>nav("الإطارات والخلفيات","العلامة المائية"))}
-     {button("الهوامش",()=>nav("إعداد الصفحة","الهوامش"))}{button("السمات",()=>nav("التصميم والسمات"))}
-    </div></>;
-   if(panel==="layers")return <div className="ps-stack">
-    {!d.blocks.length&&button("إضافة أول عنصر",()=>dockTo("add"))}
+ function layers(){return <div className="ps-stack">
+    {!d.blocks.length&&button("إضافة أول عنصر",()=>nav("إدراج"))}
     {d.blocks.map((a,j)=><div key={a.id}>
       <button aria-pressed={ids.includes(a.id)} onClick={()=>{choose(a);locate(a)}}><small>{j+1}</small>{kinds[a.type]} <span>{a.text.replace(/[{}]/g," ").slice(0,32)}</span></button>
       <button aria-label={a.hidden?"إظهار":"إخفاء"} onClick={()=>update({hidden:!a.hidden},[a.id])}>{a.hidden?<EyeOff/>:<Eye/>}</button>
       <button aria-label={a.locked?"فتح القفل":"قفل"} onClick={()=>update({locked:!a.locked},[a.id])}>{a.locked?<Lock/>:<Unlock/>}</button>
     </div>)}</div>;
+ }
+ const [rows,setRows]=useState(3),[cols,setCols]=useState(3),[tableOpen,showTable]=useState(false);
+ const [clipboard,copyBlocks]=useState<Block[]>([]);
+ const picked=d.blocks.filter(a=>ids.includes(a.id));
+ const contextTabs=contexts(selected,picked.length),context=contextTabs.includes(tool)?tool:contextTabs[0];
+ const contextual=panel==="context"&&!!context;
+ const activeTab=contextual?context:panel==="all"?"":tab;
+ const textOnly=picked.length>0&&picked.every(a=>a.type==="text"||a.type==="field");
+ function paste(items:Block[]){
+  const copies=items.map(a=>({...clone(a),locked:false,hidden:false,y:a.y+(a.placement==="flow"?0:3)}));
+  patch({blocks:[...d.blocks,...copies]});select(copies.map(a=>a.id));multiple(false);setPanel("context")
+ }
+ function dismiss(){
+  select([]);multiple(false);setTool("");setPanel("detail");focusGroup("");showTable(false)
+ }
+ const editing=group("التحرير",<>
+   {button("نسخ",()=>copyBlocks(picked),false,!selected)}
+   {button("لصق",()=>paste(clipboard),false,!clipboard.length)}
+   {button("تكرار",()=>paste(picked),false,!selected)}
+   {button("حذف",()=>{patch({blocks:d.blocks.filter(a=>!current.includes(a.id))});dismiss()},false,!current.length)}
+ </>);
+ const selection=group("التحديد",<>
+  {toggle("تحديد متعدد",multi,multiple)}
+  {selected&&button("إلغاء التحديد",dismiss)}
+  {selected&&button(picked.some(a=>a.locked)?"فتح القفل":"قفل",()=>update({locked:!picked.some(a=>a.locked)}))}
+  {selected&&button("إخفاء",()=>{update({hidden:true});dismiss()})}
+ </>);
+ const arrows=group("الترتيب",layerTools);
+ const border=selected&&group("الإطار",<>
+  {bc("اللون","stroke")}{bn("السماكة","line",.05,5,.1)}
+  {list("النمط",selected.borderStyle||"متصل",["متصل","متقطع","منقط","مزدوج"],v=>update({borderStyle:v,stroke:selected.stroke||d.accent}))}
+  {bn("الزوايا","radius")}{button("بلا إطار",()=>update({stroke:""}))}
+  {["يمين","يسار","أعلى","أسفل"].map(side=>{
+    const sides=(selected.edges??"يمين يسار أعلى أسفل").split(" ");
+    return toggle(side,sides.includes(side),v=>update({edges:(v?[...sides,side]:sides.filter(x=>x!==side)).join(" ")||"بدون",stroke:selected.stroke||d.accent}))
+  })}
+ </>);
+ const typography=selected&&textOnly&&<>
+  {group("الخط",<>{list("نوع الخط",selected.font,["",...fonts],font=>update({font}))}{bn("الحجم","size",4,100,1)}
+    {button("تكبير",()=>update({size:Math.min(100,selected.size+1)}))}
+    {button("تصغير",()=>update({size:Math.max(4,selected.size-1)}))}</>)}
+  {group("الألوان",<>{bc("النص","color")}{color("الخلفية",selected.bg||"#ffffff",bg=>update({bg,heading:false}))}
+   {bc("التمييز","highlight")}{button("شفاف",()=>update({bg:"",heading:false,highlight:""}))}</>)}
+  {group("نمط الخط",<>{bp("عريض","bold")}{bp("مائل","italic")}{bp("تسطير","underline")}{bp("شطب","strike")}</>)}
+  {border}
+  {group("المحاذاة",<>{align}{button("ضبط",()=>update({align:"justify"}))}</>)}
+  {ids.length===1&&group("المحتوى",fieldEdit)}
+ </>;
+ const customTable=<>{button("جدول",()=>showTable(!tableOpen),tableOpen)}
+  {tableOpen&&<>{num("الصفوف",rows,n=>setRows(Math.round(n)),1,100,1)}
+   {num("الأعمدة",cols,n=>setCols(Math.round(n)),1,20,1)}
+   {button("إنشاء الجدول",()=>{add("custom",Array.from({length:rows+1},(_,r)=>Array.from({length:cols},(_,c)=>r?"":"حقل "+(c+1)).join("|")).join("\n"));showTable(false)})}</>}
+ </>;
+ const images=<>{upload("صورة",src=>add("image","",{src,h:25,w:35}))}{upload("الشعار",putLogo)}
+  {upload("توقيع",src=>add("signature","",{src,w:30,h:18}))}{upload("ختم",src=>add("stamp","",{src,w:25,h:20}))}</>;
+ function insertTools(){
+  return <>
+   {group("الصور",images)}
+   {group("النصوص",<>{insert("text","نص","اكتب هنا")}{insert("text","عنوان","عنوان المستند",{bold:true,size:18})}{insert("text","مربع نص","النص",{stroke:d.accent})}</>)}
+   {group("الجداول",<>{customTable}{insert("table")}{insert("totals")}{insert("payments")}{insert("plan")}</>)}
+   {group("الأشكال",<>{insert("rect","مستطيل","",{w:35,h:18})}{insert("ellipse","دائرة","",{w:Math.min(100,2000/inside),h:20})}{insert("arrow")}{insert("text","نجمة","★")}</>)}
+   {group("الخطوط",<>{insert("line","أفقي","",{h:3})}{insert("line","عمودي","",{w:12,h:3,angle:90})}
+    {["متقطع","مزدوج"].map(borderStyle=>insert("line",borderStyle,"",{h:4,borderStyle}))}</>)}
+   {group("الرموز",<>{insert("qr","رمز QR","{{الرقم}}",{w:35,h:25})}{insert("barcode","باركود","{{الرقم}}",{h:18})}
+    {list("رمز","",["","★","✓","◆","☎","©","®","٪"],v=>v&&add("text",v))}</>)}
+   {group("الحقول التلقائية",list("الحقل","",["",...Object.keys(data)],v=>v&&add("field",v,{prefix:v+" — "})))}
+   {group("التاريخ والوقت",fields(["التاريخ","الاستحقاق","تاريخ الطباعة","وقت الطباعة"]))}
+   {group("عناصر أخرى",<>{insert("text","بصمة","البصمة",{h:22,stroke:d.accent,w:30})}{insert("break")}{dp("ترقيم الصفحات","pageNumbers")}</>)}
+  </>
+ }
+ function scoped(){
+  if(!selected)return null;
+  const key=context==="تنسيق الصف"?"row:"+row:context==="تنسيق العمود"?"col:"+col:"cell:"+row+":"+col;
+  const target={...cellStyle(),...selected.styles?.[key]};
+  const edit=(v:Partial<typeof target>)=>update({styles:{...selected.styles,[key]:{...target,...v}}},[selected.id]);
+  return group(context,<><b>{row<0?"الرأس":"صف "+(row+1)} · عمود {col+1}</b>
+   {color("الخط",target.color,color=>edit({color}))}{color("الخلفية",target.bg,bg=>edit({bg}))}
+   {num("الحجم",target.size||selected.size,size=>edit({size}),4,60)}
+   {toggle("عريض",target.bold,bold=>edit({bold}))}
+   {list("المحاذاة",target.align,["","right","left","center"],align=>edit({align}))}
+   {button("مسح",()=>edit(cellStyle()))}</>)
+ }
+ function contextTools(a:Block){
+   if(picked.some(x=>x.locked))return <>{selection}{editing}</>;
+   const single=ids.length===1;
+   if(isTable&&single&&["تنسيق الصف","تنسيق العمود","تنسيق الخلية"].includes(context))
+    return <>{scoped()}{selection}</>;
+   const tableDesign=isTable&&single;
+   const image=["image","signature","logo","stamp"].includes(a.type);
    return <>
-    <div className="ps-tools" key={tab+sub+(selected?.id||"")}>{controls()}</div>
-    {selected&&tab!=="ملف"&&tab!=="الطباعة والتصدير"&&tab!=="العرض والمعاينة"&&<div className="ps-selected">
-      <strong>{kinds[selected.type]} {ids.length>1?"("+ids.length+")":""}</strong>
-      {button("الموقع",()=>nav("الترتيب والطبقات","الموقع والأبعاد"))}
-      {button("الترتيب",()=>nav("الترتيب والطبقات"))}
-      {button("نسخ",()=>{const copies=d.blocks.filter(a=>ids.includes(a.id)).map(clone);patch({blocks:[...d.blocks,...copies]});select(copies.map(x=>x.id))})}
-      {button("حذف",()=>{patch({blocks:d.blocks.filter(a=>a.locked||!ids.includes(a.id))});select([]);multiple(false);setPanel("layers")},false,!!selected.locked)}
-      <button aria-label="إلغاء التحديد" onClick={()=>{select([]);multiple(false);setPanel("main")}}><X/></button>
-    </div>}
+    {typography}
+    {tableDesign&&context==="تصميم الجدول"&&["رأس الجدول","حدود الجدول","ألوان الجدول","محتوى الجدول"].map(s=>group(s,tableTools(s)))}
+    {tableDesign&&context==="تخطيط الجدول"&&["الأعمدة","الصفوف","الخلايا","تمدد الجدول","تعدد الصفحات"].map(s=>group(s,tableTools(s)))}
+    {tableDesign&&context==="تنسيق الإجماليات"&&group("نمط العرض",controls("الإجماليات","نمط العرض"))}
+    {image&&single&&group("الصورة",<>{upload("استبدال الصورة",src=>update({src}))}{list("تخطيط",a.fit,["احتواء","تمديد","تكرار"],fit=>update({fit}))}{align}</>)}
+    {single&&["qr","barcode"].includes(a.type)&&group("المحتوى",fieldEdit)}
+    {!textOnly&&single&&!isTable&&border}
+    {movement}
+    {selection}
+    {textOnly&&<>
+      {group("التباعد",<>{bn("الأسطر","spacing",.9,4,.1)}{bn("الحروف","tracking",0,5,.1)}{bn("الفقرات","paragraph",0,20)}{bp("التفاف النص","wrap")}</>)}
+      {group("الحشو الداخلي",(["padRight","padLeft","padTop","padBottom"] as const).map((k,i)=>num(["يمين","يسار","أعلى","أسفل"][i],a[k]>=0?a[k]:a.pad,n=>update({[k]:n}),0,50)))}
+      {group("تنسيق سريع",controls("التنسيق","نسخ التنسيق"))}
+    </>}
+    {single&&group("التأثيرات",<>{bp("ظل","shadow")}{!textOnly&&bc("الخلفية","bg")}{bn("المسافة التالية","gap")}{controls("الخصائص المتقدمة","الإظهار الشرطي")}</>)}
+    {!single&&group("المجموعة",<>{button("تجميع",()=>{update({group:uid()});multiple(false)})}{button("فك التجميع",()=>update({group:""}))}</>)}
+    {editing}{single&&arrows}
    </>
  }
- const dock=[
-  ["main","الرئيسية",LayoutGrid],["add","إضافة",Plus],["look","المظهر",Palette],
-  ["layers","العناصر",Layers]
- ] as const;
-
+ function ribbon(){
+   if(panel==="all")return <Toolbox go={(name,part)=>{
+     nav(name,part);
+     if(name==="التنسيق"&&!["الأرقام","العملات"].includes(part)){
+      if(selected){setPanel("context");setTool("")}else status("حدّد عنصراً من الورقة لعرض أدوات تنسيقه")
+      return
+     }
+     focusGroup(part);
+   }} query={query} search={setQuery}/>;
+   if(contextual&&selected)return contextTools(selected);
+   if(target)return <>
+    {group(target,tab==="إدراج"&&target==="الصور"?images:tab==="إدراج"&&target==="الجداول"?<>{customTable}{insert("table")}{insert("totals")}{insert("payments")}{insert("plan")}</>:controls(tab,target))}
+    {button("كل المجموعات",()=>focusGroup(""))}
+   </>;
+   if(tab==="إدراج")return insertTools();
+   const g=(i:number)=>group(tabs[tab][i],controls(tab,tabs[tab][i]));
+   const seq=(...indexes:number[])=>indexes.map(g);
+   switch(tab){
+    case "التنسيق":return <>{editing}{selection}{group("ملف",<>{button("حفظ",saveScreen)}{button("معاينة",()=>view(true))}{button("طباعة",()=>print("print"))}</>)}{seq(4,5)}</>;
+    case "ملف":return seq(3,0,1,4,5);
+    case "الإطارات والخلفيات":return seq(0,3,5,6);
+    case "رأس المستند":return seq(0,1,2,3,4,5);
+    case "الجداول":return <>{group("إنشاء الجدول",<>{customTable}{insert("table")}{insert("totals")}{insert("payments")}{insert("plan")}</>)}{isTable&&selected&&picked.length===1?seq(1,2,3,4,5,6,7,9,10):group("الجداول الموجودة",d.blocks.filter(a=>tables.includes(a.type)).map((a,i)=>button(kinds[a.type]+" "+(i+1),()=>{choose(a);locate(a)})))}</>;
+    case "الإجماليات":return seq(0,1,2,3,4,5,...(selected?.type==="totals"?[6,7]:[]));
+    case "التسديدات والأقساط":return <>{group("التسديدات",insert("payments"))}{group("الأقساط",insert("plan"))}{group("ملخص الدفع",fields(["حالة السداد","عدد الأقساط","المسدّد","المتبقي","الاستحقاق"]))}</>;
+    case "التذييل والتواقيع":return seq(0,2,5,6);
+    case "التصميم والسمات":return <>
+      {group("السمات الجاهزة",Object.entries(palettes).map(([k,v])=><button key={k} className="ps-swatch" aria-pressed={v===d.accent} onClick={()=>applyColor(v,k==="اقتصادي")}><i style={{background:v}}/>{k}</button>))}
+      {group("الهوية التجارية",<>{color("لون الهوية",d.accent,v=>applyColor(v,d.ink))}{list("الخط العام",d.font,fonts,font=>patch({font}))}{dp("توفير الحبر","ink")}</>)}
+      {group("أنماط الجداول",button("توحيد الجداول",()=>patch({blocks:d.blocks.map(a=>tables.includes(a.type)&&!a.locked?{...a,headColor:d.accent,stripes:true,rules:"أفقية"}:a)})))}
+      {group("السمة",<>{button("حفظ السمة محلياً",()=>{const v=JSON.stringify({font:d.font,accent:d.accent,frame:d.frame,background:d.background,ink:d.ink});if(local(":theme",v))setTheme(v)})}{theme&&button("تطبيق المحفوظة",()=>patch(JSON.parse(theme)))}</>)}
+     </>;
+    case "الترتيب والطبقات":return <>{selection}{group("العناصر",layers())}{movement}{selected&&seq(2,3,4,5)}</>;
+    case "الخصائص المتقدمة":return seq(0,1,2,3,6);
+    case "العرض والمعاينة":return <>
+     {group("بيانات المعاينة",picker)}
+     {group("المسطرة والشبكة",<>{toggle("الشبكة",snap,grid)}{toggle("المسطرة",ruler,rule)}{toggle("الهوامش",safe,guide)}</>)}
+     {group("التكبير",<>{button("ملء الشاشة",()=>maximize(!full),full)}{button("ملاءمة العرض",()=>scale(100))}{button("ملاءمة الورقة",()=>scale(limit(100*((area.current?.clientHeight||500)-92)*width/(paperH*(area.current?.clientWidth||350)),25,200)))}{button("معاينة",()=>view(true))}</>)}
+    </>;
+    case "الطباعة والتصدير":return <>
+     {group("الطابعة",<>{button("طباعة",()=>print("print"))}{button("اختبار",()=>print("print",true))}</>)}
+     {group("تنزيل ومشاركة",<>{button("PDF",()=>print("pdf"))}{button("PNG",()=>print("png"))}{button("مشاركة",()=>print("share"))}</>)}
+     {group("المستند",picker)}
+     {group("النسخ والصفحات",<>{num("النسخ",copies,copyCount,1,10,1)}{input("الصفحات 1-3,5",range,setRange)}{dp("رمادي","gray")}{defaults}</>)}
+    </>;
+    default:return tabs[tab].map((_,i)=>g(i))
+   }
+ }
  const saveScreen=()=>{
   if(t.name.trim()){void run(()=>commit());return}
   select([]);multiple(false);nav("ملف","الحفظ");
-  requestAnimationFrame(()=>board.current?.querySelector<HTMLInputElement>?.(".ps-tools label input:not([type])")?.focus())
+  requestAnimationFrame(()=>board.current?.querySelector<HTMLInputElement>?.(".ps-commands label input:not([type])")?.focus())
  };
- const screen=<section dir="rtl" ref={board} className={"ps-studio ps-editor "+(full?"ps-full":"")}>
+ const screen=<section onKeyDown={e=>{
+  if(preview||!selected||busy||confirm||(e.target as Element).closest?.("input,textarea,select"))return;
+  const dirs:Record<string,number[]>={ArrowLeft:[-1,0],ArrowRight:[1,0],ArrowUp:[0,-1],ArrowDown:[0,1]};
+  if(e.key==="Escape"){dismiss();return}
+  if(dirs[e.key]){e.preventDefault();const [x,y]=dirs[e.key];shift(x*step*fx,y*step*fy)}
+ }} dir="rtl" ref={board} className={"ps-studio ps-editor "+(full?"ps-full":"")}>
  <header className="ps-bar" inert={busy||!!confirm}>
   <button aria-label="إغلاق المصمم" onClick={()=>dirty?ask({msg:"الخروج والاحتفاظ بمسودة محلية؟",fn:()=>{if(local(":draft",JSON.stringify({t:{...t,design:undefined},design:d})))close()}}):close()}><X/></button>
   <button className="ps-name" onClick={()=>nav("ملف","الحفظ")}><strong>{t.name||(kind==="sales"?"مصمّم الفاتورة":"مصمّم القالب")}</strong><small>{dirty?"تغييرات غير محفوظة":kind==="sales"?"قالب فاتورة البيع":"قالب الطباعة"}</small></button>
@@ -473,45 +625,53 @@ export default function Studio({kind,settings,account,initial,documents,docId,cl
  <div className="ps-stage" inert={busy||!!confirm}>
  {!preview&&<section className="ps-ribbon" aria-label="أدوات تصميم القالب">
   <div className="ps-topline">
-   <button aria-label="بحث في الأدوات" aria-pressed={open&&panel==="all"} onClick={()=>dockTo("all")}><Search/></button>
-   <Rail label="التبويبات الرئيسية" variant="ps-primary" active={panel==="detail"?tab:panel}>
-    {dock.map(([key,name,Icon])=><button key={key} aria-pressed={panel===key} onClick={()=>dockTo(key)}><Icon/>{name}</button>)}
-    {tabNames.map(name=>{
+   <button aria-label="بحث في الأدوات" aria-pressed={open&&panel==="all"} onClick={()=>{setPanel(panel==="all"?"detail":"all");setQuery("");expand(true)}}><Search/></button>
+   <Rail label="التبويبات الرئيسية" variant="ps-primary" active={activeTab}>
+    {officeTabs.map(name=>{
      const Icon=icons[name];
-     return <button key={name} aria-pressed={panel==="detail"&&tab===name} onClick={()=>nav(name,tab===name?sub:tabs[name][0])}><Icon/>{name}</button>
+     return <button key={name} aria-pressed={activeTab===name} onClick={()=>{if(panel==="detail"&&tab===name)board.current?.querySelector?.(".ps-office .ps-track")?.scrollTo?.(0,0);nav(name)}}><Icon/>{labelOf(name)}</button>
     })}
+    {contextTabs.map(name=><button key={name} className="ps-contextual" aria-pressed={activeTab===name} onClick={()=>{setTool(name);setPanel("context");expand(true);board.current?.querySelector?.(".ps-office .ps-track")?.scrollTo?.(0,0)}}><Paintbrush/>{name}</button>)}
    </Rail>
    <button aria-label={open?"طي الأدوات":"فتح الأدوات"} aria-expanded={open} onClick={()=>expand(!open)}>{open?<ChevronUp/>:<ChevronDown/>}</button>
   </div>
-  {open&&panel==="detail"&&<Rail label="التبويبات الفرعية" variant="ps-secondary" active={tab+sub}>
-    {tabs[tab].map(x=><button key={x} aria-pressed={x===sub} onClick={()=>nav(tab,x)}>{x}</button>)}
-  </Rail>}
-  {open&&<Rail variant="ps-body" label="الأدوات" key={panel==="detail"?tab+sub+(selected?.id||""):panel}>
-    {panel==="layers"&&toggle("تحديد متعدد",multi,multiple)}
-    {panel==="layers"&&multi&&ids.length>0&&button("تحرير ("+ids.length+")",()=>{multiple(false);nav("الترتيب والطبقات","تجميع")})}
-    {panelBody()}
+  {open&&<Rail variant={"ps-body ps-office"+(contextual?" ps-emerald":"")} label="الأدوات" key={activeTab+target+(selected?.id||"")}>
+    {ribbon()}
   </Rail>}
  </section>}
  <main className="ps-canvas">
  <div className="ps-info">
  <button onClick={()=>nav("العرض والمعاينة","بيانات المعاينة")}>{doc.id==="demo"?"بيانات تجريبية":doc.label}<ChevronDown/></button>
- <span dir="ltr">{width} × {paper?.height.toFixed(1)} mm</span>
+ {contextual&&box&&!["تنسيق الخلية","تنسيق الصف","تنسيق العمود"].includes(context)&&open&&!preview?
+  <div className="ps-jump">
+   {textOnly&&ids.length===1&&<button onClick={()=>revealGroup("المحتوى")}>المحتوى</button>}
+   <button onClick={()=>revealGroup("تحريك")}><Move/>الموقع والحجم</button>
+  </div>:<span dir="ltr">{width} × {paper?.height.toFixed(1)} mm</span>}
  <button aria-label="تبديل ملء الشاشة" onClick={()=>maximize(!full)}>{full?<Minimize2/>:<Maximize2/>}</button>
  </div>
- <div className="ps-viewport" ref={area} onTouchMove={touch} onTouchEnd={()=>pinch.current=0}>
- {paper&&<div className={"ps-paper "+(ruler&&!preview?"ps-ruler":"")} style={{width:zoom+"%",maxWidth:Math.max(290,width*3.9)*zoom/100,aspectRatio:width+"/"+paper.height}}>
+ <div className="ps-viewport" onClick={e=>{if(e.currentTarget===e.target)dismiss()}} ref={area} onTouchMove={touch} onTouchEnd={()=>pinch.current=0}>
+ {paper&&<div onClick={e=>{if(!(e.target as Element).closest?.("button")&&!suppress.current)dismiss()}} className={"ps-paper "+(ruler&&!preview?"ps-ruler":"")} style={{width:zoom+"%",maxWidth:Math.max(290,width*3.9)*zoom/100,aspectRatio:width+"/"+paper.height}}>
  <Sheet d={d} page={paper} settings={settings} index={pageNo} count={result.pages.length}/>
  {!preview&&<>
- {d.blocks.length===0&&<button className="ps-empty" onClick={()=>{setPanel("add");expand(true)}}><Plus/> إضافة أول عنصر</button>}
+ {d.blocks.length===0&&<button className="ps-empty" onClick={()=>{nav("إدراج")}}><Plus/> إضافة أول عنصر</button>}
  {safe&&<div className="ps-guide" style={{top:d.top/paper.height*100+"%",bottom:d.bottom/paper.height*100+"%",left:d.left/width*100+"%",right:d.right/width*100+"%"}}/>}
  {snap&&<div className="ps-grid" style={{backgroundSize:200/width+"% "+200/paper.height+"%"}}/>}
- {paper.boxes.map(({b,x,y,w,h,index},i)=>{
+ {paper.boxes.map(({b,x,y,w,h,index,row:line},i)=>{
    const a=d.blocks.find((a:Block)=>a.id===b.id);if(!a)return null;
-   const on=ids.includes(b.id);
+   const on=ids.includes(b.id)&&(!contextual||ids.length>1||(context==="تنسيق الخلية"?line===row&&col===index:context==="تنسيق الصف"?line===row:context==="تنسيق العمود"?col===index:true));
    return <React.Fragment key={i}><button type="button" aria-label={kinds[b.type]+" "+b.text} className={"ps-hit "+(on?"ps-picked":"")+(a.locked||multi?" ps-fixed":"")} style={{top:y/paper.height*100+"%",left:x/width*100+"%",width:w/width*100+"%",height:h/paper.height*100+"%",transform:b.angle?"rotate("+b.angle+"deg)":""}}
-   onPointerDown={e=>drag(e,a)} onClick={()=>choose(a,index)}/>
-   {on&&!a.locked&&!tables.includes(a.type)&&<button className="ps-handle" aria-label="تغيير الحجم" style={{left:(x+w)/width*100+"%",top:(y+h)/paper.height*100+"%"}} onPointerDown={e=>drag(e,a,true)}/>}</React.Fragment>
+   onPointerDown={e=>{if(!isTable||!contextual||!["تنسيق الخلية","تنسيق الصف","تنسيق العمود"].includes(context))drag(e,a)}} onClick={()=>{if(!suppress.current)choose(a,index,line)}}/>
+   </React.Fragment>
  })}
+ {selected&&box&&!multi&&!["تنسيق الخلية","تنسيق الصف","تنسيق العمود"].includes(contextual?context:"")&&<div className="ps-outline" style={{left:100*box.x/width+"%",top:100*box.y/paper.height+"%",width:100*box.w/width+"%",height:100*box.h/paper.height+"%",transform:"rotate("+(ids.length===1?selected.angle:0)+"deg)"}}>
+  <button className="ps-move" aria-label="تحريك المحدد" onPointerDown={e=>drag(e,d.blocks.find(a=>a.id===current[0])!)}><Move/></button>
+  {ids.length===1&&!isTable&&<>
+   {handles.map((dir,i)=><button key={dir} aria-label={"تغيير الحجم "+dir} className="ps-handle" style={{left:[0,50,100,100,100,50,0,0][i]+"%",top:[0,0,0,50,100,100,100,50][i]+"%",cursor:dir+"-resize"}} onPointerDown={e=>drag(e,selected,dir)}/>)}
+   <button aria-label="تدوير المحدد" className="ps-spin" onPointerDown={e=>drag(e,selected,"rotate")}><RotateCw/></button>
+  </>}
+ </div>}
+ {ghost&&<div className="ps-ghost" style={{left:100*ghost.x/width+"%",top:100*ghost.y/paper.height+"%",width:100*ghost.w/width+"%",height:100*ghost.h/paper.height+"%",transform:"rotate("+(ghost.angle??0)+"deg)"}}/>}
+ {guides.map((v,i)=><i key={i} className="ps-snap" style={i?{top:v*100/paper.height+"%",height:1,width:"100%",left:0}:{left:v*100/width+"%",width:1,height:"100%",top:0}}/>)}
  </>}
  </div>}
  </div>

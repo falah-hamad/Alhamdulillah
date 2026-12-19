@@ -176,3 +176,52 @@
  .ps-editor .ps-info{display:none}
  .ps-editor .ps-bar{padding-block:2px}
 }
+
+/* The tab row stays fixed in height while the command groups scroll independently. */
+.ps-editor .ps-primary .ps-row .ps-contextual{color:#007961;background:#f1fcf8}
+.ps-editor .ps-primary .ps-row .ps-contextual[aria-pressed=true]{background:#dcf8ec;color:#00664b;box-shadow:inset 0 -3px #00966f}
+.ps-editor .ps-office{--accent:#1d60c7;--pale:#edf5ff;--tone:#506580}
+.ps-editor .ps-emerald{--accent:#008263;--pale:#e6faf2;--tone:#13775d}
+.ps-editor .ps-office .ps-row{padding:6px 0;gap:0;min-height:96px}
+.ps-editor .ps-cluster{position:relative;display:flex;flex-direction:column;align-self:stretch;padding:0 11px;gap:3px;justify-content:space-between;border-inline-end:1px solid #d7e1ee}
+.ps-editor .ps-cluster>small{color:var(--tone);font:600 12px/17px "Noto Sans Arabic",sans-serif;text-align:center;align-self:center;position:sticky;right:8px;left:8px}
+.ps-editor .ps-commands{display:flex;align-items:center;gap:6px;flex:1;white-space:nowrap}
+.ps-editor .ps-commands :is(button,.ps-file){background:transparent;border:1px solid transparent;border-radius:8px;min-width:48px;min-height:60px;flex-direction:column;font-size:13px;font-weight:600;gap:5px;padding:5px 8px;color:#243d59}
+.ps-editor .ps-commands :is(button,.ps-file):hover,.ps-editor .ps-commands button.ps-on{background:var(--pale);border-color:#c0d7ec;color:var(--accent)}
+.ps-editor .ps-commands svg{width:23px;height:23px;color:var(--accent);stroke-width:1.8}
+.ps-editor .ps-commands button:nth-child(3n+2) svg{color:#7851bd}
+.ps-editor .ps-commands button:nth-child(3n+3) svg{color:#028574}
+.ps-editor .ps-commands label:not(.ps-file){display:flex;flex-direction:column-reverse;justify-content:center;gap:4px;font-size:12px;padding:0 4px}
+.ps-editor .ps-commands :is(select,textarea,input:not([type=checkbox],[type=file])){padding:3px 6px;min-height:34px;max-width:min(205px,55vw);font:500 15px "Noto Sans Arabic",sans-serif;border:1px solid #cbd9e9;border-radius:7px;background:white}
+.ps-editor .ps-commands input[type=number]{width:83px;direction:ltr}
+.ps-editor .ps-commands input[type=color]{width:48px}
+.ps-editor .ps-commands input[type=checkbox]{width:22px;height:22px;accent-color:var(--accent)}
+.ps-editor .ps-commands .ps-file input[type=file]{display:none}
+.ps-editor .ps-commands textarea{height:44px;min-width:175px}
+.ps-editor .ps-commands .ps-stack{display:flex}
+.ps-editor .ps-commands .ps-stack button{flex-direction:row}
+.ps-editor .ps-commands .ps-stack button[aria-pressed=true]{background:var(--pale)}
+.ps-editor .ps-commands .ps-stack button:not(:first-child){min-width:30px}
+.ps-editor .ps-commands .ps-stack svg{width:16px}
+.ps-editor .ps-paper button.ps-picked{outline-color:#009d73!important;background:#00ae7a0d!important}
+.ps-outline,.ps-ghost{position:absolute;outline:1.5px solid #008869;pointer-events:none;z-index:4}
+.ps-editor .ps-outline button{touch-action:none;pointer-events:auto;position:absolute;transform:translate(-50%,-50%);padding:0;cursor:move;min-height:26px;width:26px;border:1px solid white;border-radius:50%;background:#007e61;color:white;box-shadow:0 1px 4px #06463836}
+.ps-editor .ps-paper .ps-outline button.ps-handle{height:14px;width:14px;background:white;border:1.8px solid #008969}
+.ps-editor .ps-paper .ps-outline button.ps-handle:after{content:"";position:absolute;inset:-5px}
+.ps-editor .ps-outline button.ps-spin{top:-23px;left:50%;cursor:grab}
+.ps-editor .ps-outline button.ps-move{bottom:-35px;left:50%;transform:translateX(-50%)}
+.ps-editor .ps-outline svg{width:16px;height:16px}
+.ps-editor .ps-ghost{background:#0088661a;outline:2px dashed #04815e;z-index:6}
+.ps-snap{position:absolute;background:#e02b92;z-index:7;pointer-events:none}
+.ps-editor .ps-viewport{padding-block:40px 52px}
+@media(max-height:540px){
+ .ps-editor .ps-office .ps-row{min-height:68px;padding-block:2px}
+ .ps-editor .ps-commands :is(button,.ps-file){min-height:36px;flex-direction:row}
+ .ps-editor .ps-commands label:not(.ps-file){flex-direction:row}
+ .ps-editor .ps-commands svg{width:17px;height:17px}
+}
+.ps-editor .ps-swatch i{display:block;width:28px;height:20px;border-radius:6px}.ps-editor .ps-swatch[aria-pressed=true]{background:#edf5ff;border-color:#8cb7fa}
+.ps-editor .ps-jump{display:flex;gap:3px;align-items:center;flex:none}
+.ps-editor .ps-info .ps-jump button{color:#08765c;max-width:none;white-space:nowrap;padding:3px 6px}
+.ps-editor .ps-info:has(.ps-jump)>button:first-child{flex:1;min-width:0}
+.ps-editor .ps-commands .ps-file{cursor:pointer}
