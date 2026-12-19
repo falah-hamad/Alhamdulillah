@@ -177,7 +177,7 @@ export default function TemplatesWorkspace(p:Props) {
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div><button type="button" className={button} onClick={()=>{setKind(undefined);setDocId("");setPrintEditor(false);}}>الرجوع إلى قوالب الطباعة</button>
           <h2 className="mt-2 text-lg font-black">تصاميم {printKinds[selectedKind][0]}</h2></div>
-          <button type="button" className={primary} onClick={()=>openStudio({...defaultPrintTemplate,name:""})}>تصميم جديد</button>
+          <button type="button" className={primary} onClick={()=>openStudio({...defaultPrintTemplate,name:""})}>{selectedKind==="sales"?"مصمّم الفاتورة · تصميم جديد":"تصميم جديد"}</button>
         </div>
         {!!group&&group.kinds.length>1&&<div className="flex flex-wrap gap-2" aria-label={group.title}>
           {group.kinds.filter(k=>kinds.includes(k)).map(k=><button type="button" aria-pressed={k===selectedKind}

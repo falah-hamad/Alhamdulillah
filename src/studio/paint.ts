@@ -52,14 +52,14 @@ export async function paint(d:Design,p:Paper,s:SystemSettings,index:number,total
  const scale=Math.min(quality,8000/h,Math.sqrt(12000000/(w*h)));
  c.width=Math.round(w*scale);c.height=Math.round(h*scale);
  const ctx=c.getContext("2d",{willReadFrequently:d.gray})!;ctx.scale(scale,scale);ctx.fillStyle="#fff";ctx.fillRect(0,0,w,h);
- async function draw(src:string,width:number,height:number,fit:string){
+ async function draw(src:string,width:number,height:number,fit:string,align="center"){
    const i=await image(src);
    const m=Math.min(width/i.width,height/i.height);
    if(fit==="تكرار"){
     const size=width/4;
     for(let x=0;x<4;x++)for(let y=0;y<height;y+=size)ctx.drawImage(i,x*size,y,size,size)
    }else if(fit==="تمديد")ctx.drawImage(i,0,0,width,height);
-   else ctx.drawImage(i,(width-i.width*m)/2,(height-i.height*m)/2,i.width*m,i.height*m)
+   else ctx.drawImage(i,(width-i.width*m)*(align==="left"?0:align==="right"?1:.5),(height-i.height*m)/2,i.width*m,i.height*m)
  }
  if(!d.ink&&(!index||!d.firstBg)){
    ctx.save();ctx.fillStyle=d.background;
@@ -106,7 +106,7 @@ export async function paint(d:Design,p:Paper,s:SystemSettings,index:number,total
     else if(b.rules!=="بدون"){ctx.beginPath();ctx.moveTo(0,0);ctx.lineTo(b.rules==="أفقية"?width:0,b.rules==="أفقية"?0:height);ctx.stroke()}
    }else if(b.stroke||["rect","ellipse"].includes(b.type))ctx.stroke();
    if(["logo","image","signature","stamp"].includes(b.type)){
-     const src=b.src||s.logoUrl;if(src)await draw(src,width,height,b.fit)
+     const src=b.src||s.logoUrl;if(src)await draw(src,width,height,b.fit,b.type==="logo"?b.align:"center")
    }else if(b.type==="barcode"||b.type==="qr")code(ctx,lines[0],width,height,b.type==="qr");
    else if(b.type==="line"||b.type==="arrow"){
      ctx.beginPath();ctx.moveTo(0,height/2);ctx.lineTo(width,height/2);
