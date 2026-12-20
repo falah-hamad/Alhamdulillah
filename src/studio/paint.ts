@@ -16,12 +16,49 @@ async function image(src:string){
  }
  return pool.get(src)!;
 }
-export async function readImage(f:File){
- if(!["image/png","image/webp","image/jpeg"].includes(f.type)||f.size>8000000)throw Error("اختر صورة PNG أو JPEG أو WebP حتى 8 ميغابايت");
- const img=await createImageBitmap(f);
- const c=document.createElement("canvas"),scale=Math.min(1,1000/Math.max(img.width,img.height));
- c.width=img.width*scale;c.height=img.height*scale;c.getContext("2d")!.drawImage(img,0,0,c.width,c.height);img.close();
- return c.toDataURL("image/webp",.84)
+export async function readImage(f:Blob,budget=125000){
+ let img:ImageBitmap|HTMLImageElement;
+ try{img=await createImageBitmap(f)}catch{
+  const url=URL.createObjectURL(f);
+  try{img=new Image();img.src=url;await img.decode()}
+  catch{throw Error("تعذر قراءة الصورة على هذا الجهاز. جرّب نسخة PNG أو JPEG.")}
+  finally{URL.revokeObjectURL(url)}
+ }
+ try{
+  const c=document.createElement("canvas"),ctx=c.getContext("2d")!;
+  for(let max=1400;max>=32;max*=.75){
+   const scale=Math.min(1,max/Math.max(img.width,img.height));
+   c.width=Math.max(1,Math.round(img.width*scale));c.height=Math.max(1,Math.round(img.height*scale));
+   ctx.imageSmoothingQuality="high";ctx.drawImage(img,0,0,c.width,c.height);
+   const src=c.toDataURL("image/webp",max>900?.86:.79);
+   if(src.startsWith("data:image/")&&src.length<=budget)return src
+  }
+  throw Error("المساحة المتاحة للصور في القالب غير كافية")
+ }finally{if("close" in img)img.close()}
+}
+// Re-encode only oversized embedded pictures when their combined size exceeds storage.
+export async function compactPictures(d:Design,limit:number){
+ const inline=[d.picture,d.waterImage,...d.blocks.map(b=>b.src)].filter(v=>v?.startsWith("data:image/"));
+ const size=new Blob([JSON.stringify(d)]).size;
+ if(size<=limit||!inline.length)return d;
+ const room=limit-size+inline.reduce((n,s)=>n+s.length,0);
+ if(room<inline.length*200)throw Error("لا توجد مساحة كافية لحفظ صور القالب");
+ const cache=new Map<string,string>();
+ let left=room;
+ for(const [i,src] of inline.sort((a,b)=>a.length-b.length).entries()){
+  const budget=Math.floor(left/(inline.length-i));
+  if(!cache.has(src)){
+   if(src.length<=budget)cache.set(src,src);
+   else{
+    const raw=atob(src.slice(src.indexOf(",")+1));
+    const blob=new Blob([Uint8Array.from(raw,c=>c.charCodeAt(0))],{type:src.slice(5,src.indexOf(";"))});
+    cache.set(src,await readImage(blob,budget))
+   }
+  }
+  left-=cache.get(src)!.length
+ }
+ const reduce=(src:string)=>cache.get(src)||src;
+ return {...d,picture:reduce(d.picture),waterImage:reduce(d.waterImage),blocks:d.blocks.map(b=>({...b,src:reduce(b.src)}))}
 }
 function code(ctx:CanvasRenderingContext2D,value:string,w:number,h:number,qr:boolean){
  ctx.fillStyle="white";ctx.fillRect(0,0,w,h);ctx.fillStyle="#000";

@@ -1,3 +1,4 @@
+import {place,fitSheet} from "./insertion";
 import BorderPalette from "./BorderPalette";
 import {ArrowRight} from "lucide-react";
 import {selectionKeys,selectCells} from "./tableSelection";
@@ -16,7 +17,7 @@ import React,{useEffect,useRef,useState} from "react";
 import {Undo2,Redo2,Save,Eye,FileText,ImagePlus,Table2,Receipt,User,Type,Braces,QrCode,PenLine,EyeOff,Lock,Unlock,LayoutGrid,Plus,Palette,Layers,Search,ChevronUp,ChevronDown,Printer,X,Maximize2,Minimize2} from "lucide-react";
 import {block,column,dimensions,fonts,kinds,palettes,papers,parseDesign,preset,resize,sample,uid,values,type Block,type Design,type Doc,type ElementKind} from "./model";
 import {tables,source,invoiceColumns,type Paper} from "./layout";
-import {download,output,paint,plan,readImage,type Output} from "./paint";
+import {download,output,paint,plan,readImage,compactPictures,type Output} from "./paint";
 import {tabNames,tabs,type Tab} from "./tabs";
 import type {SystemSettings} from "../types";
 import type {PrintKind} from "../lib/templatePrintData";
@@ -49,7 +50,7 @@ export function Sheet({d,settings,page,index,count,live=false}: {live?:boolean;d
 }
 export default function Studio({kind,settings,account,initial,documents,docId,close,save}:Props){
  const saved=settings.documentTemplates?.print||[],key="master-studio:"+JSON.stringify([account||"local",kind]);
- const [t,setT]=useState(initial),[d,set]=useState<Design>(()=>templateDesign(initial,kind));
+ const [t,setT]=useState(initial),[d,set]=useState<Design>(()=>fitSheet(templateDesign(initial,kind)));
  const [tab,main]=useState<Tab>("التنسيق"),[sub,section]=useState(initial.id?"الحفظ":"جديد");
  const [ids,select]=useState<string[]>([]),[multi,multiple]=useState(false),[col,pickCol]=useState(0);
  const [docKey,pickDoc]=useState(docId||"demo"),[zoom,scale]=useState(100),[page,flip]=useState(0);
@@ -93,6 +94,7 @@ export default function Studio({kind,settings,account,initial,documents,docId,cl
    return ()=>clearTimeout(timer)
  },[d,t,dirty]);
  function change(next:Design){
+  next=fitSheet(next);
   if(samplingColor.current){tryTint(next);return}
   undo.current=[...undo.current.slice(-39),d];redo.current=[];set(next);mark(true);status("")
  }
@@ -120,9 +122,10 @@ export default function Studio({kind,settings,account,initial,documents,docId,cl
   setMode("");setSectionName("");setScope("جدول");setExtent(null);focusGroup("");select([b.id]);setRow(0);setTool(b.type==="custom"?"تخطيط الجدول":"");setPanel("context");expand(true)
  }
  function add(type:ElementKind,text="",extra:Partial<Block>={}){
-  const b={...block(type,text),...(["text","field"].includes(type)?{w:65,x:inside*.35}:{}),...extra};const blocks=[...d.blocks,b];
+  const b=place(d,paper,pageNo,{...block(type,text),...(["text","field"].includes(type)?{w:65,hideBlank:type!=="field"}:{}),...extra});const blocks=[...d.blocks,b];
   patch({blocks});multiple(false);chooseAfterInsert(b);pickCol(0);
   requestAnimationFrame(()=>area.current?.querySelector?.(".ps-picked,[data-grid-grip]")?.scrollIntoView({block:"nearest",inline:"nearest"}));
+  if(b.placement==="free"){flip(pageNo);return}
   try{const p=plan({...d,blocks},doc,settings).pages;const at=p.findIndex(q=>q.boxes.some(r=>r.b.id===b.id));flip(at<0?p.length-1:at)}catch{}
  }
  function replace(next:Design,meta:PrintTemplate){
@@ -134,11 +137,17 @@ export default function Studio({kind,settings,account,initial,documents,docId,cl
   const name=t.name.trim();if(!name)throw Error("أدخل اسم القالب من ملف ← الحفظ");
   if(!result.pages.length)throw Error(result.warnings[0]||"راجع أبعاد الورقة");
   const existing=saved.find(x=>x.id===t.id);
-  const item:PrintTemplate={...t,name,id:asCopy?uid():t.id||uid(),documentKind:kind,design:parseDesign(JSON.stringify(d)),isDefault:!asCopy&&!!t.isDefault};
+  const item:PrintTemplate={...t,name,id:asCopy?uid():t.id||uid(),documentKind:kind,design:d,isDefault:!asCopy&&!!t.isDefault};
+  const estimate=savePrintDesign(saved,item);
+  const bytes=new Blob([JSON.stringify({...settings,documentTemplates:{...settings.documentTemplates,print:estimate}})]).size;
+  const limit=Math.min(695000,849000-bytes+new Blob([JSON.stringify(d)]).size);
+  const compact=await compactPictures(d,limit);
+  item.design=parseDesign(JSON.stringify(compact));
   const next=savePrintDesign(saved,item);
   if(next.length>30||new Blob([JSON.stringify({...settings,documentTemplates:{...settings.documentTemplates,print:next}})]).size>850000)throw Error("قلّل حجم الصور أو عدد القوالب قبل الحفظ");
   const state=await save(next);
   const old=existing?.design&& !asCopy?[{name:existing.name,at:new Date().toLocaleString("ar-IQ"),design:existing.design},...versions].slice(0,6):versions;
+  if(compact!==d)set(compact);
   setT(item);mark(false);setDraft(null);localStorage.removeItem(key+":draft");status(state==="pending"?"حُفظ محلياً والمزامنة معلّقة":"تم حفظ "+name);
   if(local(":history",JSON.stringify(old)))history(old)
  }
@@ -153,7 +162,7 @@ export default function Studio({kind,settings,account,initial,documents,docId,cl
    gradients={/التعبئة|خلفية|الخلفية|لون الصفحة|لون الصفوف|الرأس|لون الرأس/.test(label)&&label!=="نص الرأس"}
    textColors={/الخط|النص|نص الرأس|لون العمود/.test(label)} onChange={fn}
    preview={v=>{if(v===null){tryTint(null);return}samplingColor.current=true;try{fn(v)}finally{samplingColor.current=false}}}/>;
- const upload=(label:string,fn:(s:string)=>void,json=false)=><label key={label} className="ps-file"><Glyph name={label}/>{label}<input type="file" accept={json?".json":"image/png,image/jpeg,image/webp"} onChange={e=>{const f=e.target.files?.[0];e.target.value="";if(f)void run(async()=>{if(f.size>8000000)throw Error("حجم الملف كبير");fn(json?await f.text():await readImage(f))})}}/></label>;
+ const upload=(label:string,fn:(s:string)=>void,json=false)=><label key={label} className="ps-file"><Glyph name={label}/>{label}<input type="file" accept={json?".json":"image/*"} onChange={e=>{const f=e.target.files?.[0];e.target.value="";if(f)void run(async()=>{if(json&&f.size>8000000)throw Error("حجم الملف كبير");fn(json?await f.text():await readImage(f))})}}/></label>;
  const factor=({mm:1,cm:10,inch:25.4,px:25.4/96} as Record<string,number>)[unit];
  const dim=(label:string,k:keyof Design,min=0,max=100)=>num(label+" "+unit,Number(d[k])/factor,n=>patch({[k]:n*factor}),min/factor,max/factor,1/factor);
  const dp=(label:string,k:keyof Design)=>toggle(label,!!d[k],v=>patch({[k]:v}));
@@ -231,10 +240,9 @@ export default function Studio({kind,settings,account,initial,documents,docId,cl
    if(logo.locked){select([logo.id]);nav("الترتيب والطبقات","قفل وإخفاء");status("افتح قفل الشعار أولاً");return}
    update({src,hidden:false},[logo.id]);select([logo.id])
   }else{
-   const b={...block("logo"),src,h:20,align:"center"};
-   patch({blocks:[b,...d.blocks]});select([b.id])
+   add("logo","",{src,h:20,w:35,align:"center"});return
   }
-  flip(0);setTool("");setPanel("context");
+  flip(logo.page-1);setTool("");setPanel("context");
   requestAnimationFrame(()=>area.current?.scrollTo?.(0,0))
  }
  const logoUpload=upload(logo?.src||logo&&settings.logoUrl?"تبديل الشعار":"رفع الشعار",putLogo);
@@ -464,9 +472,41 @@ export default function Studio({kind,settings,account,initial,documents,docId,cl
  const activeTab=contextual?context:panel==="all"?"":tab;
  const textOnly=picked.length>0&&picked.every(a=>a.type==="text"||a.type==="field");
  function paste(items:Block[]){
-  const copies=items.map(a=>({...clone(a),locked:false,hidden:false,y:a.y+(a.placement==="flow"?0:3)}));
-  patch({blocks:[...d.blocks,...copies]});select(copies.map(a=>a.id));multiple(false);setPanel("context")
+  if(!items.length)return;
+  const occupied=paper?{...paper,boxes:[...paper.boxes]}:undefined;
+  const groups=new Map<string,string>();
+  const copies=items.map(a=>{
+   const b={...clone(a),locked:false,hidden:false};
+   if(a.group){if(!groups.has(a.group))groups.set(a.group,uid());b.group=groups.get(a.group)!}
+   const v=place(d,occupied,pageNo,b);
+   if(occupied&&v.placement==="free")occupied.boxes.push({b:v,x:d.left+v.x,y:d.top+v.y,w:inside*v.w/100,h:v.h,lines:[]});
+   return v
+  });
+  patch({blocks:[...d.blocks,...copies]});chooseAfterInsert(copies[0]);select(copies.map(a=>a.id));multiple(false);pickCol(0);flip(pageNo);
+  requestAnimationFrame(()=>area.current?.querySelector?.(".ps-picked,[data-grid-grip]")?.scrollIntoView({block:"nearest",inline:"nearest"}))
  }
+ useEffect(()=>{
+  if(preview||busy||confirm)return;
+  const editing=()=>document.activeElement?.closest("input,textarea,select,[contenteditable=true]");
+  function copy(e:ClipboardEvent){
+   if(editing()||!picked.length||!e.clipboardData||window.getSelection()?.toString())return;
+   e.preventDefault();copyBlocks(picked);
+   e.clipboardData.setData("text/plain",picked.map(b=>b.text||kinds[b.type]).join("\n"));
+   e.clipboardData.setData("application/x-master-blocks",picked.map(b=>b.id).join(","));
+   if(e.type==="cut"&&picked.every(b=>!b.locked)){patch({blocks:d.blocks.filter(b=>!ids.includes(b.id))});dismiss()}
+  }
+  function receive(e:ClipboardEvent){
+   const data=e.clipboardData;if(!data||editing())return;
+   const marker=data.getData("application/x-master-blocks");
+   const image=Array.from(data.files).find(f=>f.type.startsWith("image/"));
+   const text=data.getData("text/plain");
+   if(marker&&marker===clipboard.map(b=>b.id).join(",")){e.preventDefault();paste(clipboard)}
+   else if(image){e.preventDefault();void run(async()=>add("image","",{src:await readImage(image),w:35,h:25}))}
+   else if(text){e.preventDefault();add("text",text)}
+  }
+  document.addEventListener("copy",copy);document.addEventListener("cut",copy);document.addEventListener("paste",receive);
+  return ()=>{document.removeEventListener("copy",copy);document.removeEventListener("cut",copy);document.removeEventListener("paste",receive)}
+ });
  function dismiss(){
   setMode("");setSectionName("");select([]);multiple(false);setTool("");setPanel("detail");focusGroup("");showTable(false)
  }
