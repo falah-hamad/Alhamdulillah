@@ -96,7 +96,7 @@ export function layout(d:Design,doc:Doc,s:SystemSettings,ctx:Pick<CanvasRenderin
        let v=row[c.i]??"";
        const val=head?c.label||c.k:b.type==="totals"&&typeof v==="number"?amount(v):format(v,d);
        const cb={...b,size:c.size||b.size,bold:head||b.bold||c.bold,align:c.align,
-        color:head?"#ffffff":c.color||b.color,bg:head?b.headColor||d.accent:c.fill||b.bg||(b.stripes&&idx%2?b.stripeColor:"")};
+        color:head?b.headTextColor||"#ffffff":c.color||b.color,bg:head?b.headColor||d.accent:c.fill||b.bg||(b.stripes&&idx%2?b.stripeColor:"")};
        for(const key of ["col:"+c.i,"row:"+idx,"cell:"+idx+":"+c.i]){
          const style=b.styles?.[key];if(style)Object.assign(cb,Object.fromEntries(Object.entries(style).filter(([,v])=>!!v)))
        }

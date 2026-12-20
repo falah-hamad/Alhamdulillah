@@ -1,3 +1,4 @@
+import LedgerColorPicker from "../components/LedgerColorPicker";
 import { templateDesign,isInvoiceKind,savePrintDesign } from "./invoiceDesign";
 import {bounds,translate,handles,resizeBox,units,contexts,type Rect} from "./geometry";
 import {Glyph,group,officeTabs,labelOf} from "./Commands";
@@ -73,7 +74,9 @@ export default function Studio({kind,settings,account,initial,documents,docId,cl
  const selected:Block|undefined=d.blocks.find((b:Block)=>b.id===ids[0]);
  const isTable=selected&&tables.includes(selected.type);
  const [width,paperH]=dimensions(d),inside=width-d.left-d.right;
- const result:{pages:Paper[];warnings:string[]}=React.useMemo(()=>{try{return plan(d,doc,settings)}catch(e){return {pages:[],warnings:[String(e)]}}},[d,doc,settings,index]);
+ const [tint,tryTint]=useState<Design|null>(null),samplingColor=useRef(false);
+ const displayed=tint||d;
+ const result:{pages:Paper[];warnings:string[]}=React.useMemo(()=>{try{return plan(displayed,doc,settings)}catch(e){return {pages:[],warnings:[String(e)]}}},[displayed,doc,settings,index]);
  const pageNo=Math.min(page,Math.max(0,result.pages.length-1)),paper=result.pages[pageNo];
  function local(k:string,v:string){try{localStorage.setItem(key+k,v);return true}catch{status("مساحة الجهاز غير كافية لحفظ النسخة المحلية");return false}}
  useEffect(()=>{
@@ -82,6 +85,7 @@ export default function Studio({kind,settings,account,initial,documents,docId,cl
    return ()=>clearTimeout(timer)
  },[d,t,dirty]);
  function change(next:Design){
+  if(samplingColor.current){tryTint(next);return}
   undo.current=[...undo.current.slice(-39),d];redo.current=[];set(next);mark(true);status("")
  }
  function moveHistory(back=true){
@@ -134,14 +138,18 @@ export default function Studio({kind,settings,account,initial,documents,docId,cl
  const list=(label:string,v:string,items:string[],fn:(s:string)=>void)=><label key={label}>{label}<select value={v} onChange={e=>fn(e.target.value)}>{items.map(x=><option key={x} value={x}>{x||"تلقائي"}</option>)}</select></label>;
  const input=(label:string,v:string,fn:(s:string)=>void)=><label key={label}>{label}<input value={v} onChange={e=>fn(e.target.value)}/></label>;
  const num=(label:string,v:number,fn:(n:number)=>void,min=0,max=500,step=.5)=><label key={label}>{label}<NumberTool v={v} min={min} max={max} step={step} fn={fn}/></label>;
- const color=(label:string,v:string,fn:(s:string)=>void)=><label key={label}>{label}<input type="color" value={v||d.accent} onChange={e=>fn(e.target.value)}/></label>;
+ const color=(label:string,v:string,fn:(s:string)=>void,defaultColor="")=>
+  <LedgerColorPicker label={label} value={v} defaultColor={defaultColor}
+   gradients={/خلفية|الخلفية|لون الصفحة|لون الصفوف|الرأس|لون الرأس/.test(label)&&label!=="نص الرأس"}
+   textColors={/الخط|النص|نص الرأس|لون العمود/.test(label)} onChange={fn}
+   preview={v=>{if(v===null){tryTint(null);return}samplingColor.current=true;try{fn(v)}finally{samplingColor.current=false}}}/>;
  const upload=(label:string,fn:(s:string)=>void,json=false)=><label key={label} className="ps-file"><Glyph name={label}/>{label}<input type="file" accept={json?".json":"image/png,image/jpeg,image/webp"} onChange={e=>{const f=e.target.files?.[0];e.target.value="";if(f)void run(async()=>{if(f.size>8000000)throw Error("حجم الملف كبير");fn(json?await f.text():await readImage(f))})}}/></label>;
  const factor=({mm:1,cm:10,inch:25.4,px:25.4/96} as Record<string,number>)[unit];
  const dim=(label:string,k:keyof Design,min=0,max=100)=>num(label+" "+unit,Number(d[k])/factor,n=>patch({[k]:n*factor}),min/factor,max/factor,1/factor);
  const dp=(label:string,k:keyof Design)=>toggle(label,!!d[k],v=>patch({[k]:v}));
- const dc=(label:string,k:keyof Design)=>color(label,String(d[k]),v=>patch({[k]:v}));
+ const dc=(label:string,k:keyof Design)=>color(label,String(d[k]||""),v=>patch({[k]:v}),String(preset(kind)[k]||""));
  const bn=(label:string,k:keyof Block,min=0,max=100,step=.5)=>num(label,Number(selected?.[k]||0),v=>update({[k]:v}),min,max,step);
- const bc=(label:string,k:keyof Block)=>color(label,String(selected?.[k]||""),v=>update({[k]:v}));
+ const bc=(label:string,k:keyof Block)=>color(label,String(selected?.[k]||""),v=>update({[k]:v}),String(block("text")[k]||""));
  const bp=(label:string,k:keyof Block)=>toggle(label,!!selected?.[k],v=>update({[k]:v}));
  const fields=(names:string[])=>names.map(k=>button(k,()=>add("field",k,{prefix:k+" — "}),false,!(k in data)));
  const insert=(type:ElementKind,name=kinds[type],text="",opts:Partial<Block>={})=>button(name,()=>add(type,text,opts));
@@ -157,7 +165,7 @@ export default function Studio({kind,settings,account,initial,documents,docId,cl
    {list("إدراج قيمة","",["",...Object.keys(data)],v=>v&&update({text:selected.type==="field"?v:selected.text+"{{"+v+"}}"}))}
  </>;
  const formatting=selected&&<>{list("الخط",selected.font,["",...fonts],font=>update({font}))}{bn("حجم الخط","size",4,100)}{bc("لون الخط","color")}{bp("عريض","bold")}{bp("مائل","italic")}{bp("تسطير","underline")}{bp("شطب","strike")}</>;
- const looks=<>{bc("الخلفية","bg")}{bc("الحدود","stroke")}{bn("السماكة","line",.05,5,.1)}{bn("الزوايا","radius")}{bn("الشفافية","opacity",0,1,.05)}{bp("ظل","shadow")}{button("شفاف",()=>update({bg:"",stroke:"",heading:false}))}</>;
+ const looks=<>{bc("الخلفية","bg")}{bc("الحدود","stroke")}{bn("السماكة","line",.05,5,.1)}{bn("الزوايا","radius")}{bn("الشفافية","opacity",0,1,.05)}{bp("ظل","shadow")}{selected?.shadow&&bc("لون الظل","shadowColor")}{button("شفاف",()=>update({bg:"",stroke:"",heading:false}))}</>;
  const align=selected&&<>{["يمين","وسط","يسار"].map((k,i)=>button(k,()=>update({align:["right","center","left"][i]})))}{list("الاتجاه",selected.dir,["rtl","ltr"],dir=>update({dir}))}<select value={selected.vertical} onChange={e=>update({vertical:e.target.value})}><option value="top">أعلى</option><option value="middle">وسط</option><option value="bottom">أسفل</option></select></>;
  const need=<>{button("اختيار عنصر من القائمة",()=>nav("الترتيب والطبقات"))}{button("إضافة عنصر جديد",()=>nav("إدراج"))}</>;
  function reorder(offset:number){
@@ -192,7 +200,7 @@ export default function Studio({kind,settings,account,initial,documents,docId,cl
     case "الأعمدة":case "ربط البيانات":return <>{picker}{input("العنوان",columnData.label,v=>changeCol({label:v}))}{button("تحريك يمين",()=>moveColumn(-1),false,order.indexOf(idx)<=0)}{button("تحريك يسار",()=>moveColumn(1),false,order.indexOf(idx)>=order.length-1)}{extras}{num("العرض النسبي",columnData.width,v=>changeCol({width:v}),.1,30,.1)}{toggle("إخفاء",columnData.hidden,v=>changeCol({hidden:v}))}{custom}</>;
     case "الصفوف":return <>{bn("الارتفاع","row",2)}{bn("أقل عدد","minimum",0,200,1)}{custom}</>;
     case "الخلايا":return <>{picker}{bn("الحشو","pad",0,12)}{list("محاذاة",columnData.align,["right","center","left"],align=>changeCol({align}))}{custom}{custom&&input("دمج (صف، عمود، عدد) 1,1,2",a.merge,v=>update({merge:v}))}</>;
-    case "رأس الجدول":return <>{bp("إظهار الرأس","header")}{bc("لون الرأس","headColor")}{bn("الارتفاع","headerHeight",2)}{bp("تكرار","repeatHeader")}</>;
+    case "رأس الجدول":return <>{bp("إظهار الرأس","header")}{bc("لون الرأس","headColor")}{bc("نص الرأس","headTextColor")}{bn("الارتفاع","headerHeight",2)}{bp("تكرار","repeatHeader")}</>;
     case "حدود الجدول":return <>{list("الحدود",a.rules,["كاملة","أفقية","عمودية","بدون"],rules=>update({rules}))}{bc("اللون","stroke")}{bn("السماكة","line",.1,4,.1)}</>;
     case "ألوان الجدول":return <>{bp("صفوف متناوبة","stripes")}{bc("لون الصفوف","stripeColor")}{bc("الرأس","headColor")}{picker}{color("خلفية العمود",columnData.fill,fill=>changeCol({fill}))}</>;
     case "تمدد الجدول":return <>{bp("التفاف النص","wrap")}{bn("ارتفاع الصف","row",1)}{position}</>;
@@ -246,11 +254,11 @@ export default function Studio({kind,settings,account,initial,documents,docId,cl
    if(i===4)return <>{dim("مساحة الرأس","head")}{dim("مساحة التذييل","footer")}{selected&&bn("فاصل العنصر","gap")}</>;
    if(i===5)return <>{insert("break")}{button("تكرار محتوى الصفحة",()=>patch({blocks:[...d.blocks,block("break"),...d.blocks.filter((b:Block)=>paper?.boxes.some(r=>r.b.id===b.id)).map(clone)]}))}{button("إزالة آخر فاصل",()=>{const a=d.blocks.map((x:Block)=>x.type).lastIndexOf("break");if(a>=0)patch({blocks:d.blocks.filter((_:Block,j:number)=>j!==a)})})}</>;
    if(i===6)return <>{toggle("المنطقة الآمنة",safe,guide)}{toggle("المسطرة",ruler,rule)}</>;
-   return <>{dp("ترقيم الصفحات","pageNumbers")}{dp("ترحيل المجموع","carry")}{dim("مساحة الرأس","head")}{dim("مساحة التذييل","footer")}</>
+   return <>{dp("ترقيم الصفحات","pageNumbers")}{dc("لون الترقيم","numberColor")}{dp("ترحيل المجموع","carry")}{dim("مساحة الرأس","head")}{dim("مساحة التذييل","footer")}</>
  }
  if(n===2){
-   if(i===5)return <>{dc("اللون","background")}{dc("التدرج","gradient")}{upload("صورة الورقة",picture=>patch({picture}))}{list("الوضع",d.pictureFit,["تمديد","احتواء","تكرار"],pictureFit=>patch({pictureFit}))}{num("الشفافية",d.pictureAlpha,v=>patch({pictureAlpha:v}),0,1,.05)}{dp("الأولى فقط","firstBg")}{dp("توفير الحبر","ink")}{button("مسح الخلفية",()=>patch({picture:"",gradient:"",background:"#ffffff"}))}</>;
-   if(i===6)return <>{input("النص",d.watermark,v=>patch({watermark:v,waterImage:""}))}{upload("صورة العلامة",waterImage=>patch({waterImage}))}{num("الدوران",d.waterAngle,v=>patch({waterAngle:v}),-180,180)}{num("الشفافية",d.waterOpacity,v=>patch({waterOpacity:v}),0,1,.01)}{num("الحجم",d.waterSize,v=>patch({waterSize:v}),4,150)}{dp("فوق المحتوى","waterFront")}{button("مسح العلامة",()=>patch({waterImage:"",watermark:""}))}</>;
+   if(i===5)return <>{color("لون الصفحة",d.gradient&&!d.background.includes("gradient")?`linear-gradient(135deg, ${d.background}, ${d.gradient})`:d.background,background=>patch({background,gradient:""}),"#ffffff")}{upload("صورة الورقة",picture=>patch({picture}))}{list("الوضع",d.pictureFit,["تمديد","احتواء","تكرار"],pictureFit=>patch({pictureFit}))}{num("الشفافية",d.pictureAlpha,v=>patch({pictureAlpha:v}),0,1,.05)}{dp("الأولى فقط","firstBg")}{dp("توفير الحبر","ink")}{button("مسح الخلفية",()=>patch({picture:"",gradient:"",background:"#ffffff"}))}</>;
+   if(i===6)return <>{dc("لون العلامة","waterColor")}{input("النص",d.watermark,v=>patch({watermark:v,waterImage:""}))}{upload("صورة العلامة",waterImage=>patch({waterImage}))}{num("الدوران",d.waterAngle,v=>patch({waterAngle:v}),-180,180)}{num("الشفافية",d.waterOpacity,v=>patch({waterOpacity:v}),0,1,.01)}{num("الحجم",d.waterSize,v=>patch({waterSize:v}),4,150)}{dp("فوق المحتوى","waterFront")}{button("مسح العلامة",()=>patch({waterImage:"",watermark:""}))}</>;
    if(i===3)return ["يمين","يسار","أعلى","أسفل"].map(s=>toggle(s,d.sides.includes(s),v=>patch({sides:v?(d.sides+" "+s).trim():d.sides.split(" ").filter((a:string)=>a!==s).join(" ")})));
    return <>{list("الإطار",d.frame,["بدون","مفرد","مزدوج","ثلاثي","منقط","متقطع","مزخرف","زوايا"],frame=>patch({frame}))}{dc("اللون","frameColor")}{num("السماكة",d.thick,v=>patch({thick:v}),.05,6,.05)}{dim("بعده عن الحافة","edge")}{dim("الزوايا","radius")}{dim("فصل الخطوط","frameGap")}{num("الشفافية",d.frameOpacity,v=>patch({frameOpacity:v}),0,1,.05)}</>
  }
@@ -477,7 +485,7 @@ export default function Studio({kind,settings,account,initial,documents,docId,cl
   {group("الخط",<>{list("نوع الخط",selected.font,["",...fonts],font=>update({font}))}{bn("الحجم","size",4,100,1)}
     {button("تكبير",()=>update({size:Math.min(100,selected.size+1)}))}
     {button("تصغير",()=>update({size:Math.max(4,selected.size-1)}))}</>)}
-  {group("الألوان",<>{bc("النص","color")}{color("الخلفية",selected.bg||"#ffffff",bg=>update({bg,heading:false}))}
+  {group("الألوان",<>{bc("النص","color")}{color("الخلفية",selected.bg||"",bg=>update({bg,heading:false}))}
    {bc("التمييز","highlight")}{button("شفاف",()=>update({bg:"",heading:false,highlight:""}))}</>)}
   {group("نمط الخط",<>{bp("عريض","bold")}{bp("مائل","italic")}{bp("تسطير","underline")}{bp("شطب","strike")}</>)}
   {border}
@@ -503,7 +511,7 @@ export default function Studio({kind,settings,account,initial,documents,docId,cl
     {list("رمز","",["","★","✓","◆","☎","©","®","٪"],v=>v&&add("text",v))}</>)}
    {group("الحقول التلقائية",list("الحقل","",["",...Object.keys(data)],v=>v&&add("field",v,{prefix:v+" — "})))}
    {group("التاريخ والوقت",fields(["التاريخ","الاستحقاق","تاريخ الطباعة","وقت الطباعة"]))}
-   {group("عناصر أخرى",<>{insert("text","بصمة","البصمة",{h:22,stroke:d.accent,w:30})}{insert("break")}{dp("ترقيم الصفحات","pageNumbers")}</>)}
+   {group("عناصر أخرى",<>{insert("text","بصمة","البصمة",{h:22,stroke:d.accent,w:30})}{insert("break")}{dp("ترقيم الصفحات","pageNumbers")}{dc("لون الترقيم","numberColor")}</>)}
   </>
  }
  function scoped(){
@@ -540,7 +548,7 @@ export default function Studio({kind,settings,account,initial,documents,docId,cl
       {group("الحشو الداخلي",(["padRight","padLeft","padTop","padBottom"] as const).map((k,i)=>num(["يمين","يسار","أعلى","أسفل"][i],a[k]>=0?a[k]:a.pad,n=>update({[k]:n}),0,50)))}
       {group("تنسيق سريع",controls("التنسيق","نسخ التنسيق"))}
     </>}
-    {single&&group("التأثيرات",<>{bp("ظل","shadow")}{!textOnly&&bc("الخلفية","bg")}{bn("المسافة التالية","gap")}{controls("الخصائص المتقدمة","الإظهار الشرطي")}</>)}
+    {single&&group("التأثيرات",<>{bp("ظل","shadow")}{selected?.shadow&&bc("لون الظل","shadowColor")}{!textOnly&&bc("الخلفية","bg")}{bn("المسافة التالية","gap")}{controls("الخصائص المتقدمة","الإظهار الشرطي")}</>)}
     {!single&&group("المجموعة",<>{button("تجميع",()=>{update({group:uid()});multiple(false)})}{button("فك التجميع",()=>update({group:""}))}</>)}
     {editing}{single&&arrows}
    </>
@@ -573,7 +581,7 @@ export default function Studio({kind,settings,account,initial,documents,docId,cl
     case "التذييل والتواقيع":return seq(0,2,5,6);
     case "التصميم والسمات":return <>
       {group("السمات الجاهزة",Object.entries(palettes).map(([k,v])=><button key={k} className="ps-swatch" aria-pressed={v===d.accent} onClick={()=>applyColor(v,k==="اقتصادي")}><i style={{background:v}}/>{k}</button>))}
-      {group("الهوية التجارية",<>{color("لون الهوية",d.accent,v=>applyColor(v,d.ink))}{list("الخط العام",d.font,fonts,font=>patch({font}))}{dp("توفير الحبر","ink")}</>)}
+      {group("الهوية التجارية",<>{color("لون الهوية",d.accent,v=>applyColor(v,d.ink),palettes["ماستر"])}{list("الخط العام",d.font,fonts,font=>patch({font}))}{dp("توفير الحبر","ink")}</>)}
       {group("أنماط الجداول",button("توحيد الجداول",()=>patch({blocks:d.blocks.map(a=>tables.includes(a.type)&&!a.locked?{...a,headColor:d.accent,stripes:true,rules:"أفقية"}:a)})))}
       {group("السمة",<>{button("حفظ السمة محلياً",()=>{const v=JSON.stringify({font:d.font,accent:d.accent,frame:d.frame,background:d.background,ink:d.ink});if(local(":theme",v))setTheme(v)})}{theme&&button("تطبيق المحفوظة",()=>patch(JSON.parse(theme)))}</>)}
      </>;
@@ -643,7 +651,7 @@ export default function Studio({kind,settings,account,initial,documents,docId,cl
  </div>
  <div className="ps-viewport" onClick={e=>{if(e.currentTarget===e.target)dismiss()}} ref={area} onTouchMove={touch} onTouchEnd={()=>pinch.current=0}>
  {paper&&<div onClick={e=>{if(!(e.target as Element).closest?.("button")&&!suppress.current)dismiss()}} className={"ps-paper "+(ruler&&!preview?"ps-ruler":"")} style={{width:zoom+"%",maxWidth:Math.max(290,width*3.9)*zoom/100,aspectRatio:width+"/"+paper.height}}>
- <Sheet d={d} page={paper} settings={settings} index={pageNo} count={result.pages.length}/>
+ <Sheet d={displayed} page={paper} settings={settings} index={pageNo} count={result.pages.length}/>
  {!preview&&<>
  {d.blocks.length===0&&<button className="ps-empty" onClick={()=>{nav("إدراج")}}><Plus/> إضافة أول عنصر</button>}
  {safe&&<div className="ps-guide" style={{top:d.top/paper.height*100+"%",bottom:d.bottom/paper.height*100+"%",left:d.left/width*100+"%",right:d.right/width*100+"%"}}/>}

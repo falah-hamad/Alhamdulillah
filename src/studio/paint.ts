@@ -1,3 +1,4 @@
+import {brush} from "./colors";
 import {Capacitor,registerPlugin} from "@capacitor/core";
 import QRCode from "./qr.js";
 import {pads,font,fontSize,layout,type Paper} from "./layout";
@@ -62,15 +63,15 @@ export async function paint(d:Design,p:Paper,s:SystemSettings,index:number,total
    else ctx.drawImage(i,(width-i.width*m)*(align==="left"?0:align==="right"?1:.5),(height-i.height*m)/2,i.width*m,i.height*m)
  }
  if(!d.ink&&(!index||!d.firstBg)){
-   ctx.save();ctx.fillStyle=d.background;
-   if(d.gradient){const g=ctx.createLinearGradient(0,0,w,h);g.addColorStop(0,d.background);g.addColorStop(1,d.gradient);ctx.fillStyle=g}
+   ctx.save();ctx.fillStyle=brush(ctx,d.background,w,h);
+   if(d.gradient&&!d.background.includes("gradient")){const g=ctx.createLinearGradient(0,0,w,h);g.addColorStop(0,d.background);g.addColorStop(1,d.gradient);ctx.fillStyle=g}
    ctx.fillRect(0,0,w,h);ctx.globalAlpha=d.pictureAlpha;
    if(d.picture)await draw(d.picture,w,h,d.pictureFit);ctx.restore()
  }
  const water=async()=>{
    ctx.save();ctx.translate(w/2,h/2);ctx.rotate(d.waterAngle*Math.PI/180);ctx.globalAlpha=d.waterOpacity;
    if(d.waterImage){ctx.translate(-w*.35,-h*.25);await draw(d.waterImage,w*.7,h*.5,"احتواء")}
-   else{ctx.fillStyle=d.accent;ctx.font="bold "+d.waterSize*.353+'px "'+d.font+'"';ctx.textAlign="center";ctx.fillText(d.watermark,0,0,w*.9)}
+   else{ctx.fillStyle=d.waterColor||d.accent;ctx.font="bold "+d.waterSize*.353+'px "'+d.font+'"';ctx.textAlign="center";ctx.fillText(d.watermark,0,0,w*.9)}
    ctx.restore()
  };
  if(!d.waterFront)await water();
@@ -95,11 +96,11 @@ export async function paint(d:Design,p:Paper,s:SystemSettings,index:number,total
  for(const {b,x,y,w:width,h:height,lines,index:col} of p.boxes){
    ctx.save();ctx.translate(x+width/2,y+height/2);ctx.rotate(b.angle*Math.PI/180);ctx.translate(-width/2,-height/2);
    ctx.globalAlpha=b.opacity;ctx.lineWidth=b.line||.2;ctx.strokeStyle=b.stroke||d.accent;
-   if(b.shadow){ctx.shadowColor="#0004";ctx.shadowOffsetY=scale;ctx.shadowBlur=scale}
+   if(b.shadow){ctx.shadowColor=b.shadowColor||"#0004";ctx.shadowOffsetY=scale;ctx.shadowBlur=scale}
    ctx.beginPath();
    if(b.type==="ellipse")ctx.ellipse(width/2,height/2,width/2,height/2,0,0,Math.PI*2);
    else ctx.roundRect(0,0,width,height,b.radius);
-   if(!d.ink&&(b.bg||b.heading)){ctx.fillStyle=b.heading?d.accent:b.bg;ctx.fill()}
+   if(!d.ink&&(b.bg||b.heading)){ctx.fillStyle=brush(ctx,b.heading?d.accent:b.bg,width,height);ctx.fill()}
    if(!d.ink&&b.type==="text"&&(b.customCSS==="master-orange"||b.customCSS==="master-green")){
      ctx.save();ctx.clip();
      const orange=b.customCSS==="master-orange";
@@ -164,7 +165,7 @@ export async function paint(d:Design,p:Paper,s:SystemSettings,index:number,total
    ctx.restore()
  }
  if(d.waterFront)await water();
- if(d.pageNumbers){ctx.font="3px Arial";ctx.textAlign="center";ctx.fillStyle="#4e5966";ctx.fillText((index+1)+" / "+total,w/2,h-d.bottom-1)}
+ if(d.pageNumbers){ctx.font="3px Arial";ctx.textAlign="center";ctx.fillStyle=d.numberColor||"#4e5966";ctx.fillText((index+1)+" / "+total,w/2,h-d.bottom-1)}
  if(d.gray){
   const pixels=ctx.getImageData(0,0,c.width,c.height),a=pixels.data;
   for(let i=0;i<a.length;i+=4)a[i]=a[i+1]=a[i+2]=Math.round(.299*a[i]+.587*a[i+1]+.114*a[i+2]);
