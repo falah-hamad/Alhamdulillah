@@ -1,7 +1,7 @@
 import type { SystemSettings } from "../types";
 import {dimensions,values,column,type Block,type Design,type Doc,type Cell,type DataTable} from "./model";
 
-export type Box={b:Block;x:number;y:number;w:number;h:number;lines:string[];head?:boolean;index?:number;row?:number};
+export type Box={b:Block;x:number;y:number;w:number;h:number;lines:string[];endPos?:number;endRow?:number;pos?:number;last?:number;lastCol?:number;head?:boolean;index?:number;row?:number};
 export type Paper={width:number;height:number;boxes:Box[]};
 export const tables=["table","plan","payments","custom","totals"];
 export function source(b:Block,doc:Doc):DataTable{
@@ -91,7 +91,7 @@ export function layout(d:Design,doc:Doc,s:SystemSettings,ctx:Pick<CanvasRenderin
    const withHead=b.header&&(b.type!=="totals"||b.layout==="أفقي");
    function make(row:Cell[],idx:number,head=false){
      let at=x+w;
-     const cells=cols.map(c=>{
+     const cells=cols.map((c,pos)=>{
        const cw=w*Math.max(.1,c.width)/weight;at-=cw;
        let v=row[c.i]??"";
        const val=head?c.label||c.k:b.type==="totals"&&typeof v==="number"?amount(v):format(v,d);
@@ -106,19 +106,19 @@ export function layout(d:Design,doc:Doc,s:SystemSettings,ctx:Pick<CanvasRenderin
          cb.bold=style.rowFontBold??cb.bold;cb.italic=style.rowFontItalic??cb.italic;
          cb.underline=style.rowFontUnderline??cb.underline;cb.strike=style.rowFontStrike??cb.strike;
        }
-       return {x:at,w:cw,b:cb,lines:lines(cb,val,cw),index:c.i,head,row:idx};
+       return {pos,last:Math.max(data.rows.length,b.minimum)-1,lastCol:cols.length-1,x:at,w:cw,b:cb,lines:lines(cb,val,cw),index:c.i,head,row:idx};
      });
-     if(b.merge&&idx>=0&&!head&&b.type==="custom"){
+     if(b.merge&&b.merge.split(",").length===3&&idx>=0&&!head&&b.type==="custom"){
        const [r,col,count]=b.merge.split(",").map(Number);
        if(r===idx+1&&col>0&&count>1&&col+count-1<=cells.length){
-         const merged=cells.splice(col-1,count),first=merged[0];first.x=merged.at(-1)!.x;first.w=merged.reduce((n,c)=>n+c.w,0);
+         const merged=cells.splice(col-1,count),first=merged[0];Object.assign(first,{endPos:merged.at(-1)!.pos});first.x=merged.at(-1)!.x;first.w=merged.reduce((n,c)=>n+c.w,0);
          first.lines=lines(first.b,merged.map(m=>m.lines.join(" ")).join(" "),first.w);cells.splice(col-1,0,first)
        }
      }
      return cells
    }
    type Cells=ReturnType<typeof make>;
-   const size=(cells:Cells)=>Math.max(cells[0].head?b.headerHeight:b.row,...cells.map(c=>c.lines.length*fontSize(c.b)*b.spacing+2*b.pad));
+   const size=(cells:Cells)=>Math.max(cells[0].head?b.headerHeight:(b.rowSizes?.[cells[0].row]||b.row),...cells.map(c=>c.lines.length*fontSize(c.b)*b.spacing+2*b.pad));
    const header=make(data.headers,-1,true),hh=withHead?size(header):0;
    if(hh+Math.max(b.row,fontSize(b)*b.spacing+2*b.pad)>bottom-top)throw Error("صغّر خط الجدول أو زِد عرض الأعمدة");
    function place(cells:Cells,h:number){for(const c of cells)page.boxes.push({...c,y,h});y+=h}
@@ -150,6 +150,22 @@ export function layout(d:Design,doc:Doc,s:SystemSettings,ctx:Pick<CanvasRenderin
        }
      }
      const last=row[doc.headers.length-1];if(typeof last==="number")cumulative+=last
+   }
+   if(b.type==="custom"&&b.merge?.split(",").length===4){
+    const [r,c,n,m]=b.merge.split(",").map(Number);
+    const pieces=pages.flatMap(p=>p.boxes.filter(z=>z.b.id===b.id&&z.row!>=r-1&&z.row!<r-1+m&&z.pos!>=c-1&&z.pos!<c-1+n));
+    const sheet=pages.find(p=>p.boxes.includes(pieces[0]));
+    if(!sheet||pieces.length!==m*n||pieces.some(z=>!sheet.boxes.includes(z)))warnings.add("حدّد خلايا ضمن صفحة واحدة للدمج");
+    else{
+     const first=pieces[0],left=Math.min(...pieces.map(z=>z.x)),h=Math.max(...pieces.map(z=>z.y+z.h))-first.y;
+     const w=first.x+first.w-left;
+     const content=lines(first.b,pieces.map(z=>z.lines.join(" ")).filter(Boolean).join(" "),w);
+     if(content.length*fontSize(first.b)*first.b.spacing+2*first.b.pad>h)warnings.add("زِد ارتفاع الصفوف لدمج المحتوى");
+     else{
+      Object.assign(first,{x:left,w,h,lines:content,endPos:c+n-2,endRow:r+m-2});
+      const remove=new Set(pieces.slice(1));sheet.boxes=sheet.boxes.filter(z=>!remove.has(z))
+     }
+    }
    }
    y+=b.gap
  }

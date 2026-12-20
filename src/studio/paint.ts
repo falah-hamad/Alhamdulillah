@@ -1,3 +1,4 @@
+import {drawBorders} from "./tableEditing";
 import {brush} from "./colors";
 import {Capacitor,registerPlugin} from "@capacitor/core";
 import QRCode from "./qr.js";
@@ -114,11 +115,7 @@ export async function paint(d:Design,p:Paper,s:SystemSettings,index:number,total
    }
    if(b.borderStyle==="متقطع")ctx.setLineDash([2,1]);
    if(b.borderStyle==="منقط")ctx.setLineDash([.4,.8]);
-   if(col!==undefined){
-    ctx.strokeStyle=b.stroke||"#bac6d3";
-    if(b.rules==="كاملة")ctx.stroke();
-    else if(b.rules!=="بدون"){ctx.beginPath();ctx.moveTo(0,0);ctx.lineTo(b.rules==="أفقية"?width:0,b.rules==="أفقية"?0:height);ctx.stroke()}
-   }else if((b.stroke||["rect","ellipse"].includes(b.type))&&!["line","arrow"].includes(b.type)){
+   if(col===undefined&&(b.stroke||["rect","ellipse"].includes(b.type))&&!["line","arrow"].includes(b.type)){
     if(!b.edges||b.edges==="يمين يسار أعلى أسفل"||b.type==="ellipse")ctx.stroke();
     else{
      ctx.beginPath();
@@ -164,6 +161,7 @@ export async function paint(d:Design,p:Paper,s:SystemSettings,index:number,total
    }
    ctx.restore()
  }
+ drawBorders(ctx,p.boxes);
  if(d.waterFront)await water();
  if(d.pageNumbers){ctx.font="3px Arial";ctx.textAlign="center";ctx.fillStyle=d.numberColor||"#4e5966";ctx.fillText((index+1)+" / "+total,w/2,h-d.bottom-1)}
  if(d.gray){
