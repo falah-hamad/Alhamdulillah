@@ -100,6 +100,12 @@ export function layout(d:Design,doc:Doc,s:SystemSettings,ctx:Pick<CanvasRenderin
        for(const key of ["col:"+c.i,"row:"+idx,"cell:"+idx+":"+c.i]){
          const style=b.styles?.[key];if(style)Object.assign(cb,Object.fromEntries(Object.entries(style).filter(([,v])=>!!v)))
        }
+       const style=b.type==="table"&&!head?doc.lineStyles?.[idx]:undefined;
+       if(style){
+         cb.size=style.rowFontSize??cb.size;cb.color=style.rowFontColor||cb.color;cb.bg=style.rowBackgroundColor||cb.bg;
+         cb.bold=style.rowFontBold??cb.bold;cb.italic=style.rowFontItalic??cb.italic;
+         cb.underline=style.rowFontUnderline??cb.underline;cb.strike=style.rowFontStrike??cb.strike;
+       }
        return {x:at,w:cw,b:cb,lines:lines(cb,val,cw),index:c.i,head,row:idx};
      });
      if(b.merge&&idx>=0&&!head&&b.type==="custom"){
@@ -116,6 +122,12 @@ export function layout(d:Design,doc:Doc,s:SystemSettings,ctx:Pick<CanvasRenderin
    const header=make(data.headers,-1,true),hh=withHead?size(header):0;
    if(hh+Math.max(b.row,fontSize(b)*b.spacing+2*b.pad)>bottom-top)throw Error("صغّر خط الجدول أو زِد عرض الأعمدة");
    function place(cells:Cells,h:number){for(const c of cells)page.boxes.push({...c,y,h});y+=h}
+   // Position a movable table before pagination, so repeated headers and totals
+   // share its remaining height instead of translating a finished page.
+   if(b.placement==="free"||b.placement==="fixed"){
+     const first=Math.max(0,d.top+b.y);
+     y=Math.min(first,Math.max(top,bottom-hh-Math.max(b.row,fontSize(b)*b.spacing+2*b.pad)));
+   }
    const carry=d.carry&&b.type==="table";
    function continued(){
      next();
@@ -177,7 +189,7 @@ export function layout(d:Design,doc:Doc,s:SystemSettings,ctx:Pick<CanvasRenderin
  for(const [i,p] of pages.entries()){
    page=p;
    for(const a of active){
-    if(a.placement!=="free"&&!(tables.includes(a.type)&&a.placement==="fixed"))continue;
+    if(a.placement!=="free"||tables.includes(a.type))continue;
     if(i&&pages[i-1].boxes.some(q=>q.b.id===a.id))continue;
     const group=p.boxes.filter(q=>q.b.id===a.id);
     if(!group.length)continue;

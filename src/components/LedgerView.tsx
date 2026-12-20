@@ -1,4 +1,5 @@
-import BoundDocument from "../studio/BoundDocument";
+import InvoicePaper from "../studio/InvoicePaper";
+import {preset} from "../studio/model";
 import {captureKind,invoicePrintSettings} from "../studio/invoiceDesign";
 import {output} from "../studio/paint";
 import {sale,sheetDoc} from "../studio/model";
@@ -248,6 +249,7 @@ interface LedgerViewProps {
   selectedCustomerId?: string | null;
   setSelectedCustomerId?: (id: string | null) => void;
   selectedInvoiceId?: string | null;
+  explicitInvoiceId?:string|null;
   initialLedgerMode?: "vertical" | "accounting";
   setSelectedInvoiceId?: (id: string | null) => void;
   onReturnToCustomerDataTable?: () => void;
@@ -293,6 +295,7 @@ export default function LedgerView({
   selectedCustomerId: propSelectedCustomerId,
   setSelectedCustomerId: propSetSelectedCustomerId,
   selectedInvoiceId: propSelectedInvoiceId,
+  explicitInvoiceId,
   initialLedgerMode = "vertical",
   setSelectedInvoiceId: propSetSelectedInvoiceId,
   onReturnToCustomerDataTable,
@@ -1444,7 +1447,7 @@ ${folderCustomers
 
   const createAccountingSheet = () => {
     if (!selectedCustomer) return;
-    const fallbackName = `قائمة حسابية ${currentAccountingSheets.length + 1}`;
+    const fallbackName = `فاتورة ${currentAccountingSheets.length + 1}`;
     openAccountingManagerDialog("createSheet", fallbackName);
   };
 
@@ -1918,13 +1921,20 @@ ${folderCustomers
     if (!selectedCustomer || !window.confirm('هل تريد تفريغ جميع بنود القائمة الحسابية للزبون "' + selectedCustomer.name + '"؟')) return;
     setAccountingDraftRows([]); persistAccountingRows([]); setAccountingSelectedRow(0); showToast("تم تفريغ القائمة الحسابية.");
   };
+  const activeSheetDoc=()=>{
+    if(!selectedCustomer||!activeAccountingSheet)throw Error("اختر فاتورة");
+    const doc=sheetDoc(selectedCustomer,{...activeAccountingSheet,rows:accountingDraftRows,invoiceExtras:accountingInvoiceExtrasDraft});
+    if(cashPending)doc.totals=doc.totals?.map(([name,value])=>[name,name==="المسدّد"?paymentNet:name==="المتبقي"?0:value]);
+    return doc;
+  };
   const sheetPrint=sheetDefault??activeAccountingSheet?.printSnapshot;
   const sheetSettings=sheetPrint?invoicePrintSettings(sheetPrint,settings):settings;
-  const printDesign=(kind:"statement"|"sheets")=>(kind==="statement"?statementPrint:sheetPrint)?.design;
+  const baseDesign=React.useMemo(()=>preset("sales"),[]);
+  const printDesign=(kind:"statement"|"sheets")=>(kind==="statement"?statementPrint:sheetPrint)?.design??baseDesign;
   const handlePrintAccountingSheet = async () => {
     if (isAccountingPrinting) return; setIsAccountingPrinting(true);
     try { const design=printDesign("sheets");
-      if(design&&selectedCustomer&&activeAccountingSheet){await output(design,sheetDoc(selectedCustomer,{...activeAccountingSheet,rows:accountingDraftRows,invoiceExtras:accountingInvoiceExtrasDraft}),sheetSettings,"print");return}
+      if(design&&selectedCustomer&&activeAccountingSheet){await output(design,activeSheetDoc(),sheetSettings,"print");return}
       await printElement("accounting-report-document", { title: "قائمة_حسابية_" + (selectedCustomer?.name || "زبون") }); }
     catch (error) { console.error("Accounting sheet print failed:", error); showToast("تعذرت الطباعة. حاول مرة أخرى."); }
     finally { setIsAccountingPrinting(false); }
@@ -1932,7 +1942,7 @@ ${folderCustomers
   const handleExportAccountingSheetPDF = async () => {
     if (isAccountingExportingPDF) return; setIsAccountingExportingPDF(true);
     try { const design=printDesign("sheets");
-      if(design&&selectedCustomer&&activeAccountingSheet){await output(design,sheetDoc(selectedCustomer,{...activeAccountingSheet,rows:accountingDraftRows,invoiceExtras:accountingInvoiceExtrasDraft}),sheetSettings,"pdf");return}
+      if(design&&selectedCustomer&&activeAccountingSheet){await output(design,activeSheetDoc(),sheetSettings,"pdf");return}
       await exportElementToPDF("accounting-report-document", { filename: "قائمة_حسابية_" + (selectedCustomer?.name || "زبون") }); showToast("تم تجهيز طلب حفظ PDF."); }
     catch (error) { console.error("Accounting sheet PDF export failed:", error); showToast("تعذر حفظ PDF. حاول مرة أخرى."); }
     finally { setIsAccountingExportingPDF(false); }
@@ -2903,7 +2913,7 @@ ${folderCustomers
   };
 
   // Specific invoice details view
-  const currentInvoice = invoices.find((inv) => inv.id === selectedInvoiceId);
+  const currentInvoice = currentVerticalStatements.find(inv=>inv.id===selectedInvoiceId);
   const statementPrint=statementDefault??currentInvoice?.printSnapshot;
   const statementSettings=statementPrint?invoicePrintSettings(statementPrint,settings):settings;
 
@@ -2914,6 +2924,51 @@ ${folderCustomers
     }
   }, [selectedCustomer?.id, selectedInvoiceId, currentInvoice?.customerId, currentInvoice?.verticalCategoryId]);
 
+  const modeKey="master-paper:"+[auth.currentUser?.uid||"guest",accountEntityLabel,selectedCustomerId].join(":");
+  useLayoutEffect(()=>{
+    if(!selectedCustomerId)return;
+    let last="";
+    try{last=localStorage.getItem(modeKey)||""}catch{}
+    if(explicitInvoiceId){try{localStorage.setItem(modeKey,"vertical")}catch{}setLedgerDisplayMode("vertical");return}
+    setLedgerDisplayMode(initialLedgerMode==="accounting"||last==="accounting"?"accounting":"vertical");
+  },[modeKey,explicitInvoiceId]);
+  const verticalDirty=useRef(false);
+  const canSwitch=()=>{
+    if(accountingRowsDirty||accountingExtrasDirty||verticalDirty.current){
+      showToast("احفظ تعديلات الفاتورة أو ألغها قبل الانتقال.");return false;
+    }
+    return true;
+  };
+  const verticalGroups=(currentVerticalCategories.length?currentVerticalCategories:[{id:defaultVerticalCategoryId,name:"تصنيف 1"}]).map(c=>({
+    id:"v:"+c.id,category:c.id,mode:"vertical" as const,name:c.name,
+    records:currentVerticalStatements.filter(i=>getVerticalCategoryId(i)===c.id).map(i=>({id:i.id,key:"v:"+i.id,label:i.displayName||i.invoiceNumber}))
+  }));
+  const availableCategories=currentAccountingCategories.length?currentAccountingCategories:[{id:"accounting-category-"+selectedCustomerId+"-default",name:"تصنيف 1"}];
+  const sheetGroups=availableCategories.map(c=>({
+    id:"s:"+c.id,category:c.id,mode:"accounting" as const,name:c.name,
+    records:currentAccountingSheets.filter(a=>(availableCategories.some(x=>x.id===a.categoryId)?a.categoryId:availableCategories[0].id)===c.id).map(a=>({id:a.id,key:"s:"+a.id,label:a.name}))
+  }));
+  const groups=[...verticalGroups,...sheetGroups].map(g=>({...g,name:[...verticalGroups,...sheetGroups].some(x=>x.id!==g.id&&x.name===g.name)?
+      g.name+(g.mode==="vertical"?" · سجل":" · قائمة"):g.name}));
+  const activeGroup=ledgerDisplayMode==="accounting"?"s:"+activeAccountingCategoryId:"v:"+activeVerticalCategoryId;
+  const activeRecord=ledgerDisplayMode==="accounting"?(activeAccountingSheet?"s:"+activeAccountingSheet.id:""):(currentInvoice?"v:"+currentInvoice.id:"");
+  function chooseRecord(g:typeof groups[number],id?:string){
+    if(!canSwitch())return;
+    try{localStorage.setItem(modeKey,g.mode)}catch{}
+    setLedgerDisplayMode(g.mode);
+    setAccountingSheetMode("view");setAccountingSelectedRow(0);setAccountingCursorSelected(false);
+    if(g.mode==="vertical"){
+      setActiveVerticalCategoryId(g.category);setSelectedInvoiceId(id??null);
+    }else{
+      setActiveAccountingCategoryId(g.category);setActiveAccountingSheetId(id??"");
+      if(id&&id!==activeAccountingSheetId)void chooseAccountingSheet(id).catch(()=>showToast("تعذّر حفظ آخر اختيار"));
+    }
+  }
+  function newRecord(){
+    if(!canSwitch())return;
+    if(ledgerDisplayMode==="accounting")createAccountingSheet();
+    else createVerticalStatement(activeVerticalCategoryId);
+  }
   const selectedCartProducts = Object.entries(productCartQuantities)
     .filter(([, quantity]) => (Number(quantity) || 0) > 0)
     .map(([productId]) => products.find((product) => product.id === productId && !product.isDeleted) || productCartProductSnapshots[productId])
@@ -4075,12 +4130,6 @@ ${folderCustomers
                   {/* The solid frame like the print view */}
                   <form onSubmit={handleInvoiceSubmit} className="border-2 border-slate-800 p-4 sm:p-6 rounded-md space-y-4 relative">
                     
-                    {selectedCustomer&&(editingInvoice?.printSnapshot??statementDefault)&&
-                      <BoundDocument draft settings={settings} snapshot={statementDefault??editingInvoice?.printSnapshot}
-                        doc={{...sale({...editingInvoice,id:"draft",createdAt:"",date:newInvDate,invoiceNumber:newInvNumber,customerId:selectedCustomer.id,
-                          customerName:selectedCustomer.name,grandTotal:getGrandTotal(newInvItems),paidAmount:newInvPaidAmount,remainingAmount:Math.max(0,getGrandTotal(newInvItems)-newInvPaidAmount),
-                          items:newInvItems.filter(i=>i.details||i.isSeparator).map((i,n)=>({...i,id:String(n),total:i.isSeparator?0:(Number(i.quantity)||1)*Number(i.unitPrice||0)}))
-                        } as Invoice,selectedCustomer,products,true),title:"كشف حساب"}}/>}
                     {/* Top info row */}
                     <div className="flex justify-between items-center text-[11px] text-slate-500 font-extrabold border-b border-dashed border-slate-300 pb-2 mb-2">
                       <div className="text-sky-700 font-sans tracking-wide">
@@ -5027,102 +5076,34 @@ ${folderCustomers
                 selectedCustomer && (
                   <div className="space-y-4">
                     {/* View Mode Switcher */}
-                    <div className={`${accountingListManagementEnabled ? "flex items-stretch" : "flex flex-wrap items-center justify-between"} gap-3 bg-white p-2.5 rounded-xl border border-slate-200 shadow-sm no-print`}>
-                      <div className={`flex items-center gap-1.5 p-1 bg-slate-100 rounded-lg ${accountingListManagementEnabled ? "w-full" : ""}`}>
-                        <button
-                          onClick={() => setLedgerDisplayMode("vertical")}
-                          className={`${accountingListManagementEnabled ? "flex-1 justify-center px-2 py-2 text-center sm:px-3.5" : "px-3.5 py-1.5"} rounded-md text-xs font-bold transition-all flex items-center gap-1.5 cursor-pointer ${
-                            ledgerDisplayMode === "vertical"
-                              ? "bg-blue-600 text-white shadow-sm"
-                              : "text-slate-600 hover:text-slate-900"
-                          }`}
-                        >
-                          <BookOpen className="w-3.5 h-3.5" />
-                          كشف الحساب
-                        </button>
-<button
-                            onClick={() => setLedgerDisplayMode("accounting")}
-                            className={`${accountingListManagementEnabled ? "flex-1 justify-center px-2 py-2 text-center sm:px-3.5" : "px-3.5 py-1.5"} rounded-md text-xs font-bold transition-all flex items-center gap-1.5 cursor-pointer ${
-                              ledgerDisplayMode === "accounting"
-                                ? "bg-slate-800 text-white shadow-sm"
-                                : "text-slate-600 hover:text-slate-900"
-                            }`}
-                          >
-                            <ClipboardList className="w-3.5 h-3.5" />
-                            القائمة الحسابية
-                          </button>
+                    <div className="space-y-2 no-print" dir="rtl">
+                      <div className="flex gap-1.5 rounded-xl border border-blue-100 bg-blue-50 p-2">
+                        <select aria-label="التصنيف" className="min-w-0 flex-1 rounded-lg border bg-white p-2 font-bold" value={activeGroup}
+                          onChange={e=>{const group=groups.find(g=>g.id===e.target.value);if(group)chooseRecord(group,group.records[0]?.id)}}>
+                          {groups.map(group=><option key={group.id} value={group.id}>{group.name}</option>)}
+                        </select>
+                        <select aria-label="الفاتورة" className="min-w-0 flex-[1.4] rounded-lg border bg-white p-2 font-bold" value={activeRecord}
+                          onChange={e=>{
+                            if(e.target.value==="new"){newRecord();return}
+                            const group=groups.find(g=>g.records.some(r=>r.key===e.target.value));
+                            if(group)chooseRecord(group,group.records.find(r=>r.key===e.target.value)?.id)
+                          }}>
+                          {!activeRecord&&<option value="">اختر فاتورة</option>}
+                          {groups.map(g=><optgroup key={g.id} label={g.name}>{g.records.map(r=><option key={r.key} value={r.key}>{r.label}</option>)}</optgroup>)}
+                          <option value="new">＋ إنشاء فاتورة جديدة</option>
+                        </select>
+                        <button type="button" aria-label="إدارة التصنيفات والفواتير" className="rounded-lg border bg-white px-3 text-xl font-bold"
+                          onClick={()=>{if(!canSwitch())return;if(ledgerDisplayMode==="accounting"){setSupplierAccountingActionMenu(null);setSupplierAccountingManagerOpen(true)}
+                          else{setVerticalCategoryDraft("");setVerticalCategoryEditingId(null);setVerticalCategoryFormOpen(false);setVerticalLedgerManagerOpen(true)}}}>⋮</button>
                       </div>
-
-                      {!accountingListManagementEnabled && <div className="flex items-center gap-2">
-                        {(ledgerDisplayMode === "vertical" || ledgerDisplayMode === "accounting") && (
-                          <div className="flex items-center gap-1.5" dir="rtl" aria-label={ledgerDisplayMode === "vertical" ? "إجراءات سجل الديون" : "إجراءات القائمة الحسابية"}>
-                            <button
-                              type="button"
-                              onClick={() => ledgerDisplayMode === "vertical" ? window.dispatchEvent(new CustomEvent("vertical-ledger-print")) : void handlePrintAccountingSheet()}
-                              disabled={ledgerDisplayMode === "vertical" ? isPrinting : isAccountingPrinting}
-                              aria-label="طباعة وصل الدين A4"
-                              title={(ledgerDisplayMode === "vertical" ? isPrinting : isAccountingPrinting) ? "جاري تجهيز الوصل..." : "طباعة القائمة (A4)"}
-                              className="inline-flex h-9 w-9 items-center justify-center rounded-lg border border-blue-200 bg-blue-50 text-blue-700 transition-colors hover:bg-blue-100 disabled:opacity-50"
-                            >
-                              {(ledgerDisplayMode === "vertical" ? isPrinting : isAccountingPrinting) ? <Loader2 className="h-4 w-4 animate-spin" /> : <Printer className="h-4 w-4" />}
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => ledgerDisplayMode === "vertical" ? window.dispatchEvent(new CustomEvent("vertical-ledger-export-pdf")) : void handleExportAccountingSheetPDF()}
-                              disabled={ledgerDisplayMode === "vertical" ? isExportingPDF : isAccountingExportingPDF}
-                              aria-label="حفظ وصل الدين PDF"
-                              title={(ledgerDisplayMode === "vertical" ? isExportingPDF : isAccountingExportingPDF) ? "جاري الحفظ..." : "حفظ PDF"}
-                              className="inline-flex h-9 w-9 items-center justify-center rounded-lg border border-emerald-200 bg-emerald-50 text-emerald-700 transition-colors hover:bg-emerald-100 disabled:opacity-50"
-                            >
-                              {(ledgerDisplayMode === "vertical" ? isExportingPDF : isAccountingExportingPDF) ? <Loader2 className="h-4 w-4 animate-spin" /> : <Download className="h-4 w-4" />}
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => ledgerDisplayMode === "vertical" ? window.dispatchEvent(new CustomEvent("vertical-ledger-open-history")) : setIsAccountingChangeLogOpen(true)}
-                              aria-label="سجل التغييرات"
-                              title="سجل التغييرات"
-                              className="inline-flex h-9 w-9 items-center justify-center rounded-lg border border-amber-200 bg-amber-50 text-amber-700 transition-colors hover:bg-amber-100"
-                            >
-                              <History className="h-4 w-4" />
-                            </button>
-                            <button type="button" onClick={() => setProfileCustomerId(selectedCustomer.id)} aria-label="ملف العميل" title="ملف العميل" className="inline-flex h-9 w-9 items-center justify-center rounded-lg border border-violet-200 bg-violet-50 text-violet-700 hover:bg-violet-100"><ContactRound className="h-4 w-4" /></button>
-                          </div>
-                        )}
-                        {(() => {
-                          const custInvs = selectedCustomer ? getCustomerStats(selectedCustomer.id).custInvoices : [];
-                          if (custInvs.length > 1) {
-                            return (
-                              <div className="flex items-center gap-1.5 bg-slate-50 px-2.5 py-1 rounded-lg border border-slate-200 text-xs font-bold text-slate-700">
-                                <FileText className="w-3.5 h-3.5 text-blue-600" />
-                                <span>القائمة:</span>
-                                <select
-                                  value={currentInvoice?.id || ""}
-                                  onChange={(e) => setSelectedInvoiceId(e.target.value)}
-                                  className="bg-white border border-slate-300 rounded px-1.5 py-0.5 text-xs font-mono font-bold text-slate-800 focus:outline-none cursor-pointer"
-                                >
-                                  {custInvs.map((inv, idx) => (
-                                    <option key={inv.id} value={inv.id}>
-                                      #{idx + 1} - {inv.invoiceNumber} ({formatThousands(inv.grandTotal)} {settings.currency})
-                                    </option>
-                                  ))}
-                                </select>
-                              </div>
-                            );
-                          }
-                          return null;
-                        })()}
-
-                      </div>}
+                      <div className="flex flex-wrap items-center gap-2 text-xs font-bold text-blue-900">
+                        <button type="button" className="rounded-lg border bg-white p-2" onClick={newRecord}>＋ فاتورة</button>
+                        <button type="button" className="rounded-lg border bg-white p-2" onClick={()=>ledgerDisplayMode==="accounting"?void handlePrintAccountingSheet():window.dispatchEvent(new Event("vertical-ledger-print"))}>طباعة</button>
+                        <button type="button" className="rounded-lg border bg-white p-2" onClick={()=>ledgerDisplayMode==="accounting"?void handleExportAccountingSheetPDF():window.dispatchEvent(new Event("vertical-ledger-export-pdf"))}>تنزيل PDF</button>
+                        <button type="button" className="rounded-lg border bg-white p-2" onClick={()=>ledgerDisplayMode==="accounting"?setIsAccountingChangeLogOpen(true):window.dispatchEvent(new Event("vertical-ledger-open-history"))}>السجل</button>
+                        <span className="truncate">{(ledgerDisplayMode==="accounting"?sheetPrint:statementPrint)?.name||"ماستر"}</span>
+                      </div>
                     </div>
-
-                    {ledgerDisplayMode === "vertical" && selectedCustomer && (
-                      <div className="flex flex-wrap items-center gap-2 rounded-xl border border-blue-100 bg-blue-50/70 p-2 shadow-sm no-print" dir="rtl" aria-label="اختيار تصنيف وكشف الحساب">
-                        <button ref={verticalCategoryButtonRef} type="button" aria-expanded={verticalLedgerPicker === "category"} onClick={() => setVerticalLedgerPicker(current => current === "category" ? null : "category")} className="inline-flex min-w-0 flex-1 items-center justify-between gap-2 rounded-lg border border-blue-200 bg-blue-50 px-3 py-2 text-right text-base font-bold text-blue-950 shadow-sm"><span className="truncate">{activeVerticalCategoryId === "__all__" ? "كل التصنيفات" : currentVerticalCategories.find(category => category.id === activeVerticalCategoryId)?.name || currentVerticalCategories[0]?.name || "تصنيف 1"}</span><ChevronDown className="h-4 w-4 shrink-0"/></button>
-                        <button ref={verticalStatementButtonRef} type="button" aria-expanded={verticalLedgerPicker === "statement"} onClick={() => setVerticalLedgerPicker(current => current === "statement" ? null : "statement")} className="inline-flex min-w-0 flex-1 items-center justify-between gap-2 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-right text-sm font-bold text-amber-950 shadow-sm"><span className="truncate">{visibleVerticalStatements.find(invoice => invoice.id === selectedInvoiceId)?.displayName || visibleVerticalStatements[0]?.displayName || (visibleVerticalStatements.length ? `كشف الحساب ${currentVerticalStatements.findIndex(invoice => invoice.id === visibleVerticalStatements[0].id) + 1}` : "ماكو كشف بهذا التصنيف")}</span><ChevronDown className="h-4 w-4 shrink-0"/></button>
-                        <button type="button" onClick={() => { setVerticalCategoryDraft(""); setVerticalCategoryEditingId(null); setVerticalCategoryFormOpen(false); setVerticalLedgerManagerOpen(true); }} aria-label="إدارة كشوف الحساب" title="إدارة التصنيفات والكشوف" className="inline-flex h-10 w-10 items-center justify-center rounded-lg border border-slate-300 bg-white text-slate-700 hover:bg-slate-100"><MoreVertical className="h-5 w-5"/></button>
-                      </div>
-                    )}
-
                     {verticalLedgerPicker && selectedCustomer && (
                       <AccountPickerDropdown anchor={verticalLedgerPicker === "category" ? verticalCategoryButtonRef.current : verticalStatementButtonRef.current}
                         label={verticalLedgerPicker === "category" ? "اختر تصنيف كشف الحساب" : "اختر كشف الحساب"} onClose={() => setVerticalLedgerPicker(null)}>
@@ -5211,63 +5192,6 @@ ${folderCustomers
 
                     {verticalDeleteConfirmId && currentVerticalStatements.find(statement => statement.id === verticalDeleteConfirmId) && <div className="fixed inset-0 z-[184] flex items-center justify-center bg-slate-950/45 p-4" dir="rtl"><div role="dialog" aria-modal="true" className="w-full max-w-sm rounded-2xl bg-white p-5 shadow-2xl"><h3 className="text-base font-black text-slate-900">تأكيد حذف الكشف</h3><p className="mt-2 text-sm leading-6 text-slate-600">سيُحذف «{currentVerticalStatements.find(statement => statement.id === verticalDeleteConfirmId)?.displayName || "كشف الحساب"}» وبنوده.</p><div className="mt-5 flex justify-end gap-2"><button type="button" onClick={() => setVerticalDeleteConfirmId(null)} className="rounded-lg border px-4 py-2 text-xs font-bold text-slate-700">إلغاء</button><button type="button" onClick={confirmDeleteVerticalStatement} className="rounded-lg bg-rose-600 px-4 py-2 text-xs font-bold text-white">حذف الكشف</button></div></div></div>}
 
-                    {ledgerDisplayMode === "accounting" && selectedCustomer && (
-                      <div className="relative z-30 flex flex-wrap items-center gap-2 rounded-xl border border-blue-100 bg-blue-50/70 p-2 shadow-sm no-print" dir="rtl" aria-label="اختيار تصنيف وقائمة حسابية">
-                        {!accountingListManagementEnabled && <span className="text-xs font-black text-slate-600">التصنيف</span>}
-                        {accountingListManagementEnabled ? <button ref={accountingCategoryButtonRef} type="button" aria-expanded={supplierAccountingPicker === "category"} onClick={() => setSupplierAccountingPicker(current => current === "category" ? null : "category")} aria-label="اختيار التصنيف" className="inline-flex min-w-0 flex-1 items-center justify-between gap-2 rounded-lg border border-blue-200 bg-blue-50 px-3 py-2 text-right text-base font-bold text-blue-950 shadow-sm">
-                          <span className="truncate">{currentAccountingCategories.find(category => category.id === activeAccountingCategoryId)?.name || currentAccountingCategories[0]?.name || "تصنيف 1"}</span><ChevronDown className="h-4 w-4 shrink-0"/>
-                        </button> : <select
-                          aria-label="اختيار التصنيف"
-                          value={currentAccountingCategories.some(category => category.id === activeAccountingCategoryId) ? activeAccountingCategoryId : currentAccountingCategories[0]?.id || `accounting-category-${selectedCustomer.id}-default`}
-                          onChange={event => { void chooseAccountingCategory(event.target.value); }}
-                          className="min-w-32 max-w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs font-bold text-slate-800"
-                        >
-                          {currentAccountingCategories.slice().sort((a, b) => Number(Boolean(b.isPinned)) - Number(Boolean(a.isPinned)) || Number(Boolean(b.isFavorite)) - Number(Boolean(a.isFavorite))).map(category => (
-                            <option key={category.id} value={category.id}>{category.isPinned ? "📌 " : ""}{category.isFavorite ? "⭐ " : ""}{category.name}</option>
-                          ))}
-                        </select>}
-                        {!accountingListManagementEnabled && <div className="relative">
-                          <button type="button" onClick={() => { setAccountingCategoryMenuOpen(open => !open); setAccountingSheetMenuOpen(false); }} aria-label="إجراءات التصنيف" title="إجراءات التصنيف" className="inline-flex h-9 w-9 items-center justify-center rounded-lg border border-slate-300 bg-white text-slate-700 hover:bg-slate-100"><MoreVertical className="h-4 w-4"/></button>
-                          {accountingCategoryMenuOpen && <div className="absolute right-0 top-10 z-50 min-w-48 rounded-xl border border-slate-200 bg-white p-1.5 shadow-xl">
-                            <button type="button" onClick={() => void createAccountingCategory()} className="w-full rounded-lg px-3 py-2 text-right text-xs font-bold hover:bg-blue-50">＋ إنشاء تصنيف</button>
-                            <button type="button" disabled={!currentAccountingCategories.some(category => category.id === activeAccountingCategoryId)} onClick={() => void renameAccountingCategory()} className="w-full rounded-lg px-3 py-2 text-right text-xs font-bold hover:bg-blue-50 disabled:opacity-40">إعادة تسمية التصنيف</button>
-                            <button type="button" disabled={!currentAccountingCategories.some(category => category.id === activeAccountingCategoryId)} onClick={() => void toggleAccountingCategoryFlag("isPinned")} className="w-full rounded-lg px-3 py-2 text-right text-xs font-bold hover:bg-blue-50 disabled:opacity-40">📌 تثبيت / إلغاء التثبيت</button>
-                            <button type="button" disabled={!currentAccountingCategories.some(category => category.id === activeAccountingCategoryId)} onClick={() => void toggleAccountingCategoryFlag("isFavorite")} className="w-full rounded-lg px-3 py-2 text-right text-xs font-bold hover:bg-blue-50 disabled:opacity-40">⭐ إضافة / إزالة من المفضلة</button>
-                            <button type="button" disabled={!currentAccountingCategories.some(category => category.id === activeAccountingCategoryId)} onClick={() => void deleteAccountingCategory()} className="w-full rounded-lg px-3 py-2 text-right text-xs font-bold text-rose-700 hover:bg-rose-50 disabled:opacity-40">حذف التصنيف</button>
-                          </div>}
-                        </div>}
-
-                        {!accountingListManagementEnabled && <span className="mx-1 hidden h-7 border-r border-blue-200 sm:block" />}
-                        {!accountingListManagementEnabled && <span className="text-xs font-black text-slate-600">القائمة الحسابية</span>}
-                        {accountingListManagementEnabled ? <button ref={accountingSheetButtonRef} type="button" aria-expanded={supplierAccountingPicker === "sheet"} onClick={() => setSupplierAccountingPicker(current => current === "sheet" ? null : "sheet")} aria-label="اختيار القائمة الحسابية" className="inline-flex min-w-0 flex-1 items-center justify-between gap-2 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-right text-sm font-bold text-amber-950 shadow-sm">
-                          <span className="truncate">{activeAccountingSheet?.name || "اختر قائمة حسابية"}</span><ChevronDown className="h-4 w-4 shrink-0"/>
-                        </button> : <select
-                          aria-label="اختيار القائمة الحسابية"
-                          value={activeAccountingSheet?.id || ""}
-                          onChange={event => { void chooseAccountingSheet(event.target.value); }}
-                          className="min-w-40 max-w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs font-bold text-slate-800"
-                        >
-                          {visibleAccountingSheets.slice().sort((a, b) => Number(Boolean(b.isPinned)) - Number(Boolean(a.isPinned)) || Number(Boolean(b.isFavorite)) - Number(Boolean(a.isFavorite))).map(sheet => (
-                            <option key={sheet.id} value={sheet.id}>{sheet.isPinned ? "📌 " : ""}{sheet.isFavorite ? "⭐ " : ""}{sheet.name}</option>
-                          ))}
-                          {!visibleAccountingSheets.length && <option value="">لا توجد قوائم بهذا التصنيف</option>}
-                        </select>}
-                        {!accountingListManagementEnabled && <button type="button" onClick={() => void createAccountingSheet()} title="إنشاء قائمة حسابية" aria-label="إنشاء قائمة حسابية" className="inline-flex h-9 items-center gap-1 rounded-lg bg-blue-600 px-3 text-xs font-bold text-white hover:bg-blue-700"><Plus className="h-4 w-4"/> قائمة جديدة</button>}
-                        {!accountingListManagementEnabled && <div className="relative">
-                          <button type="button" onClick={() => { setAccountingSheetMenuOpen(open => !open); setAccountingCategoryMenuOpen(false); }} aria-label="إجراءات القائمة الحسابية" title="إجراءات القائمة الحسابية" className="inline-flex h-9 w-9 items-center justify-center rounded-lg border border-slate-300 bg-white text-slate-700 hover:bg-slate-100"><MoreVertical className="h-4 w-4"/></button>
-                          {accountingSheetMenuOpen && <div className="absolute right-0 top-10 z-50 min-w-52 rounded-xl border border-slate-200 bg-white p-1.5 shadow-xl">
-                            <button type="button" onClick={() => { setAccountingSheetMode("view"); setAccountingSheetMenuOpen(false); }} className="w-full rounded-lg px-3 py-2 text-right text-xs font-bold hover:bg-blue-50">عرض القائمة الحالية</button>
-                            <button type="button" disabled={!activeAccountingSheet} onClick={() => void renameAccountingSheet()} className="w-full rounded-lg px-3 py-2 text-right text-xs font-bold hover:bg-blue-50 disabled:opacity-40">إعادة تسمية القائمة</button>
-                            <button type="button" disabled={!activeAccountingSheet} onClick={() => void moveAccountingSheet()} className="w-full rounded-lg px-3 py-2 text-right text-xs font-bold hover:bg-blue-50 disabled:opacity-40">نقل إلى تصنيف</button>
-                            <button type="button" disabled={!activeAccountingSheet} onClick={() => void toggleAccountingSheetFlag("isPinned")} className="w-full rounded-lg px-3 py-2 text-right text-xs font-bold hover:bg-blue-50 disabled:opacity-40">📌 تثبيت / إلغاء التثبيت</button>
-                            <button type="button" disabled={!activeAccountingSheet} onClick={() => void toggleAccountingSheetFlag("isFavorite")} className="w-full rounded-lg px-3 py-2 text-right text-xs font-bold hover:bg-blue-50 disabled:opacity-40">⭐ إضافة / إزالة من المفضلة</button>
-                            <button type="button" disabled={!activeAccountingSheet} onClick={() => void copyAccountingSheet()} className="w-full rounded-lg px-3 py-2 text-right text-xs font-bold hover:bg-blue-50 disabled:opacity-40">نسخ القائمة</button>
-                            <button type="button" disabled={!activeAccountingSheet} onClick={() => void deleteAccountingSheet()} className="w-full rounded-lg px-3 py-2 text-right text-xs font-bold text-rose-700 hover:bg-rose-50 disabled:opacity-40">حذف القائمة</button>
-                          </div>}
-                        </div>}
-                        {accountingListManagementEnabled && <button type="button" onClick={() => { setSupplierAccountingActionMenu(null); setSupplierAccountingManagerOpen(true); }} aria-label="إدارة التصنيفات والقوائم الحسابية" title="إدارة التصنيفات والقوائم الحسابية" className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-lg border border-slate-300 bg-white text-slate-700 hover:bg-slate-100"><MoreVertical className="h-5 w-5"/></button>}
-                      </div>
-                    )}
 
                     {accountingListManagementEnabled && supplierAccountingManagerOpen && ledgerDisplayMode === "accounting" && selectedCustomer && (
                       <div className="fixed inset-0 z-[120] flex items-center justify-center bg-slate-950/50 p-3" dir="rtl" onMouseDown={event => { if (event.target === event.currentTarget) setSupplierAccountingManagerOpen(false); }}>
@@ -5506,6 +5430,7 @@ ${folderCustomers
                           const supplierBalance = invoiceTotal - supplierPaidTotal;
                           const rowCount = rows.length;
                           const entries=rows.map((row,index)=>({row,index}));
+                          const itemMap=entries.filter(x=>!x.row.isSeparator);
                           const summaryEntries=entries.filter(({row})=>inSummary(row));
                           const itemEntries=entries.filter(({row})=>!inSummary(row));
                           const summaryLines=invoiceSummaryRows(paymentInvoiceTotal,paymentDiscount,paymentSummary,referenceTotal);
@@ -5556,159 +5481,16 @@ ${folderCustomers
                             .accounting-paper[data-accounting-font] .invoice-summary-label > :is(input,span){font:inherit!important}
                             .accounting-paper[data-accounting-font] .iraqi-ledger-input{font-size:${accountingFontSize}px!important;min-height:28px;padding:3px 2px}.accounting-paper[data-accounting-font] .iraqi-supplier-summary{font-family:"Almarai","Cairo",Tahoma,sans-serif!important;font-size:${accountingFontSize}px!important;line-height:1.45;font-weight:700}.accounting-paper[data-accounting-font] .accounting-cell[data-row-font-size="true"]{font-size:var(--row-font-size)!important}.accounting-paper[data-accounting-font] .accounting-cell[data-row-font-color="true"]{color:var(--row-font-color)!important}.accounting-paper[data-accounting-font] .accounting-cell[data-row-font-bold="true"]{font-weight:var(--row-font-weight)!important}.accounting-paper[data-accounting-font] .accounting-cell[data-row-font-italic="true"]{font-style:var(--row-font-style)!important}.accounting-paper[data-accounting-font] .accounting-cell[data-row-font-decoration="true"]{text-decoration:var(--row-text-decoration)!important}.accounting-paper[data-accounting-font] .accounting-cell[data-row-font-size="true"] .iraqi-ledger-input{font-size:var(--row-font-size)!important}.accounting-paper[data-accounting-font] .accounting-cell[data-row-font-color="true"] .iraqi-ledger-input{color:var(--row-font-color)!important}.accounting-paper[data-accounting-font] .accounting-cell[data-row-font-bold="true"] .iraqi-ledger-input{font-weight:var(--row-font-weight)!important}.accounting-paper[data-accounting-font] .accounting-cell[data-row-font-italic="true"] .iraqi-ledger-input{font-style:var(--row-font-style)!important}.accounting-paper[data-accounting-font] .accounting-cell[data-row-font-decoration="true"] .iraqi-ledger-input{text-decoration:var(--row-text-decoration)!important}.accounting-paper[data-accounting-font] .iraqi-ledger-footer{font-family:"Almarai","Cairo",Tahoma,sans-serif;font-size:${accountingFontSize}px!important;line-height:1.6}.accounting-paper[data-accounting-font] .iraqi-invoice-subheader{font-size:${accountingFontSize}px!important}.accounting-paper[data-accounting-font] .iraqi-invoice-field{font-size:${accountingFontSize}px!important}.accounting-paper[data-accounting-font] .iraqi-ledger-legal{font-family:"Almarai","Cairo",Tahoma,sans-serif;font-weight:800}.accounting-paper[data-accounting-font] .iraqi-ledger-signature{font-family:"Cairo","Almarai",Tahoma,sans-serif;font-weight:700;letter-spacing:.1px}.iraqi-invoice-header{display:grid;grid-template-columns:minmax(76px,18%) minmax(0,1fr) minmax(76px,19%);min-height:150px;border:1.5px solid #C84B31;border-radius:10px;overflow:hidden;background:linear-gradient(105deg,#fff 0%,#EBF4FA 78%);direction:rtl}.iraqi-invoice-company{font-family:'Cairo','Almarai',Tahoma,sans-serif}.iraqi-invoice-name{font-family:'Reem Kufi','Cairo',Tahoma,sans-serif;text-shadow:-1px -1px 0 #fff,1px 1px 1px rgba(255,255,255,.9),0 2px 2px rgba(10,54,126,.12)}.iraqi-invoice-info{font-family:'Cairo','Almarai',Tahoma,sans-serif}.iraqi-invoice-art{position:relative;overflow:hidden;background:linear-gradient(135deg,#0A367E,#1C65A5);clip-path:ellipse(105% 95% at 0% 50%);border-right:5px solid #5BA6D8}.iraqi-invoice-art:before{content:'';position:absolute;inset:-15% -15% 0 15%;background:linear-gradient(135deg,#F9A826 0 23%,transparent 23% 40%,#F27438 40% 62%,transparent 62%);opacity:.95;transform:rotate(-8deg)}.iraqi-invoice-art:after{content:'';position:absolute;width:110px;height:110px;border:2px solid rgba(255,255,255,.6);border-radius:50%;left:-35px;top:22px}.iraqi-invoice-ornament{position:relative;overflow:hidden;background:linear-gradient(135deg,#F9A826,#F27438);clip-path:polygon(0 0,100% 0,100% 100%,18% 100%,0 78%)}.iraqi-invoice-ornament:before{content:'';position:absolute;inset:0;background:linear-gradient(135deg,transparent 0 24%,rgba(255,255,255,.36) 24% 35%,transparent 35% 49%,rgba(200,75,49,.28) 49% 66%,transparent 66%);clip-path:polygon(0 0,100% 0,100% 100%,0 74%)}.iraqi-invoice-subheader{font-family:'Cairo','Almarai',Tahoma,sans-serif}.iraqi-invoice-field{min-width:0;width:100%;background:transparent;border:0;border-bottom:1px dotted #9E2A2B;border-radius:0;padding:3px 5px;color:#172033;outline:none}.iraqi-invoice-field:focus{background:rgba(235,244,250,.8);border-bottom:2px solid #0A367E}.iraqi-invoice-field:disabled{opacity:1;color:#172033;-webkit-text-fill-color:#172033}.accounting-paper[data-accounting-font] .iraqi-supplier-name{font-size:20px!important;line-height:1.2!important;font-weight:900!important}@media(min-width:640px){.accounting-paper[data-accounting-font] .iraqi-supplier-name{font-size:24px!important}}.accounting-paper[data-accounting-font] .iraqi-supplier-phone{width:16ch!important;max-width:52vw!important;flex:none!important}.iraqi-invoice-date{font-family:'Cairo','Almarai',Tahoma,sans-serif}.iraqi-invoice-number{font-family:'Courier Prime','Times New Roman',serif;letter-spacing:1px}@media(max-width:420px){.iraqi-invoice-header{grid-template-columns:58px minmax(0,1fr) 58px;min-height:116px}.iraqi-invoice-header .iraqi-invoice-name{font-size:clamp(15px,4.8vw,22px)!important}.iraqi-invoice-header .iraqi-invoice-specialty{font-size:10px!important}.iraqi-invoice-header .iraqi-invoice-contact{font-size:9px!important;gap:4px!important}.iraqi-invoice-header .iraqi-invoice-art svg{width:34px;height:34px}.iraqi-invoice-subheader{font-size:11px}.iraqi-invoice-subheader .iraqi-invoice-field{font-size:11px;padding:3px 2px}}@media print{.iraqi-invoice-header{min-height:120px;print-color-adjust:exact;-webkit-print-color-adjust:exact}.iraqi-invoice-art,.iraqi-invoice-ornament{print-color-adjust:exact;-webkit-print-color-adjust:exact}.iraqi-invoice-field{color:#111!important}}`}</style>
                             <ReferenceNotice customer={selectedCustomer} rows={rows} statements={currentVerticalStatements} target={activeAccountingSheet.id} currency={settings.currency}/>
-                            {sheetPrint&&<BoundDocument draft settings={settings} snapshot={sheetPrint} doc={sheetDoc(selectedCustomer,{...activeAccountingSheet,rows:accountingDraftRows,invoiceExtras:accountingInvoiceExtrasDraft})}/>}
-                            <section id="accounting-report-document" data-accounting-font className="accounting-paper relative overflow-hidden rounded-[28px] border border-[#c5d0ca] bg-white p-2.5 text-slate-900 shadow-md sm:rounded-[32px] sm:p-4">
-                              {accountEntityLabel !== "المورد" && <div className="pointer-events-none absolute inset-0 flex items-center justify-center overflow-hidden" aria-hidden="true">
-                                <div className="rotate-[-24deg] text-center text-4xl sm:text-6xl font-black text-[#E91E63] opacity-[0.08]">{settings.companyName || "قائمة حسابية"}<div className="mt-2 text-2xl">{settings.logoUrl ? "✦" : "قائمة حسابية"}</div></div>
-                              </div>}
-                              <div className="relative z-[1]" style={{ fontFamily: "Tahoma, Arial, sans-serif", background: accountingBgColor, color: accountingFontColor, fontWeight: accountingFontBold ? 800 : 400, fontStyle: accountingFontItalic ? "italic" : "normal", textDecoration: accountingFontUnderline ? "underline" : "none", "--invoice-blue": "#0018A8", "--invoice-pink": "#E91E63", "--invoice-red": "#E60000" } as React.CSSProperties}>
-                                {accountEntityLabel === "المورد" ? (
-                                  <div className="iraqi-invoice-subheader mt-2 space-y-2 border-b border-[#C84B31]/60 px-2 py-2 text-xs sm:px-3 sm:py-3 sm:text-sm" dir="rtl">
-                                    <div className="rounded-xl border border-slate-300 bg-slate-50 px-3 py-2">
-                                      <div className="mb-1 flex flex-col items-center justify-center gap-0.5">
-                                        <div className="flex items-center justify-center gap-3">
-                                          <span className="h-[3px] w-10 bg-[#E91E63] sm:w-16" />
-                                          <h2 className="m-0 whitespace-nowrap text-xl font-black text-[#0A367E] sm:text-2xl">كشف حساب المورد</h2>
-                                          <span className="h-[3px] w-10 bg-[#E91E63] sm:w-16" />
-                                        </div>
-                                        <input id="accounting-customer-name" disabled={accountingSheetMode === "view"} key={selectedCustomer.id + "-accounting-name"} aria-label="اسم المورد" title="اسم المورد" defaultValue={selectedCustomer.name || ""} onBlur={(event) => saveCustomerField("name", event.target.value)} className="iraqi-invoice-field iraqi-supplier-name max-w-full text-center text-xl font-black text-[#B4232F] sm:text-2xl" style={{ borderBottom: accountingSheetMode === "view" ? "none" : undefined, color: "#B4232F", WebkitTextFillColor: "#B4232F" }} />
-                                      </div>
-                                      <div className="grid gap-y-0.5 leading-tight">
-                                        <label className="flex min-w-0 items-center justify-start gap-x-2 whitespace-nowrap font-extrabold text-[#9E2A2B]" htmlFor="accounting-customer-phone">هاتف المورد:
-                                          <input id="accounting-customer-phone" disabled={accountingSheetMode === "view"} key={selectedCustomer.id + "-accounting-phone"} aria-label="هاتف المورد" defaultValue={selectedCustomer.phone || ""} onBlur={(event) => saveCustomerField("phone", event.target.value)} className="iraqi-invoice-field iraqi-supplier-phone py-0.5 text-left" style={{ borderBottom: accountingSheetMode === "view" ? "none" : undefined }} dir="ltr" />
-                                        </label>
-                                        <label className="grid min-w-0 grid-cols-[auto_minmax(0,1fr)] items-center gap-x-2 whitespace-nowrap font-extrabold text-[#9E2A2B]" htmlFor="accounting-customer-address">عنوان المورد:
-                                          <input id="accounting-customer-address" disabled={accountingSheetMode === "view"} key={selectedCustomer.id + "-accounting-address"} aria-label="عنوان المورد" defaultValue={selectedCustomer.address || ""} onBlur={(event) => saveCustomerField("address", event.target.value)} className="iraqi-invoice-field py-0.5 text-right" style={{ borderBottom: accountingSheetMode === "view" ? "none" : undefined }} />
-                                        </label>
-                                      </div>
-                                    </div>
-                                    <div className="flex items-center justify-between gap-3 rounded-lg border border-slate-200 px-3 py-2">
-                                      <div className="iraqi-invoice-number shrink-0 whitespace-nowrap text-sm font-bold text-[#171717] sm:text-base" dir="ltr">رقم الكشف: {currentInvoice?.invoiceNumber || "SUP-1"}</div>
-                                      <div className="iraqi-invoice-date flex min-w-0 items-center gap-1 font-extrabold text-[#172033]">
-                                        <label className="shrink-0" htmlFor="accounting-sheet-date">التاريخ:</label>
-                                        <input id="accounting-sheet-date" disabled={accountingSheetMode === "view"} type="date" value={selectedCustomer.accountingSheetDate || new Date().toISOString().slice(0, 10)} onChange={(event) => updateCustomer?.({ ...selectedCustomer, accountingSheetDate: event.target.value })} className="iraqi-invoice-field max-w-[145px] text-xs sm:max-w-[175px] sm:text-sm" />
-                                      </div>
-                                    </div>
-                                    <div className="py-1 text-center text-[11px] font-bold text-slate-500 sm:text-xs">صاحب الحساب: {settings.companyName || "المحل"}</div>
-                                  </div>
-                                ) : (
-                                  <>
-                                    <header className="iraqi-invoice-header" dir="rtl">
-                                      <div className="iraqi-invoice-ornament" aria-hidden="true"><div className="absolute inset-y-0 right-0 w-[42%] bg-[#C84B31]/20" /><div className="absolute bottom-0 left-0 h-1/2 w-1/2 rotate-[-24deg] bg-[#F9A826]/70" /></div>
-                                      <div className="iraqi-invoice-company flex min-w-0 flex-col items-center justify-center px-1 py-3 text-center sm:px-4">
-                                        <h2 className="iraqi-invoice-name m-0 text-[clamp(17px,3.2vw,34px)] font-black leading-tight text-[#0A367E]">{settings.companyName || "اسم المحل / المكتب"}</h2>
-                                        {settings.companyDescription?.trim() && <p className="iraqi-invoice-specialty mt-1 max-w-full whitespace-normal break-words text-[10px] font-extrabold leading-relaxed text-[#1A1A1A] sm:text-xs">{settings.companyDescription}</p>}
-                                        <div className="iraqi-invoice-contact mt-3 flex w-full flex-wrap items-center justify-between gap-x-3 gap-y-1 border-t border-[#C84B31]/35 pt-2 text-[10px] font-bold text-[#9E2A2B] sm:text-xs" dir="rtl">
-                                          <span className="flex min-w-0 items-center gap-1"><MapPin size={13} className="shrink-0" /><span className="truncate">{settings.companyAddress || "عنوان المحل"}</span></span>
-                                          <span className="flex shrink-0 items-center gap-1" dir="ltr"><Phone size={13} />{settings.companyPhone || "رقم الهاتف"}</span>
-                                        </div>
-                                      </div>
-                                      <div className="iraqi-invoice-art flex items-center justify-center" aria-label="صورة تعبيرية لهوية المحل">
-                                        {settings.logoUrl ? <img src={settings.logoUrl} alt="شعار المحل" className="relative z-[1] max-h-[78%] max-w-[78%] rounded-full border-2 border-white/80 bg-white/90 object-contain p-1 shadow-md" /> : <svg className="relative z-[1] h-12 w-12 text-white drop-shadow" viewBox="0 0 64 64" fill="none" aria-hidden="true"><path d="M9 24 32 10l23 14v28H9V24Z" stroke="currentColor" strokeWidth="3" strokeLinejoin="round"/><path d="M20 52V34h24v18M25 34v18M39 34v18M5 24h54M26 17v-7h12v7" stroke="currentColor" strokeWidth="3" strokeLinecap="round"/><path d="M15 29h34" stroke="#F9A826" strokeWidth="4" strokeLinecap="round"/></svg>}
-                                      </div>
-                                    </header>
-                                    <div className="iraqi-invoice-subheader mt-2 space-y-2 border-b border-[#C84B31]/60 px-2 py-2 text-xs sm:px-3 sm:py-3 sm:text-sm" dir="rtl">
-                                      <div className="flex items-center justify-between gap-3">
-                                        <div className="iraqi-invoice-date flex min-w-0 items-center gap-1 font-extrabold text-[#172033]">
-                                          <label className="shrink-0" htmlFor="accounting-sheet-date">التاريخ :</label>
-                                          <input id="accounting-sheet-date" disabled={accountingSheetMode === "view"} type="date" value={selectedCustomer.accountingSheetDate || new Date().toISOString().slice(0, 10)} onChange={(event) => updateCustomer?.({ ...selectedCustomer, accountingSheetDate: event.target.value })} className="iraqi-invoice-field max-w-[145px] text-xs sm:max-w-[175px] sm:text-sm" />
-                                        </div>
-                                        <div className="iraqi-invoice-number shrink-0 whitespace-nowrap text-sm font-bold text-[#171717] sm:text-base" dir="ltr">NO: {String(selectedCustomer.sequence ?? Math.max(1, customers.findIndex((customer) => customer.id === selectedCustomer.id) + 1)).padStart(6, "0")}</div>
-                                      </div>
-                                      <div className="grid grid-cols-[auto_minmax(0,1fr)] items-center gap-x-2 gap-y-2 sm:grid-cols-[auto_minmax(70px,1fr)_auto_minmax(70px,1fr)]">
-                                        <label className="shrink-0 font-extrabold text-[#9E2A2B]" htmlFor="accounting-customer-name">{accountEntityLabel === "المورد" ? "اسم المورد:" : "حضرة السيد :"}</label>
-                                        <input id="accounting-customer-name" disabled={accountingSheetMode === "view"} key={selectedCustomer.id + "-accounting-name"} aria-label="اسم الزبون على القائمة الحسابية" defaultValue={selectedCustomer.name || ""} onBlur={(event) => saveCustomerField("name", event.target.value)} className="iraqi-invoice-field" />
-                                        <label className="shrink-0 font-extrabold text-[#9E2A2B]" htmlFor="accounting-customer-address">المحترم / العنوان :</label>
-                                        <input id="accounting-customer-address" disabled={accountingSheetMode === "view"} key={selectedCustomer.id + "-accounting-address"} aria-label="عنوان الزبون على القائمة الحسابية" defaultValue={selectedCustomer.address || ""} onBlur={(event) => saveCustomerField("address", event.target.value)} className="iraqi-invoice-field" />
-                                      </div>
-                                    </div>
-                                  </>
-                                )}
-                                <div className="py-2 sm:py-3">
-                                   <div className="grid gap-0" style={{ gridTemplateColumns: "5fr 46fr 17fr 14fr 18fr" }}>
-                                    {[
-                                      { key: "sequence", label: "ت", color: "#0018A8" },
-                                      { key: "details", label: "التفاصيل", color: "#E91E63" },
-                                      { key: "quantityUnit", label: "الكمية", color: "#0018A8" },
-                                      { key: "unitPrice", label: "السعر", color: "#0018A8" },
-                                      { key: "total", label: "المبلغ الكلي", color: "#E91E63" },
-                                    ].map((column) => <div key={column.key} className="iraqi-ledger-column-heading border-l border-white/60 px-0.5 py-2 text-center text-[10px] sm:text-sm font-black text-white" style={{ backgroundColor: column.color }}>{column.label}</div>)}
-                                  </div>
-                                  <div className="grid gap-0" style={{ gridTemplateColumns: "5fr 46fr 17fr 14fr 18fr" }}>
-                                    {itemEntries.map(({row,index}, visibleIndex) => {
-                                       const cell = (field: string, content: React.ReactNode, extraClass = "") => { const borderColor = field === "sequence" || field === "quantity" || field === "quantityUnit" || field === "unitPrice" ? "#0018A8" : "#E91E63"; const isSelectedForBulk = accountingSelectionMode && accountingSelectedRowIds.includes(row.id); const selectedClass = isSelectedForBulk ? " !bg-blue-100 ring-1 ring-inset ring-blue-300" : ""; const formatted = row.rowFontSize || row.rowFontColor || row.rowFontBold !== undefined || row.rowFontItalic !== undefined || row.rowFontUnderline !== undefined || row.rowFontStrike !== undefined; return <div key={field} onClick={summarySelected && field === "total" ? () => setAccountingSelectedRow(index) : undefined} data-accounting-row-format={formatted ? "true" : undefined} data-row-font-color={row.rowFontColor ? "true" : undefined} data-row-font-size={row.rowFontSize ? "true" : undefined} data-row-font-bold={row.rowFontBold !== undefined ? "true" : undefined} data-row-font-italic={row.rowFontItalic !== undefined ? "true" : undefined} data-row-font-decoration={row.rowFontUnderline !== undefined || row.rowFontStrike !== undefined ? "true" : undefined} style={{ gridColumn: row.sheetReference && field === "details" ? "span 3" : undefined, borderRight: field === "sequence" ? `1px solid ${borderColor}` : "none", borderLeft: `1px solid ${borderColor}`, backgroundColor: isSelectedForBulk ? undefined : row.rowBackgroundColor, color: row.rowFontColor, fontSize: row.rowFontSize ? `${row.rowFontSize}px` : undefined, fontWeight: row.rowFontBold === undefined ? undefined : row.rowFontBold ? 800 : 400, fontStyle: row.rowFontItalic ? "italic" : "normal", textDecoration: [row.rowFontUnderline ? "underline" : "", row.rowFontStrike ? "line-through" : ""].filter(Boolean).join(" ") || "none", "--row-font-color": row.rowFontColor || "#111827", "--row-font-size": `${row.rowFontSize || accountingFontSize}px`, "--row-font-weight": row.rowFontBold ? 800 : 400, "--row-font-style": row.rowFontItalic ? "italic" : "normal", "--row-text-decoration": [row.rowFontUnderline ? "underline" : "", row.rowFontStrike ? "line-through" : ""].filter(Boolean).join(" ") || "none" } as React.CSSProperties} className={`accounting-cell flex min-h-[28px] min-w-0 items-center justify-center border-b border-[#F8BBD0] px-0 text-[10px] sm:text-sm ${extraClass}${selectedClass}`}>{content}</div>; };
-                                      const detailInput = <input disabled={!row.sheetReference && accountingSheetMode === "view"} readOnly={accountingSheetMode === "view"} tabIndex={accountingSheetMode === "view" ? -1 : undefined} onFocus={() => { if (accountingSheetMode === "view") return; setAccountingSelectedRow(index); setAccountingCursorSelected(true); }} data-accounting-cell={`${index}-details`} aria-label={`تفاصيل السطر ${visibleIndex + 1}`} value={row.details || ""} onChange={(event) => changeCell(index, "details", event.target.value)} onBlur={accountingSheetMode === "edit" ? persistDraftRows : undefined} onKeyDown={(event) => accountingSheetMode === "edit" && goNextCell(event, index, "details")} className={paperInput + " iraqi-ledger-input text-right read-only:cursor-pointer"} style={{ color: "inherit", fontSize: "inherit", fontWeight: "inherit", fontStyle: "inherit", textDecoration: "inherit" }} />;
-                                      return <React.Fragment key={row.id}>
-                                         {cell("sequence", <>{accountingSelectionMode ? (
-                                            <button type="button" onClick={() => { if (accountingLongPressTriggered.current) { accountingLongPressTriggered.current = false; return; } toggleAccountingSelectedRow(row.id); }} aria-label={accountingSelectedRowIds.includes(row.id) ? `إلغاء تحديد السطر ${visibleIndex + 1}` : `تحديد السطر ${visibleIndex + 1}`} className={`flex items-center justify-center rounded-none border-2 ${accountingSelectedRowIds.includes(row.id) ? "border-blue-600 bg-blue-600 text-white" : "border-slate-400 bg-white text-transparent"}`} style={{ width: 24, height: 24, minWidth: 24, minHeight: 24, maxWidth: 24, maxHeight: 24, flex: "0 0 24px", aspectRatio: "1 / 1", boxSizing: "border-box" }}>{accountingSelectedRowIds.includes(row.id) ? <Check className="h-4 w-4" /> : <span className="text-transparent">✓</span>}</button>
-                                          ) : (
-                                            <button type="button" disabled={accountingSheetMode !== "edit"} onPointerDown={(event) => { if (event.button === 0) startAccountingRowLongPress(row.id); }} onPointerUp={clearAccountingRowLongPress} onPointerCancel={clearAccountingRowLongPress} onPointerLeave={clearAccountingRowLongPress} onContextMenu={(event) => event.preventDefault()} onClick={() => { clearAccountingRowLongPress(); if (accountingLongPressTriggered.current) { accountingLongPressTriggered.current = false; return; } setAccountingSelectedRow(index); }} className="h-full w-full font-bold text-[#0018A8] disabled:cursor-default" style={{ touchAction: "none", WebkitTouchCallout: "none", userSelect: "none", WebkitUserSelect: "none" }} aria-label={`التسلسل ${visibleIndex + 1}، اضغط مطولاً للتحديد`}>{visibleIndex + 1}</button>
-                                          )}</>, "font-bold text-[#0018A8]")}
-                                        {cell("details", row.isSeparator ? <span className="font-black text-[#0018A8]">— فاصلة حسابية —</span> :
-                                          row.sheetReference && accountingSheetMode === "view" ?
-                                            <SheetName statements={currentVerticalStatements} customer={selectedCustomer} row={row} currency={settings.currency}>{detailInput}</SheetName>
-                                          : detailInput, row.isSeparator ? "bg-blue-50" : "")}
-                                        {row.sheetReference ? cell("total", formatThousands(row.sheetReference.amount), "font-bold text-[#0018A8]") : <>
-                                         {cell("quantityUnit", <div className="flex w-full min-w-0 items-center gap-0" dir="rtl">
-                                           <FormattedNumberInput disabled={accountingSheetMode === "view" || row.isSeparator} onFocus={() => { setAccountingSelectedRow(index); setAccountingCursorSelected(true); }} data-accounting-cell={`${index}-quantity`} aria-label={`كمية السطر ${index + 1}`} type="number" min="0" step="any" inputMode="numeric" value={row.quantity || ""} onChange={(event) => changeCell(index, "quantity", event.target.value)} onBlur={persistDraftRows} onKeyDown={(event) => goNextCell(event, index, "quantity")} className={paperInput + " iraqi-ledger-input disabled:cursor-default border-0 bg-transparent shadow-none rounded-none px-0"} style={{ color: "inherit", fontSize: "inherit", fontWeight: "inherit", fontStyle: "inherit", textDecoration: "inherit", border: "none", boxShadow: "none", textAlign: "left", width: "30%", flex: "0 0 30%" }} />
-                                           <input disabled={accountingSheetMode === "view" || row.isSeparator} onFocus={() => { setAccountingSelectedRow(index); setAccountingCursorSelected(true); }} data-accounting-cell={`${index}-unit`} aria-label={`وحدة السطر ${index + 1}`} list="accounting-unit-options" value={row.unit || ""} onChange={(event) => changeCell(index, "unit", event.target.value)} onBlur={persistDraftRows} onKeyDown={(event) => goNextCell(event, index, "unit")} className={paperInput + " iraqi-ledger-input disabled:cursor-default border-0 bg-transparent shadow-none rounded-none px-0"} style={{ color: "inherit", fontSize: "inherit", fontWeight: "inherit", fontStyle: "inherit", textDecoration: "inherit", border: "none", boxShadow: "none", textAlign: "right", width: "70%", flex: "0 0 70%" }} />
-                                         </div>, row.isSeparator ? "bg-blue-50" : "")}
-                                        {cell("unitPrice", <FormattedNumberInput disabled={accountingSheetMode === "view" || row.isSeparator} onFocus={() => { setAccountingSelectedRow(index); setAccountingCursorSelected(true); }} data-accounting-cell={`${index}-unitPrice`} aria-label={`سعر السطر ${index + 1}`} type="number" min="0" step="any" inputMode="decimal" value={row.unitPrice || ""} onChange={(event) => changeCell(index, "unitPrice", event.target.value)} onBlur={persistDraftRows} onKeyDown={(event) => goNextCell(event, index, "unitPrice")} className={paperInput + " iraqi-ledger-input disabled:cursor-default"} style={{ color: "inherit", fontSize: "inherit", fontWeight: "inherit", fontStyle: "inherit", textDecoration: "inherit" }} />, row.isSeparator ? "bg-blue-50" : "")}
-                                        {cell("total", row.isSeparator ? "—" : formatThousands(((Number(row.quantity) || 0) * (Number(row.unitPrice) || 0))), "font-bold text-[#0018A8] " + (row.isSeparator ? "bg-blue-50" : ""))}
-                                        </>}
-                                      </React.Fragment>;
-                                    })}
-                                  </div>
-                                  <datalist id="accounting-unit-options">{["قطعة", "روله", "باكيت", "علبة", "سيت", "كارتون"].map((unit) => <option key={unit} value={unit} />)}</datalist>
-                                  {accountEntityLabel === "المورد" ? (
-                                    <div className="iraqi-supplier-summary mt-2 grid grid-cols-1 gap-[3px] rounded border-2 border-[#0018A8] p-2 text-sm font-black">
-                                      <div className="flex min-h-10 items-center justify-between border-b border-slate-200 px-2"><span className="text-[#C2185B]">إجمالي المشتريات</span><span className="text-[#0018A8]">{formatThousands(invoiceTotal)} {settings.currency}</span></div>
-                                      <div className="flex min-h-10 items-center justify-between border-b border-slate-200 px-2"><span className="text-[#C2185B]">إجمالي المدفوعات</span><span className="text-[#0018A8]">{formatThousands(supplierPaidTotal)} {settings.currency}</span></div>
-                                      <div className="flex min-h-10 items-center justify-between px-2"><span className="text-[#C2185B]">{supplierBalance >= 0 ? "الرصيد المتبقي" : "رصيد لك لدى المورد"}</span><span className="text-[#0018A8]">{formatThousands(Math.abs(supplierBalance))} {settings.currency}</span></div>
-                                    </div>
-                                  ) : (
-                                    <dl dir="rtl" aria-label="ملخص الفاتورة"
-                                      className="mt-2 break-inside-avoid rounded border-2 border-[#0018A8] text-sm font-bold">
-                                      {cashSale && <div className="bg-emerald-50 px-3 py-2 text-emerald-800">البيع النقدي{cashPending && " · معاينة قبل الحفظ"}</div>}
-                                      {summaryEntries.length>0 && <div className="flex items-center justify-between gap-2 border-b border-[#0018A8]/15 px-3 py-1.5">
-                                        <dt className="invoice-summary-label text-[#C2185B]">المجموع</dt>
-                                        <dd className="whitespace-nowrap tabular-nums text-[#0018A8]"><bdi>{formatThousands(itemTotal,{maximumFractionDigits:2})}</bdi> {settings.currency || "د.ع"}</dd>
-                                      </div>}
-                                      {displayedSummary.map(([label, amount]) => (
-                                        <React.Fragment key={label}>
-                                        {label === grandTotalLine[0] && summaryEntries.map(({row,index})=>(
-                                          <ReferenceSummaryRow key={row.id} row={row} customer={selectedCustomer} statements={currentVerticalStatements} currency={settings.currency}
-                                            active={summarySelected && index===accountingSelectedRow} editing={accountingSheetMode==="edit"}
-                                            select={()=>selectSummaryLine(index)} rename={value=>changeCell(index,"details",value)}/>
-                                        ))}
-                                        <div className={"flex items-center justify-between gap-2 border-b border-[#0018A8]/15 px-3 py-1.5 last:border-b-0 "+(
-                                          label === balanceLine[0] ? "border-t border-t-[#0018A8] bg-blue-50 font-black" :
-                                          summaryEntries.length && label === grandTotalLine[0] ? "border-t border-t-[#0018A8]" : ""
-                                        )}>
-                                          <dt className="invoice-summary-label text-[#C2185B]">{label}</dt>
-                                          <dd className="whitespace-nowrap tabular-nums text-[#0018A8]">
-                                            <bdi>{formatThousands(amount, { maximumFractionDigits: 2 })}</bdi> {settings.currency || "د.ع"}
-                                          </dd>
-                                        </div>
-                                        </React.Fragment>
-                                      ))}
-                                    </dl>
-                                  )}
-                                </div>
-                                {accountEntityLabel === "المورد" ? (
-                                  <footer className="iraqi-ledger-footer flex flex-wrap items-end justify-between gap-4 border-t border-slate-300 p-3 pt-5 sm:p-5 text-sm font-bold">
-                                    <span className="iraqi-ledger-legal w-full text-right text-[#C2185B]">الخطأ والسهو مرجوع للطرفين</span>
-                                    <span className="iraqi-ledger-signature text-slate-700">توقيع صاحب الحساب: ........................</span>
-                                    <span className="iraqi-ledger-signature text-slate-700">توقيع المورد: ........................</span>
-                                  </footer>
-                                ) : (
-                                  <footer className="iraqi-ledger-footer flex flex-wrap items-end justify-between gap-4 p-3 sm:p-5 text-sm font-bold">
-                                    <span className="iraqi-ledger-legal text-[#C2185B]">الخطأ والسهو مرجوع للطرفين</span>
-                                    <span className="iraqi-ledger-signature text-[#C2185B]">التوقيع: ........................</span>
-                                  </footer>
-                                )}
-                              </div>
-                            </section>
+                            <InvoicePaper key={activeAccountingSheet.id} design={sheetPrint?.design??baseDesign}
+                              settings={sheetSettings} doc={activeSheetDoc()}
+                              multi={accountingSelectionMode} checked={accountingSelectedRowIds} hold={startAccountingRowLongPress} release={clearAccountingRowLongPress}
+                              editing={accountingSheetMode==="edit"} rows={itemMap.map(x=>x.row)}
+                              selected={itemMap.findIndex(x=>x.index===accountingSelectedRow)}
+                              select={i=>{const entry=itemMap[i];if(!entry)return;setAccountingSelectedRow(entry.index);setAccountingCursorSelected(true);
+                                if(accountingSelectionMode)toggleAccountingSelectedRow(entry.row.id)}}
+                              change={(i,field,value)=>{if(field!=="total"&&itemMap[i]&&!accountingSelectionMode)changeCell(itemMap[i].index,field,value)}}
+                              add={()=>insertAccountingRow("below")}/>
+
                             <section dir="rtl" className="mt-4 overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
                               <header className="border-b border-slate-100 px-4 py-4 sm:px-5">
                                 <div className="flex flex-wrap items-center justify-between gap-2">
@@ -5899,6 +5681,8 @@ ${folderCustomers
                       </div>
                     )) : ledgerDisplayMode === "vertical" ? currentInvoice ? (
                       <VerticalLedgerSheet
+                        products={products}
+                        onDirty={dirty=>{verticalDirty.current=dirty}}
                         statements={currentVerticalStatements}
                         isSupplierLedger={accountEntityLabel === "المورد"}
                         productUnits={products.filter(product => !product.isDeleted).map(product => product.unitName || "قطعة")}
@@ -6208,7 +5992,6 @@ ${folderCustomers
                         </div>
                       </div>
 
-                      {statementPrint&&<BoundDocument draft settings={settings} snapshot={statementPrint} doc={{...sale(currentInvoice,selectedCustomer,products,true),title:"كشف حساب",reference:currentInvoice.displayName||currentInvoice.invoiceNumber}}/>}
                       <div
                         id="paper-ledger"
                         className="print-container bg-[#fcfbf5] p-5 md:p-8 text-slate-800 relative space-y-10"

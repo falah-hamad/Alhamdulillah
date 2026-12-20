@@ -136,3 +136,32 @@ test("management follows the current statement design for old, null and new invo
  assert.deepEqual(sheet.rows[0],["مصباح",3,"",25000,75000]);
  assert.deepEqual(invoiceColumns("invoice",sheet).rows,sale(invoice).rows);
 });
+
+import {sample} from "../src/studio/model";
+test("manually positioned tables paginate before drawing, keeping all 48 lines inside the frame",()=>{
+ const {settings}=fixture();
+ const design=preset("sales");
+ design.landscape=true;
+ const t=design.blocks.find(b=>b.type==="table")!;
+ t.placement="free";t.y=72;
+ const ctx={font:"",measureText:(v:string)=>({width:v.length*1.5} as TextMetrics)};
+ const result=layout(design,sample(48),settings,ctx);
+ assert.ok(result.pages.length>1);
+ const rows=new Set<number>();
+ for(const page of result.pages)for(const b of page.boxes){
+   assert.ok(b.y>=0&&b.y+b.h<=page.height+.01);
+   if(b.b.type==="table"&&!b.head)rows.add(b.row!);
+ }
+ assert.equal(rows.size,48);
+ assert.ok(!result.warnings.some(w=>w.includes("خارج الورقة")));
+});
+test("both historic designs retain editable headings, styles and data across save and reload",()=>{
+ const {settings}=fixture();
+ for(const name of ["كشف الحساب","القائمة الحسابية"]){
+   const design=parseDesign(JSON.stringify(preset("sales",name)));
+   assert.ok(design.blocks.some(b=>b.customCSS.startsWith("master-")));
+   const ctx={font:"",measureText:(v:string)=>({width:v.length*1.5} as TextMetrics)};
+   const result=layout(design,sample(16),settings,ctx);
+   assert.equal(result.pages.flatMap(p=>p.boxes).filter(b=>b.b.type==="table"&&!b.head&&b.index===0).length,16);
+ }
+});

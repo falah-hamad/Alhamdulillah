@@ -100,6 +100,17 @@ export async function paint(d:Design,p:Paper,s:SystemSettings,index:number,total
    if(b.type==="ellipse")ctx.ellipse(width/2,height/2,width/2,height/2,0,0,Math.PI*2);
    else ctx.roundRect(0,0,width,height,b.radius);
    if(!d.ink&&(b.bg||b.heading)){ctx.fillStyle=b.heading?d.accent:b.bg;ctx.fill()}
+   if(!d.ink&&b.type==="text"&&(b.customCSS==="master-orange"||b.customCSS==="master-green")){
+     ctx.save();ctx.clip();
+     const orange=b.customCSS==="master-orange";
+     for(const side of [0,1]){
+       ctx.save();if(side){ctx.translate(width,0);ctx.scale(-1,1)}
+       const colors=orange?(side?["#fda023","#ff820f","#ea541c"]:["#104a96","#ef7725","#0b67b3"]):["#00826a","#0da76d","#a3e47f"];
+       colors.forEach((color,j)=>{ctx.fillStyle=color;ctx.beginPath();ctx.moveTo(0,0);ctx.lineTo(29-j*9,0);ctx.lineTo(21-j*9,height);ctx.lineTo(0,height);ctx.closePath();ctx.fill()});
+       ctx.restore();
+     }
+     ctx.restore();
+   }
    if(b.borderStyle==="متقطع")ctx.setLineDash([2,1]);
    if(b.borderStyle==="منقط")ctx.setLineDash([.4,.8]);
    if(col!==undefined){

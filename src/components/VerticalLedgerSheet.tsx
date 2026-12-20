@@ -1,3 +1,8 @@
+import InvoicePaper from "../studio/InvoicePaper";
+import {sale,preset} from "../studio/model";
+import {captureKind,invoicePrintSettings} from "../studio/invoiceDesign";
+import {output} from "../studio/paint";
+import type {Product} from "../types";
 import { SheetPicker, SheetName, ReferenceNotice, ReferenceSummaryRow } from "./SheetPicker";
 import { inSummary, statementAmount, statementKey, isStatementKey } from "../lib/sheetReferences";
 import React, { useState, useEffect, useRef } from "react";
@@ -168,6 +173,7 @@ function LedgerComboBox({ label, value, options, onChange, onBlur, numeric = fal
 }
 
 interface VerticalLedgerSheetProps {
+  products?:Product[];onDirty?:(dirty:boolean)=>void;
   key?: React.Key;
   isSupplierLedger?: boolean;
   invoice: Invoice;
@@ -187,6 +193,7 @@ interface VerticalLedgerSheetProps {
 }
 
 export default function VerticalLedgerSheet({
+  products=[],onDirty,
   isSupplierLedger = false,
   statements = [],
   invoice,
@@ -721,8 +728,9 @@ export default function VerticalLedgerSheet({
         grandTotal += Number(it.total || it.unitPrice || 0);
       }
       if (it.isSeparator) totalPaid += Number(it.paidAmount || 0);
+      else if(it.isPaymentRow) totalPaid+=Number(it.total||it.unitPrice||0);
     });
-    if (!latestItems.some((it) => it.isSeparator)) totalPaid = originalInvoiceRef.current.paidAmount;
+    if (!originalInvoiceRef.current.items.some(it=>it.isSeparator||it.isPaymentRow)) totalPaid += Number(originalInvoiceRef.current.paidAmount)||0;
     const updatedInvoice: Invoice = {
       ...invoice,
       items: latestItems,
@@ -1558,827 +1566,36 @@ export default function VerticalLedgerSheet({
 
   // Print & PDF Export State
   const [isExportingPDF, setIsExportingPDF] = useState(false);
+  const order=items.filter(i=>!i.isPaymentRow&&!i.isRemainingRow&&!i.isSeparator);
+  const activeDesign=React.useMemo(()=>captureKind(settings,"statement")??invoice.printSnapshot,[settings,invoice.printSnapshot]);
+  const paper=React.useMemo(()=>activeDesign?.design??preset("sales"),[activeDesign]);
+  const paperSettings=activeDesign?invoicePrintSettings(activeDesign,settings):settings;
+  const paperDoc={...sale({...invoice,items},customer,products,true),title:"كشف حساب",reference:invoice.displayName||invoice.invoiceNumber};
+  React.useLayoutEffect(()=>{
+    onDirty?.(hasUnsavedChanges||pendingChangeLogs.length>0);
+    return ()=>onDirty?.(false)
+  },[hasUnsavedChanges,pendingChangeLogs.length,onDirty]);
   const [isPrinting, setIsPrinting] = useState(false);
 
-  // Print sheet reliably with complete data across all A4 pages
-  const handlePrint = async () => {
-    if (isPrinting) return;
+  const handlePrint=async()=>{
+    if(isPrinting)return;
     setIsPrinting(true);
-    const prevViewAll = viewAllPages;
-    setViewAllPages(true);
-
-    setTimeout(async () => {
-      try {
-        await printElement("vertical-ledger-sheet", {
-          title: `وصل_دين_${customer.name}_${invoice.invoiceNumber}`,
-          onComplete: () => {
-            setIsPrinting(false);
-            setViewAllPages(prevViewAll);
-          },
-        });
-      } catch (err) {
-        console.error("Print execution failed:", err);
-        setIsPrinting(false);
-        setViewAllPages(prevViewAll);
-      } finally {
-        setTimeout(() => {
-          setIsPrinting(false);
-          setViewAllPages(prevViewAll);
-        }, 1200);
-      }
-    }, 100);
+    try{await output(paper,paperDoc,paperSettings,"print")}
+    catch(e){setSaveStatus("تعذّرت الطباعة "+String(e))}
+    finally{setIsPrinting(false)}
   };
-
-  const handleExportPDF = async () => {
-    if (isExportingPDF) return;
+  const handleExportPDF=async()=>{
+    if(isExportingPDF)return;
     setIsExportingPDF(true);
-    const prevViewAll = viewAllPages;
-    setViewAllPages(true);
-
-    setTimeout(async () => {
-      try {
-        await exportElementToPDF("vertical-ledger-sheet", {
-          filename: `وصل_دين_${customer.name}_${invoice.invoiceNumber}`,
-        });
-      } catch (err) {
-        console.error("PDF export error", err);
-        alert("تعذر تصدير PDF: " + (err instanceof Error ? err.message : String(err)));
-      } finally {
-        setIsExportingPDF(false);
-        setViewAllPages(prevViewAll);
-      }
-    }, 100);
+    try{await output(paper,paperDoc,paperSettings,"pdf")}
+    catch(e){setSaveStatus("تعذّر التنزيل "+String(e))}
+    finally{setIsExportingPDF(false)}
   };
-
-  // --- Calculate Sections and Totals by Page (Cumulative Accounting Across A4 Pages) ---
-  type SectionData = {
-    sectionIndex: number;
-    items: { item: InvoiceItem; lineIndex: number }[];
-    separator?: InvoiceItem;
-    separatorLineIndex?: number;
-    previousRemaining: number;
-    currentItemsTotal: number;
-    subtotal: number;
-    paid: number;
-    remaining: number;
-  };
-
-  type PageData = {
-    pageNum: number;
-    startingBalance: number; // الرصيد المرحل من الصفحة السابقة
-    sections: SectionData[];
-    endingBalance: number; // الرصيد المتبقي في نهاية الصفحة
-    pageItemsCount: number;
-  };
-
-  const pagesData: PageData[] = [];
-  let runningCarriedForward = 0;
-  let globalLineCounter = 1;
-
-  for (let p = 1; p <= pageCount; p++) {
-    const pageItems = items.filter((it) => (it.pageNumber || 1) === p);
-    const pageStartingBalance = runningCarriedForward;
-
-    const pageSections: SectionData[] = [];
-    let currentSecItems: { item: InvoiceItem; lineIndex: number }[] = [];
-    let currentItemsSum = 0;
-    let sectionPreviousRemaining = pageStartingBalance;
-    let sectionCounter = 1;
-
-    pageItems.forEach((it) => {
-      if (it.isSeparator) {
-        const paidVal = Number(it.paidAmount || 0);
-        const subtotalVal = sectionPreviousRemaining + currentItemsSum;
-        const remainingVal = Math.max(0, subtotalVal - paidVal);
-
-        pageSections.push({
-          sectionIndex: sectionCounter++,
-          items: currentSecItems,
-          separator: it,
-          separatorLineIndex: globalLineCounter++,
-          previousRemaining: sectionPreviousRemaining,
-          currentItemsTotal: currentItemsSum,
-          subtotal: subtotalVal,
-          paid: paidVal,
-          remaining: remainingVal,
-        });
-
-        sectionPreviousRemaining = remainingVal;
-        currentSecItems = [];
-        currentItemsSum = 0;
-      } else if (!it.isPaymentRow && !it.isRemainingRow) {
-        const amt = statementAmount(it);
-        currentItemsSum += amt;
-        currentSecItems.push({
-          item: it,
-          lineIndex: inSummary(it) ? 0 : globalLineCounter++,
-        });
-      }
-    });
-
-    let pageEndingBalance = sectionPreviousRemaining;
-    if (currentSecItems.length > 0 || pageSections.length === 0) {
-      const subtotalVal = sectionPreviousRemaining + currentItemsSum;
-      pageSections.push({
-        sectionIndex: sectionCounter++,
-        items: currentSecItems,
-        previousRemaining: sectionPreviousRemaining,
-        currentItemsTotal: currentItemsSum,
-        subtotal: subtotalVal,
-        paid: 0,
-        remaining: subtotalVal,
-      });
-      pageEndingBalance = subtotalVal;
-    }
-
-    pagesData.push({
-      pageNum: p,
-      startingBalance: pageStartingBalance,
-      sections: pageSections,
-      endingBalance: pageEndingBalance,
-      pageItemsCount: pageItems.length,
-    });
-
-    // The ending balance carries over as starting balance to the next page!
-    runningCarriedForward = pageEndingBalance;
-  }
 
   // Selected item info
   const selectedItem = items.find((it) => it.id === selectedRowId);
   const selectedIndex = items.findIndex((it) => it.id === selectedRowId);
   const isSelectedSeparator = selectedItem?.isSeparator === true;
-
-  // Grand totals across all sections and pages
-  const overallDebts = items
-    .filter((it) => !it.isSeparator && !it.isPaymentRow && !it.isRemainingRow)
-    .reduce((acc, it) => acc + statementAmount(it), 0);
-
-  const overallPaid = items
-    .filter((it) => it.isSeparator)
-    .reduce((acc, it) => acc + (Number(it.paidAmount) || 0), 0);
-
-  const overallRemaining = Math.max(0, overallDebts - overallPaid);
-
-  // Helper to render a single A4 page
-  const renderA4Page = (pageData: PageData) => {
-    const isFirstPage = pageData.pageNum === 1;
-    const isLastPage = pageData.pageNum === pageCount;
-
-    return (
-      <div
-        key={`a4-page-${pageData.pageNum}`}
-        id={`vertical-ledger-page-${pageData.pageNum}`}
-        className={`a4-page w-full max-w-[794px] min-h-[1123px] border shadow-xl rounded-2xl text-slate-900 font-sans relative transition-all flex flex-col justify-between mx-auto ${isSupplierLedger ? "p-6 sm:p-8 border-amber-900/25" : `px-2 py-3 debt-ledger-modern border-emerald-100 ${sheetMode === "view" ? "debt-ledger-white-rows" : ""}`}`}
-        style={{ backgroundColor: sheetBgColor }}
-        data-ledger-font="true"
-      >
-        <style>{`#vertical-ledger-sheet .vertical-ledger-grid{grid-template-columns:${isSupplierLedger ? "minmax(0,.5fr) repeat(3,minmax(0,.85fr)) repeat(8,minmax(0,1.25fr)) var(--ledger-row-tools-width,0px)" : "minmax(0,.5fr) repeat(3,minmax(0,.65fr)) repeat(5,minmax(0,1.35fr)) repeat(3,minmax(2.5rem,1fr)) var(--ledger-row-tools-width,0px)"}!important}#vertical-ledger-sheet .vertical-ledger-grid.vertical-ledger-grid-with-single-unit-price{grid-template-columns:minmax(0,.5fr) repeat(3,minmax(0,.65fr)) repeat(4,minmax(0,1.35fr)) minmax(5.5rem,1.2fr) repeat(3,minmax(2.5rem,1fr)) var(--ledger-row-tools-width,0px)!important}@media print{#vertical-ledger-sheet .vertical-ledger-grid{grid-template-columns:${isSupplierLedger ? "minmax(0,.5fr) repeat(3,minmax(0,.85fr)) repeat(8,minmax(0,1.25fr)) 0px" : "minmax(0,.5fr) repeat(3,minmax(0,.65fr)) repeat(5,minmax(0,1.35fr)) repeat(3,minmax(2.5rem,1fr)) 0px"}!important}#vertical-ledger-sheet .vertical-ledger-grid.vertical-ledger-grid-with-single-unit-price{grid-template-columns:minmax(0,.5fr) repeat(3,minmax(0,.65fr)) repeat(5,minmax(0,1.35fr)) repeat(3,minmax(2.5rem,1fr)) 0px!important}}[data-row-font-color="true"] .text-slate-900,[data-row-font-color="true"] .text-slate-800,[data-row-font-color="true"] .text-slate-700,[data-row-font-color="true"] .text-slate-600,[data-row-font-color="true"] input{color:var(--row-font-color)!important}[data-row-font-size="true"] .text-slate-900,[data-row-font-size="true"] .text-slate-800,[data-row-font-size="true"] .text-slate-700,[data-row-font-size="true"] .text-slate-600,[data-row-font-size="true"] input{font-size:var(--row-font-size)!important}[data-row-font-bold="true"] .text-slate-900,[data-row-font-bold="true"] .text-slate-800,[data-row-font-bold="true"] .text-slate-700,[data-row-font-bold="true"] .text-slate-600,[data-row-font-bold="true"] input{font-weight:var(--row-font-weight)!important}[data-row-font-italic="true"] .text-slate-900,[data-row-font-italic="true"] .text-slate-800,[data-row-font-italic="true"] .text-slate-700,[data-row-font-italic="true"] .text-slate-600,[data-row-font-italic="true"] input{font-style:var(--row-font-style)!important}[data-row-font-decoration="true"] .text-slate-900,[data-row-font-decoration="true"] .text-slate-800,[data-row-font-decoration="true"] .text-slate-700,[data-row-font-decoration="true"] .text-slate-600,[data-row-font-decoration="true"] input{text-decoration:var(--row-text-decoration)!important}`}</style>
-        {!isSupplierLedger && <style>{`.debt-ledger-modern{border-radius:14px!important;border-color:#d7e8e9!important;box-shadow:0 8px 24px rgba(15,75,79,.08)!important}.debt-ledger-modern .debt-ledger-banner{background-color:#006b60;background-image:linear-gradient(110deg,#00574f 0%,#007b68 58%,#006755 100%);background-position:center;background-size:cover;background-repeat:no-repeat;print-color-adjust:exact;-webkit-print-color-adjust:exact}.debt-ledger-modern .debt-ledger-ident{border-color:#0cae62!important}.debt-ledger-modern .debt-ledger-meta{background:#e5f5fc!important;border-color:#93d1e5!important;print-color-adjust:exact;-webkit-print-color-adjust:exact}.debt-ledger-modern .debt-ledger-meta-cell{border-color:#0a947c!important}.debt-ledger-modern .debt-ledger-table-head{background:linear-gradient(90deg,#005c53,#087e70)!important;color:#fff!important;print-color-adjust:exact;-webkit-print-color-adjust:exact}.debt-ledger-modern .debt-ledger-table-head>div{color:#fff!important}.debt-ledger-modern .debt-ledger-row{border-color:#fff!important;border-radius:3px!important;print-color-adjust:exact;-webkit-print-color-adjust:exact}.debt-ledger-modern .debt-ledger-summary{background:linear-gradient(110deg,#dcf8ee,#e2f5f7)!important;border-left:5px solid #09ad59!important;border-radius:6px!important;padding:5px 7px!important;margin-top:8px!important;margin-bottom:10px!important;print-color-adjust:exact;-webkit-print-color-adjust:exact}.debt-ledger-modern .debt-ledger-summary>div:last-child{background:transparent!important;border:0!important;border-radius:0!important}.debt-ledger-modern .debt-ledger-summary-top-rule{display:none!important}.debt-ledger-modern .debt-ledger-summary-rule{height:2px!important;background:#087e70!important;margin-top:6px!important;margin-bottom:6px!important}.debt-ledger-modern .debt-ledger-footer{border-color:#0cae62!important}.debt-ledger-modern .debt-ledger-page-note{color:#006b60!important;background:#e4f7f0!important;border-color:#9ee2c4!important}.debt-ledger-modern .debt-ledger-due-badge{display:none!important}@media print{.debt-ledger-modern{box-shadow:none!important;border-radius:0!important}.debt-ledger-modern .debt-ledger-banner,.debt-ledger-modern .debt-ledger-meta,.debt-ledger-modern .debt-ledger-table-head,.debt-ledger-modern .debt-ledger-row,.debt-ledger-modern .debt-ledger-summary{print-color-adjust:exact!important;-webkit-print-color-adjust:exact!important}}`}</style>}
-        {!isSupplierLedger && <style>{`
-          .debt-ledger-white-rows .debt-ledger-row{background:#fff!important;background-color:#fff!important;background-image:none!important}
-          .debt-ledger-modern,.debt-ledger-modern *{font-family:"Noto Sans Arabic","Segoe UI",Tahoma,Arial,sans-serif!important;-webkit-font-smoothing:auto!important;text-rendering:optimizeLegibility}
-          .debt-ledger-modern .debt-ledger-meta{min-height:72px}
-          .debt-ledger-modern .debt-ledger-meta span:first-child{font-size:13px!important;font-weight:700!important;line-height:1.35!important}
-          .debt-ledger-modern .debt-ledger-meta span:last-child{font-size:19px!important;font-weight:800!important;line-height:1.35!important}
-          .debt-ledger-modern .font-mono{font-family:"Cairo","Segoe UI",sans-serif!important;font-size:inherit!important;font-weight:800!important;font-variant-numeric:tabular-nums!important;letter-spacing:0!important}
-          .debt-ledger-modern .debt-ledger-table-head{font-size:16px!important;font-weight:800!important;line-height:1.25!important;padding-top:10px!important;padding-bottom:10px!important}
-          .debt-ledger-modern .debt-ledger-table-head>div{font-size:16px!important;font-weight:800!important;line-height:1.25!important}
-          .debt-ledger-modern .debt-ledger-row{min-height:27px!important;padding-top:2px!important;padding-bottom:2px!important;border-radius:2px!important;border-bottom:1px solid #fff!important;margin-bottom:1px!important;line-height:1.25!important}
-          .debt-ledger-modern .debt-ledger-row>div:not(:first-child),.debt-ledger-modern .debt-ledger-row>div:not(:first-child) *{font-size:16px!important;font-weight:800!important;line-height:1.25!important}
-          .debt-ledger-modern .debt-ledger-row>div:first-child{font-size:11px!important;font-weight:600!important}
-          /* A linked description must occupy the same line box as plain item text. */
-          .debt-ledger-modern .debt-ledger-row span[role="button"]{min-height:0;padding:0;line-height:inherit}
-          .debt-ledger-modern .debt-ledger-summary-total-row,.debt-ledger-modern .debt-ledger-summary-paid-row,.debt-ledger-modern .debt-ledger-summary-remaining-row{min-height:26px!important;padding-top:1px!important;padding-bottom:1px!important}
-          .debt-ledger-modern .debt-ledger-summary-total-row>div:not(:first-child),.debt-ledger-modern .debt-ledger-summary-total-row>div:not(:first-child) *,.debt-ledger-modern .debt-ledger-summary-paid-row>div:not(:first-child),.debt-ledger-modern .debt-ledger-summary-paid-row>div:not(:first-child) *,.debt-ledger-modern .debt-ledger-summary-remaining-row>div:not(:first-child),.debt-ledger-modern .debt-ledger-summary-remaining-row>div:not(:first-child) *{font-size:16px!important;font-weight:800!important;line-height:1.25!important}
-          .debt-ledger-modern .debt-ledger-summary .vertical-ledger-grid>div:first-child{font-size:11px!important;font-weight:600!important}
-          @media print{.debt-ledger-modern .debt-ledger-row{min-height:27px!important;padding-top:2px!important;padding-bottom:2px!important}}
-        `}</style>}
-        {/* TOP SECTION OF THE A4 SHEET */}
-        <div>
-          {isSupplierLedger ? (
-            <div id={`ledger-sheet-brand-header-${pageData.pageNum}`} className="mb-4 select-none border-b-2 border-rose-200 pb-3.5">
-              <div className="mb-3 flex items-center justify-center gap-3 text-center">
-                <span className="h-px flex-1 max-w-24 bg-rose-300" />
-                <h1 className="whitespace-nowrap text-lg font-black text-[#0A367E] sm:text-2xl">سجل حساب المورد</h1>
-                <span className="h-px flex-1 max-w-24 bg-rose-300" />
-              </div>
-              <div className="grid grid-cols-1 gap-2 rounded-2xl border border-rose-200 bg-rose-50/30 p-3 text-xs sm:grid-cols-3 sm:gap-3 sm:p-4">
-                <div className="flex items-center justify-between gap-2 sm:flex-col sm:items-start">
-                  <span className="font-bold text-rose-800">اسم المورد</span>
-                  <span className="font-black text-slate-950">{customer.name || "—"}</span>
-                </div>
-                <div className="flex items-center justify-between gap-2 border-y border-rose-200/70 py-2 sm:flex-col sm:items-start sm:border-x sm:border-y-0 sm:px-3 sm:py-0">
-                  <span className="font-bold text-rose-800">رقم الهاتف</span>
-                  <span dir="ltr" className="font-mono font-black text-slate-950">{customer.phone || "—"}</span>
-                </div>
-                <div className="flex items-center justify-between gap-2 sm:flex-col sm:items-start">
-                  <span className="font-bold text-rose-800">العنوان</span>
-                  <span className="font-black text-slate-950">{customer.address || "—"}</span>
-                </div>
-              </div>
-              <div className="mt-3 flex flex-wrap items-center justify-between gap-2 border-b border-rose-200 pb-2 text-[11px] font-bold">
-                <div className="flex items-center gap-1.5 rounded-lg border border-rose-200 bg-white/80 px-3 py-1 text-slate-800">
-                  <Calendar className="h-3.5 w-3.5 text-rose-700" />
-                  <span>التاريخ:</span>
-                  <span dir="ltr" className="font-mono">{invoice.date || new Date().toISOString().split("T")[0]}</span>
-                </div>
-                <div className="flex items-center gap-1.5 rounded-lg border border-rose-200 bg-white/80 px-3 py-1 text-slate-800">
-                  <BookOpen className="h-3.5 w-3.5 text-rose-700" />
-                  <span>رقم السجل:</span>
-                  <span dir="ltr" className="font-mono">{invoice.invoiceNumber || "SUP-1"}</span>
-                </div>
-                <span className="text-slate-500">صفحة {pageData.pageNum} من {pageCount}</span>
-              </div>
-            </div>
-          ) : (
-          <div id={`ledger-sheet-brand-header-${pageData.pageNum}`} className="mb-4 select-none">
-            <div className="debt-ledger-banner relative flex min-h-[84px] items-center justify-center overflow-hidden rounded-lg px-3 py-3 text-center text-white sm:min-h-[90px] sm:px-6">
-              <Zap aria-hidden="true" className="absolute left-[16%] h-10 w-10 fill-[#ffe08a] text-[#ffe08a] drop-shadow-[0_2px_3px_rgba(26,24,12,.6)] sm:h-12 sm:w-12" />
-              <span aria-hidden="true" className="absolute bottom-1/4 left-[25%] top-1/4 w-0.5 bg-white/75" />
-              <span aria-hidden="true" className="absolute -right-3 top-0 h-full w-9 -skew-x-[22deg] border-l-[3px] border-white/90 bg-[#13bd55] sm:w-11" />
-              <div className="max-w-[76%]">
-                <h1 className="text-base font-black leading-tight drop-shadow sm:text-2xl">{settings.companyName || "محلات العاشق للكهربائيات"}</h1>
-                {settings.companyDescription?.trim() && <p className="mt-1 text-[9px] font-bold leading-snug drop-shadow sm:text-xs">{settings.companyDescription}</p>}
-              </div>
-            </div>
-            <div className="mb-4 mt-6 flex items-center justify-between gap-2 px-1" dir="rtl">
-              <h2 className="debt-ledger-ident border-r-4 pr-2 text-lg font-black text-slate-900 sm:text-[22px]">سجل حساب الديون</h2>
-              <div className="flex items-center gap-2 text-[10px] font-bold text-slate-700 sm:text-xs">
-                <span className="rounded-full border border-emerald-300 bg-emerald-50 px-2.5 py-1 font-mono text-slate-900" dir="ltr">{invoice.invoiceNumber || "INV-501380"}</span>
-                <span>صفحة {pageData.pageNum} من {pageCount}</span>
-              </div>
-            </div>
-            <div className="debt-ledger-meta grid grid-cols-3 overflow-hidden rounded-lg border text-center" dir="rtl">
-              <div className="debt-ledger-meta-cell flex min-w-0 flex-col justify-center gap-1 border-l px-1.5 py-2 sm:py-2.5">
-                <span className="text-[9px] font-bold text-slate-700 sm:text-xs">حساب السيد</span>
-                <span className="truncate text-[11px] font-black text-slate-950 sm:text-base">{customer.name || "—"}</span>
-              </div>
-              <div className="debt-ledger-meta-cell flex min-w-0 flex-col justify-center gap-1 border-l px-1.5 py-2 sm:py-2.5">
-                <span className="text-[9px] font-bold text-slate-700 sm:text-xs">رقم الهاتف</span>
-                <span dir="ltr" className="truncate text-[10px] font-black text-slate-950 sm:text-base">{customer.phone || "—"}</span>
-              </div>
-              <div className="flex min-w-0 flex-col justify-center gap-1 px-1.5 py-2 sm:py-2.5">
-                <span className="text-[9px] font-bold text-slate-700 sm:text-xs">التاريخ</span>
-                <span dir="ltr" className="truncate text-[10px] font-black text-slate-950 sm:text-base">{invoice.date || new Date().toISOString().split("T")[0]}</span>
-              </div>
-            </div>
-          </div>
-          )}
-
-          {/* CARRIED-FORWARD BALANCE BANNER (الرصيد المدور من الصفحة السابقة) */}
-          {!isFirstPage && (
-            <div className={`${isSupplierLedger ? "bg-amber-100/80 border border-amber-300" : "debt-ledger-page-note border"} rounded-xl px-3.5 py-2.5 mb-3.5 flex items-center justify-between shadow-2xs`}>
-              <div className="flex items-center gap-2.5">
-                <div className="w-7 h-7 rounded-lg bg-amber-700 text-white flex items-center justify-center font-bold text-xs shrink-0 shadow-2xs">
-                  <RotateCcw className="w-3.5 h-3.5" />
-                </div>
-                <div>
-                  <div className="text-xs font-black text-amber-950 flex items-center gap-1.5">
-                    <span>رصيد مدوّر ومرحّل من الصفحة السابقة</span>
-                    <span className="bg-amber-200/90 text-amber-950 border border-amber-300 text-[10px] px-2 py-0.5 rounded-full font-bold">
-                      صفحة {pageData.pageNum - 1}
-                    </span>
-                  </div>
-                  <div className="text-[10px] text-amber-800 font-medium">
-                    تم ترحيل متبقي الحساب تراكمياً لبدء حساب صفحة {pageData.pageNum}
-                  </div>
-                </div>
-              </div>
-              <div className="text-left bg-white/90 border border-amber-300/80 px-3 py-1 rounded-lg">
-                <span className="text-[9px] font-bold text-amber-800 block">المبلغ المرحّل:</span>
-                <span className="text-xs sm:text-sm font-black font-mono text-slate-950">
-                  {formatThousands(pageData.startingBalance)} {settings.currency}
-                </span>
-              </div>
-            </div>
-          )}
-
-          {/* The Ledger Table */}
-          <div className="w-full" style={{ "--ledger-row-tools-width": sheetMode === "edit" ? "5rem" : "0px" } as React.CSSProperties}>
-            {/* Supplier sheets omit the quantity column; customer ledgers keep it. */}
-            <div className={`grid grid-cols-12 vertical-ledger-grid ${showSingleUnitPrice && sheetMode === "edit" && !isSupplierLedger ? "vertical-ledger-grid-with-single-unit-price" : ""} select-none ${isSupplierLedger ? "border-b border-amber-900/30 pb-2 text-xs font-bold text-slate-600" : "debt-ledger-table-head rounded-md px-1 py-2 text-xs font-bold text-white"}`}>
-              <div className="col-span-1 text-center font-bold text-slate-500 text-xs">ت</div>
-              <div className="col-span-3 text-center font-bold text-xs">المبلغ</div>
-              <div className={`${showSingleUnitPrice && sheetMode === "edit" && !isSupplierLedger ? "col-span-4" : isSupplierLedger ? "col-span-8" : "col-span-5"} text-right pr-1 font-bold text-xs`}>التفاصيل والبيان</div>
-              {showSingleUnitPrice && sheetMode === "edit" && !isSupplierLedger && <div className="col-span-1 text-center font-bold text-xs">سعر المفرد</div>}
-              {!isSupplierLedger && <div className="col-span-3 text-center font-bold text-xs">الكمية</div>}
-              {sheetMode === "edit" && <div aria-hidden="true" className="no-print" style={{ gridColumn: 13 }} />}
-            </div>
-
-            {/* Empty Account State Notice */}
-            {items.length === 0 && (
-              <div className="py-12 px-6 text-center flex flex-col items-center justify-center gap-3 no-print bg-amber-50/50 rounded-xl border border-dashed border-amber-300 my-4">
-                <div className="w-12 h-12 rounded-full bg-blue-100/70 text-blue-700 flex items-center justify-center shadow-xs">
-                  <BookOpen className="w-6 h-6" />
-                </div>
-                <div className="space-y-1 max-w-md text-center">
-                  <p className="font-bold text-sm text-slate-800">
-                    {isSupplierLedger ? `سجل المورد فارغ: ${customer.name}` : `قائمة حساب فارغة للزبون: ${customer.name}`}
-                  </p>
-                  <p className="text-xs text-slate-500">
-                    الحساب فارغ تماماً بدون أي ديون أو بنود افتراضية (المجموع: 0، الواصل: 0، المتبقي: 0).
-                  </p>
-                </div>
-                {sheetMode === "edit" && (
-                  <button
-                    type="button"
-                    onClick={() => handleInsertRowBelow()}
-                    className="mt-2 px-4 py-2 bg-blue-600 hover:bg-blue-700 text-white rounded-lg text-xs font-bold flex items-center gap-2 shadow-sm transition-all cursor-pointer active:scale-95"
-                  >
-                    <Plus className="w-4 h-4" />
-                    <span>إضافة أول بند / مادة في الحساب</span>
-                  </button>
-                )}
-              </div>
-            )}
-
-            {/* Render Sections (Calculated for this A4 page) */}
-            {pageData.sections.map((sec, sIdx) => {
-              const summaryItems=sec.items.filter(({item})=>inSummary(item));
-              const itemSubtotal=sec.subtotal-summaryItems.reduce((n,{item})=>n+statementAmount(item),0);
-              return (
-                <div key={`page-${pageData.pageNum}-section-${sIdx}`} className="space-y-0.5">
-                  {/* Section Operations Rows */}
-                  {sec.items.filter(({item})=>!inSummary(item)).map(({ item, lineIndex }) => {
-                    const isSelected = selectedRowId === item.id;
-                    const isMultiSelected = selectedRowIds.includes(item.id);
-
-                    return (
-                      <div
-                        key={item.id}
-                        id={`row-${item.id}`}
-                        onClick={() => {
-                          if (sheetMode === "view") return;
-                          if (rowSelectionMode) {
-                            if (!item.isSeparator && !item.isPaymentRow && !item.isRemainingRow) toggleRowSelection(item.id);
-                            return;
-                          }
-                          setSelectedRowId(item.id);
-                          setHasExplicitRowSelection(true);
-                        }}
-                        onPointerDown={event => {
-                          if (sheetMode !== "view" || event.button !== 0 || item.sheetReference || item.isSeparator || item.isPaymentRow || item.isRemainingRow) return;
-                          clearViewLongPress();
-                          setPressedViewRowId(item.id);
-                          viewLongPressTimer.current = setTimeout(() => {
-                            setSelectedRowId(item.id);
-                            setHasExplicitRowSelection(true);
-                            openRowDetails(item);
-                            viewLongPressTimer.current = null;
-                          }, 550);
-                        }}
-                        onPointerUp={() => { clearViewLongPress(); setPressedViewRowId(null); }}
-                        onPointerLeave={() => { clearViewLongPress(); setPressedViewRowId(null); }}
-                        onPointerCancel={() => { clearViewLongPress(); setPressedViewRowId(null); }}
-                        onContextMenu={event => { if (sheetMode === "view" && !item.isSeparator && !item.isPaymentRow && !item.isRemainingRow) event.preventDefault(); }}
-                        onBlur={(e) => {
-                          if (!e.currentTarget.contains(e.relatedTarget as Node)) {
-                            handleCommitRowDebtLog(item.id);
-                          }
-                        }}
-                        className={`grid grid-cols-12 vertical-ledger-grid ${showSingleUnitPrice && sheetMode === "edit" && !isSupplierLedger ? "vertical-ledger-grid-with-single-unit-price" : ""} items-center py-1 border-b border-amber-900/10 transition-all rounded-md group relative cursor-pointer ${!isSupplierLedger ? `debt-ledger-row ${lineIndex % 2 === 0 ? "bg-[#e5f5ff]" : "bg-[#e4f8f2]"}` : ""} ${
-                          rowSelectionMode && isMultiSelected
-                            ? "bg-blue-100/80 ring-1 ring-blue-500/80 shadow-2xs"
-                             : sheetMode === "edit" && !rowSelectionMode && isSelected
-                            ? "bg-amber-100/70 ring-1 ring-amber-500/80 shadow-2xs"
-                            : sheetMode === "view" && (pressedViewRowId === item.id || detailRowId === item.id)
-                            ? "ring-1 ring-blue-300/60"
-                            : "hover:bg-amber-900/5"
-                        }`}
-                        data-row-font-color={item.rowFontColor ? "true" : undefined}
-                        data-row-font-size={item.rowFontSize ? "true" : undefined}
-                        data-row-font-bold={item.rowFontBold !== undefined ? "true" : undefined}
-                        data-row-font-italic={item.rowFontItalic !== undefined ? "true" : undefined}
-                        data-row-font-decoration={item.rowFontUnderline !== undefined || item.rowFontStrike !== undefined ? "true" : undefined}
-                        style={{ backgroundColor: sheetMode === "view" && (pressedViewRowId === item.id || detailRowId === item.id) ? "rgba(147, 197, 253, 0.28)" : item.rowBackgroundColor, "--row-font-color": item.rowFontColor || "#111827", "--row-font-size": `${item.rowFontSize || 13}px`, "--row-font-weight": item.rowFontBold ? 800 : 400, "--row-font-style": item.rowFontItalic ? "italic" : "normal", "--row-text-decoration": [item.rowFontUnderline ? "underline" : "", item.rowFontStrike ? "line-through" : ""].filter(Boolean).join(" ") || "none" } as React.CSSProperties}
-                      >
-                        {/* 1. ت (Line Index) */}
-                        <div className="col-span-1 text-center text-[11px] font-mono font-medium text-slate-400 flex items-center justify-center gap-1">
-                          {sheetMode === "edit" && rowSelectionMode && !item.isSeparator && !item.isPaymentRow && !item.isRemainingRow ? (
-                            <button
-                              type="button"
-                              aria-label={isMultiSelected ? `إلغاء تحديد الصف ${lineIndex}` : `تحديد الصف ${lineIndex}`}
-                              aria-pressed={isMultiSelected}
-                              onClick={(event) => { event.stopPropagation(); if (rowLongPressTriggered.current) { rowLongPressTriggered.current = false; return; } toggleRowSelection(item.id); }}
-                              className={`flex items-center justify-center rounded-none border-2 ${isMultiSelected ? "border-blue-600 bg-blue-600 text-white" : "border-slate-400 bg-white text-transparent"}`} style={{ width: 20, height: 20, minWidth: 20, minHeight: 20, maxWidth: 20, maxHeight: 20, flex: "0 0 20px", aspectRatio: "1 / 1", boxSizing: "border-box" }}
-                            >{isMultiSelected ? <Check className="h-3.5 w-3.5"/> : <span className="h-2 w-2"/>}</button>
-                          ) : sheetMode === "edit" && !rowSelectionMode && !item.isSeparator && !item.isPaymentRow && !item.isRemainingRow ? (
-                            <button
-                              type="button"
-                              aria-label={`رقم الصف ${lineIndex}، اضغط مطولاً للتحديد المتعدد`}
-                              onPointerDown={(event) => startRowLongPress(item.id, event.button)}
-                              onPointerUp={clearRowLongPress}
-                              onPointerCancel={clearRowLongPress}
-                              onContextMenu={(event) => event.preventDefault()}
-                              onClick={(event) => {
-                                event.stopPropagation();
-                                clearRowLongPress();
-                                if (rowLongPressTriggered.current) { rowLongPressTriggered.current = false; return; }
-                                setSelectedRowId(item.id);
-                                setHasExplicitRowSelection(true);
-                              }}
-                              className="min-w-5 rounded px-0.5 py-1 text-slate-500 active:bg-blue-100"
-                            >{lineIndex}</button>
-                          ) : (
-                            <span>{lineIndex}</span>
-                          )}
-                        </div>
-
-                        {/* 2. المبلغ (Amount) */}
-                        <div className="col-span-3 px-1">
-                          {item.sheetReference || sheetMode === "view" ? (
-                            <div
-                              style={{ fontSize: `${defaultFontSize}px` }}
-                              className="w-full text-center font-mono font-bold text-slate-900 py-0.5 select-text"
-                            >
-                              {item.sheetReference ? formatThousands(item.sheetReference.amount) : item.total !== undefined && item.total !== 0
-                                ? formatThousands(Number(item.total))
-                                : "—"}
-                            </div>
-                          ) : (
-                            <FormattedNumberInput
-                              type="text"
-                              inputMode="numeric"
-                              dir="ltr"
-                              style={{ fontSize: `${defaultFontSize}px`, direction: "ltr", minWidth: isSupplierLedger ? "10ch" : undefined }}
-                              value={
-                                editingAmounts[item.id] !== undefined
-                                  ? editingAmounts[item.id]
-                                  : item.total !== undefined && item.total !== 0
-                                  ? String(item.total)
-                                  : ""
-                              }
-                              placeholder="0"
-                              onClick={(e) => {
-                                e.stopPropagation();
-                                setSelectedRowId(item.id);
-                                setHasExplicitRowSelection(true);
-                              }}
-                              onChange={(e) => handleUpdateAmount(item.id, e.target.value)}
-                              onBlur={() => handleRowAmountBlur(item.id)}
-                              onKeyDown={(e) => {
-                                if (e.key === "Enter") {
-                                  handleRowAmountBlur(item.id);
-                                  handleCommitRowDebtLog(item.id);
-                                }
-                              }}
-                              className="w-full text-center font-mono font-bold text-slate-900 bg-transparent focus:bg-white focus:outline-none focus:ring-1 focus:ring-blue-500 rounded px-1.5 py-0.5 transition-all border border-transparent hover:border-slate-300/70"
-                            />
-                          )}
-                        </div>
-
-                        {/* 3. التفاصيل (Details) */}
-                        <div className={`${item.sheetReference ? "col-span-8" : showSingleUnitPrice && sheetMode === "edit" && !isSupplierLedger ? "col-span-4" : isSupplierLedger ? "col-span-8" : "col-span-5"} min-w-0 pr-1 pl-1 flex items-center justify-between`}>
-                          {sheetMode === "view" ? (
-                            <div
-                              style={{ fontSize: `${defaultFontSize}px` }}
-                              className="w-full text-right font-medium text-slate-800 py-0.5 select-text"
-                            >
-                              {item.sheetReference ? <SheetName statements={statements} customer={customer} row={item} currency={settings.currency}>{item.details || "—"}</SheetName> : item.details || "—"}
-                            </div>
-                          ) : (
-                            <>
-                              <input
-                                type="text"
-                                style={{ fontSize: `${defaultFontSize}px` }}
-                                value={item.details}
-                                placeholder="اسم المادة أو البيان..."
-                                onClick={(e) => {
-                                  e.stopPropagation();
-                                  setSelectedRowId(item.id);
-                                  setHasExplicitRowSelection(true);
-                                }}
-                                onChange={(e) => handleUpdateDetails(item.id, e.target.value)}
-                                onKeyDown={(e) => {
-                                  if (e.key === "Enter") {
-                                    handleCommitRowDebtLog(item.id);
-                                  }
-                                }}
-                                className="w-full text-right font-medium text-slate-800 bg-transparent focus:bg-white focus:outline-none focus:ring-1 focus:ring-blue-500 rounded px-2 py-0.5 transition-all border border-transparent hover:border-slate-300/70 leading-normal"
-                              />
-
-                            </>
-                          )}
-                        </div>
-
-                        {!item.sheetReference && <>
-                        {/* Per-unit price is optional and shown only in edit mode; the row amount remains independent. */}
-                        {showSingleUnitPrice && sheetMode === "edit" && !isSupplierLedger && <div className="col-span-1 min-w-0 px-0.5 text-center" style={{ fontSize: `${defaultFontSize}px` }} onClick={event => { event.stopPropagation(); setSelectedRowId(item.id); setHasExplicitRowSelection(true); }}>
-                          <FormattedNumberInput type="text" inputMode="numeric" dir="ltr" aria-label={`سعر المفرد للصف ${lineIndex}`} value={item.singleUnitPrice ? String(item.singleUnitPrice) : ""} placeholder="0" onChange={event => handleUpdateSingleUnitPrice(item.id, event.target.value)} className="w-full rounded border border-transparent bg-transparent px-1.5 py-0.5 text-center font-mono font-bold text-slate-900 hover:border-slate-300/70 focus:bg-white focus:outline-none focus:ring-1 focus:ring-blue-500" />
-                        </div>}
-
-                        {/* Quantity and unit share one compact cell. Amount remains the entered row total. */}
-                        {!isSupplierLedger && <div className="col-span-3 min-w-0 px-0.5 text-center" style={{ fontSize: `${defaultFontSize}px` }}>
-                          {sheetMode === "view" ? (
-                            Number(item.quantity ?? 1) > 0 ? (
-                              <span className="inline-flex max-w-full items-center justify-center gap-1 whitespace-nowrap select-text">
-                                <span dir="ltr">{item.quantity ?? 1}</span>
-                                <span>{item.unit || ""}</span>
-                              </span>
-                            ) : null
-                          ) : (
-                            <div className="flex w-full min-w-0 items-center justify-center gap-1" onClick={event => { event.stopPropagation(); setSelectedRowId(item.id); setHasExplicitRowSelection(true); }}>
-                              <LedgerComboBox label="الكمية" numeric
-                                value={editingQuantities[item.id] ?? String(item.quantity ?? 1)}
-                                options={Array.from({ length: 10 }, (_, index) => String(index + 1))}
-                                onChange={value => handleUpdateQuantity(item.id, value)}
-                                onBlur={() => setEditingQuantities(previous => { const next = { ...previous }; delete next[item.id]; return next; })} />
-                              <LedgerComboBox label="وحدة الكمية" value={item.unit ?? ""} options={unitSuggestions}
-                                onChange={value => handleUpdateUnit(item.id, value)} />
-                            </div>
-                          )}
-                        </div>}
-
-                        </>}
-                        {/* Row tools follow the quantity column in RTL. */}
-                        {sheetMode === "edit" && (
-                              <div
-                                className={`flex items-center justify-end gap-0.5 px-1 no-print ${
-                                  isSelected ? "visible" : "invisible group-hover:visible group-focus-within:visible"
-                                }`}
-                                style={{ gridColumn: 13, gridRow: 1 }}
-                                onClick={(e) => e.stopPropagation()}
-                              >
-                                <button
-                                  type="button"
-                                  onClick={() => handleInsertRowAbove(item.id)}
-                                  className="flex h-6 w-6 shrink-0 items-center justify-center text-slate-500 hover:text-blue-700 hover:bg-white/80 rounded"
-                                  title="إضافة صف جديد أعلى هذا الصف"
-                                >
-                                  <ArrowUpToLine className="w-4 h-4" />
-                                </button>
-                                <button
-                                  type="button"
-                                  onClick={() => handleInsertRowBelow(item.id)}
-                                  className="flex h-6 w-6 shrink-0 items-center justify-center text-slate-500 hover:text-blue-700 hover:bg-white/80 rounded"
-                                  title="إضافة صف جديد أسفل هذا الصف"
-                                >
-                                  <ArrowDownToLine className="w-4 h-4" />
-                                </button>
-
-
-                                <button type="button" title="تفاصيل الصف" aria-label="تفاصيل الصف" onClick={() => openRowDetails(item)} className="flex h-6 w-6 shrink-0 items-center justify-center rounded text-slate-500 hover:bg-white/80 hover:text-blue-700"><Info className="h-4 w-4" /></button>
-                              </div>
-                        )}
-                      </div>
-                    );
-                  })}
-
-                  {/* 4. SEPARATOR BLOCK (الفاصلة الحسابية) */}
-                  {sec.separator && (
-                    <div
-                      id={`sep-${sec.separator.id}`}
-                      onClick={() => { if (sheetMode === "edit") setSelectedRowId(sec.separator!.id); }}
-                      onPointerDown={event => {
-                        if (sheetMode !== "view" || event.button !== 0) return;
-                        clearViewLongPress();
-                        setPressedViewRowId(sec.separator!.id);
-                        viewLongPressTimer.current = setTimeout(() => {
-                          setSelectedRowId(sec.separator!.id);
-                          openRowDetails(sec.separator!);
-                          viewLongPressTimer.current = null;
-                        }, 550);
-                      }}
-                      onPointerUp={() => { clearViewLongPress(); setPressedViewRowId(null); }}
-                      onPointerLeave={() => { clearViewLongPress(); setPressedViewRowId(null); }}
-                      onPointerCancel={() => { clearViewLongPress(); setPressedViewRowId(null); }}
-                      onContextMenu={event => { if (sheetMode === "view") event.preventDefault(); }}
-                        className={`${isSupplierLedger ? "" : "debt-ledger-summary"} pt-1.5 pb-2.5 transition-all rounded-lg ${
-                        sheetMode === "edit" && selectedRowId === sec.separator.id
-                          ? "ring-1 ring-blue-500 bg-blue-50/40 p-2 my-1.5 shadow-2xs"
-                          : sheetMode === "view" && (pressedViewRowId === sec.separator.id || detailRowId === sec.separator.id)
-                          ? "ring-1 ring-blue-300 bg-blue-100/30"
-                          : ""
-                      }`}
-                    >
-                      {sheetMode === "edit" && <button type="button" className="no-print float-left rounded-md bg-white/90 p-1 text-slate-500" aria-label="تفاصيل المجموع والتسديد" onClick={event => { event.stopPropagation(); openRowDetails(sec.separator!); }}><Info className="h-3.5 w-3.5"/></button>}
-                      {/* ━━━━━━━━━ Line 1: Refined clean divider ━━━━━━━━━ */}
-                      <div className={`w-full h-[1.5px] rounded-full my-1.5 ${isSupplierLedger ? "bg-slate-700/80" : "debt-ledger-summary-top-rule bg-[#087e70]"}`}></div>
-
-                      {/* المجموع (Subtotal) */}
-                      <div className="debt-ledger-summary-total-row grid grid-cols-12 vertical-ledger-grid items-center py-1">
-                        <div className="col-span-1"></div>
-                        <div
-                          style={{ fontSize: `${defaultFontSize + 1}px` }}
-                          className={`col-span-3 text-center font-mono font-bold ${isSupplierLedger ? "text-slate-900" : "text-[#102b35]"}`}
-                        >
-                          {formatThousands(itemSubtotal)}
-                        </div>
-                        <div
-                          style={{ fontSize: `${defaultFontSize}px` }}
-                          className={`col-span-8 pr-1 font-bold flex items-center justify-between ${isSupplierLedger ? "text-slate-800" : "text-[#102b35]"}`}
-                        >
-                          <span>{summaryItems.length ? (sec.previousRemaining ? "مجموع البضاعة والرصيد السابق" : "مجموع البضاعة") : "المجموع"}</span>
-                        </div>
-                      </div>
-
-                      {/* الواصل (Paid Amount) */}
-                      <div className="debt-ledger-summary-paid-row grid grid-cols-12 vertical-ledger-grid items-center py-1">
-                        <div className="col-span-1 text-center text-[11px] font-mono font-medium text-slate-400">
-                          {sec.separatorLineIndex ?? ""}
-                        </div>
-                        <div className="col-span-3 text-center flex items-center justify-center">
-                          {sheetMode === "view" ? (
-                            <span
-                              style={{ fontSize: `${defaultFontSize + 1}px` }}
-                              className={`font-mono font-bold py-0.5 select-text ${isSupplierLedger ? "text-emerald-800" : "text-green-800"}`}
-                            >
-                              {sec.paid ? formatThousands(Number(sec.paid)) : "0"}
-                            </span>
-                          ) : (
-                            <FormattedNumberInput
-                              type="text"
-                              inputMode="numeric"
-                              dir="ltr"
-                              style={{ fontSize: `${defaultFontSize + 1}px`, direction: "ltr" }}
-                              value={
-                                editingAmounts[sec.separator!.id] !== undefined
-                                  ? editingAmounts[sec.separator!.id]
-                                  : sec.paid
-                                  ? String(sec.paid)
-                                  : ""
-                              }
-                              placeholder="0"
-                              onClick={(e) => {
-                                e.stopPropagation();
-                                setSelectedRowId(sec.separator!.id);
-                              }}
-                              onChange={(e) => handleUpdatePaidAmount(sec.separator!.id, e.target.value)}
-                              onBlur={() => handleSeparatorPaidBlur(sec.separator!.id)}
-                              onKeyDown={(e) => {
-                                if (e.key === "Enter") {
-                                  handleSeparatorPaidBlur(sec.separator!.id);
-                                }
-                              }}
-                              className="w-28 text-center font-mono font-bold text-emerald-800 bg-white/95 border border-slate-300/90 rounded px-2 py-0.5 focus:bg-white focus:outline-none focus:ring-1 focus:ring-blue-600 shadow-2xs"
-                              title="أدخل المبلغ المسدد/الواصل من العميل"
-                            />
-                          )}
-                        </div>
-                        <div className="col-span-8 pr-1 flex items-center justify-between gap-2">
-                          <div className="flex items-center gap-2 flex-nowrap whitespace-nowrap shrink-0">
-                            <span
-                              style={{ fontSize: `${defaultFontSize}px` }}
-                              className={`font-bold select-text whitespace-nowrap shrink-0 ${isSupplierLedger ? "text-slate-800" : "text-[#102b35]"}`}
-                            >
-                              {isSupplierLedger ? "الواصل" : "التسديد"}
-                            </span>
-
-                            {/* كتابة تفاصيل الواصل (اليوم والتاريخ والساعة) */}
-                            {(isSupplierLedger || sheetMode === "edit") && (() => {
-                              const autoDate = sec.separator.paidDate || getCurrentDateFormatted();
-                              const autoDay = sec.separator.paidDay || getArabicDayName(autoDate);
-                              const autoTime = sec.separator.paidTime || getCurrentTimeFormatted();
-
-                              return (
-                                <span
-                                  id={`paid-text-${sec.separator.id}`}
-                                  style={{ fontSize: `${defaultFontSize}px` }}
-                                  onClick={(e) => {
-                                    if (sheetMode === "edit") {
-                                      e.stopPropagation();
-                                      openSeparatorInfoModal(sec.separator!);
-                                    }
-                                  }}
-                                  className={`font-medium text-slate-700 select-text whitespace-nowrap shrink-0 ${
-                                    sheetMode === "edit"
-                                      ? "cursor-pointer hover:text-amber-900 hover:underline"
-                                      : ""
-                                  }`}
-                                  title={
-                                    sheetMode === "edit"
-                                      ? "انقر لتعديل وقت وتاريخ الواصل"
-                                      : undefined
-                                  }
-                                >
-                                  ( يوم {autoDay} بتاريخ <span dir="ltr" className="font-mono">{autoDate}</span>{autoTime ? ` — الساعة ${autoTime}` : ""} )
-                                </span>
-                              );
-                            })()}
-                          </div>
-
-                          {/* Quick controls for this separator in Edit Mode */}
-                          {sheetMode === "edit" && (
-                            <div className="flex items-center gap-1 no-print">
-                              <button
-                                type="button"
-                                onClick={(e) => {
-                                  e.stopPropagation();
-                                  handleMoveRowUp(sec.separator!.id);
-                                }}
-                                className="p-1 text-slate-400 hover:text-blue-700 hover:bg-white/80 rounded"
-                                title="نقل الفاصلة خطوة للأعلى"
-                              >
-                                <ArrowUp className="w-3 h-3" />
-                              </button>
-                              <button
-                                type="button"
-                                onClick={(e) => {
-                                  e.stopPropagation();
-                                  handleMoveRowDown(sec.separator!.id);
-                                }}
-                                className="p-1 text-slate-400 hover:text-blue-700 hover:bg-white/80 rounded"
-                                title="نقل الفاصلة خطوة للأسفل"
-                              >
-                                <ArrowDown className="w-3 h-3" />
-                              </button>
-                              <button
-                                type="button"
-                                onClick={(e) => {
-                                  e.stopPropagation();
-                                  handleDeleteRow(sec.separator!.id);
-                                }}
-                                className="text-[11px] text-rose-600 hover:text-rose-800 p-1 hover:bg-white/80 rounded flex items-center gap-1"
-                                title="حذف هذه الفاصلة ودمج الكشف"
-                              >
-                                <Trash2 className="w-3 h-3" />
-                                <span className="text-[10px]">حذف الفاصلة</span>
-                              </button>
-                            </div>
-                          )}
-                        </div>
-                      </div>
-
-                      {/* ━━━━━━━━━ Line 2: Refined clean divider ━━━━━━━━━ */}
-                      <div className={`w-full h-[1.5px] rounded-full my-1.5 ${isSupplierLedger ? "bg-slate-700/80" : "debt-ledger-summary-rule bg-[#087e70]"}`}></div>
-
-                      {/* المتبقي (Remaining) */}
-                      <div className="debt-ledger-summary-remaining-row grid grid-cols-12 vertical-ledger-grid items-center py-1.5 px-1 bg-black/5 rounded-md border border-slate-300/40">
-                        <div className="col-span-1"></div>
-                        <div
-                          style={{ fontSize: `${defaultFontSize + 2}px` }}
-                          className={`col-span-3 text-center font-mono font-black ${isSupplierLedger ? "text-slate-950" : "text-[#102b35]"}`}
-                        >
-                          {formatThousands(sec.remaining)}
-                        </div>
-                        <div
-                          style={{ fontSize: `${defaultFontSize + 1}px` }}
-                          className={`col-span-8 pr-1 font-black flex items-center gap-2 ${isSupplierLedger ? "text-slate-950" : "text-[#102b35]"}`}
-                        >
-                          <span>المتبقي</span>
-                          {sec.remaining === 0 ? (
-                            <span className="text-[10px] font-bold text-emerald-800 bg-emerald-100 px-2 py-0.5 rounded-full">
-                              مسدد بالكامل ✓
-                            </span>
-                          ) : (
-                            <span className={`debt-ledger-due-badge text-[10px] font-bold text-rose-800 bg-rose-100 px-2 py-0.5 rounded-full font-sans ${isSupplierLedger ? "" : "hidden"}`}>
-                              {isSupplierLedger ? "مطلوب للمورد" : "مطلوب بذمة الزبون"}
-                            </span>
-                          )}
-                        </div>
-                      </div>
-                    </div>
-                  )}
-                  {summaryItems.length>0 && <dl className="my-2 overflow-hidden rounded-lg border border-teal-300 text-sm font-bold">
-                    {!sec.separator && <div className="flex justify-between px-3 py-1.5"><dt>{sec.previousRemaining ? "مجموع البضاعة والرصيد السابق":"مجموع البضاعة"}</dt><dd>{formatThousands(itemSubtotal)} {settings.currency}</dd></div>}
-                    {!sec.separator && <div className="flex justify-between bg-teal-50 px-3 py-1.5"><dt>المتبقي</dt><dd>{formatThousands(sec.remaining)} {settings.currency}</dd></div>}
-                    {summaryItems.map(({item})=><ReferenceSummaryRow key={item.id} row={item} customer={customer} statements={statements} currency={settings.currency}
-                      editing={sheetMode==="edit"} active={selectedRowId===item.id} select={()=>{setSelectedRowId(item.id);setHasExplicitRowSelection(true)}} rename={value=>handleUpdateDetails(item.id,value)}/>)}
-                    <div className="flex justify-between px-3 py-1.5"><dt>المجموع الكلي</dt><dd>{formatThousands(sec.subtotal)} {settings.currency}</dd></div>
-                  </dl>}
-                </div>
-              );
-            })}
-
-          </div>
-        </div>
-
-        {/* BOTTOM FOOTER OF THE A4 SHEET (Clean, Authentic Ledger Page Footer) */}
-        <div className={`pt-4 mt-6 border-t-2 text-[11px] text-slate-600 flex flex-wrap items-center justify-between gap-2 select-none ${isSupplierLedger ? "border-rose-200" : "debt-ledger-footer border-emerald-500"}`}>
-          <div className="flex items-center gap-2">
-            {isSupplierLedger ? (
-              <span className="font-bold text-slate-700">سجل حساب المورد: {customer.name}</span>
-            ) : (
-              <>
-                <span className="font-bold text-slate-800">محلات العاشق للكهربائيات</span>
-                <span className="text-slate-400">|</span>
-                <span>تجهيز المواد والشبكات الكهربائية</span>
-                {settings.companyPhone && <><span className="text-slate-400">|</span><span dir="ltr" className="font-mono font-bold text-slate-700">{settings.companyPhone}</span></>}
-              </>
-            )}
-          </div>
-
-          <div className="flex items-center gap-3 font-bold">
-            {!isLastPage ? (
-              <div className={`${isSupplierLedger ? "text-amber-800 bg-amber-100/90 border-amber-300" : "debt-ledger-page-note border"} px-2.5 py-0.5 rounded-md border flex items-center gap-1`}>
-                <span>يتبع باقي الديون في الصفحة رقم {pageData.pageNum + 1}</span>
-                <ChevronLeft className="w-3.5 h-3.5" />
-              </div>
-            ) : (
-              <div className="text-emerald-900 bg-emerald-100/90 px-2.5 py-0.5 rounded-md border border-emerald-300 flex items-center gap-1">
-                <span>✓ نهاية كشف الحساب — صافي المتبقي:</span>
-                <span className="font-mono font-black">{formatThousands(overallRemaining)} {settings.currency}</span>
-              </div>
-            )}
-
-            <div className={`${isSupplierLedger ? "bg-amber-950/10 text-amber-950" : "debt-ledger-page-note"} px-2 py-0.5 rounded text-[10px] font-mono font-bold`}>
-              صفحة {pageData.pageNum} / {pageCount}
-            </div>
-          </div>
-        </div>
-      </div>
-    );
-  };
 
   const ledgerFilterCount = [ledgerProductFilter.trim(), ledgerSellerFilter.trim(), Boolean(ledgerDateFrom), Boolean(ledgerDateTo), ledgerTypeFilter !== "all"].filter(Boolean).length;
   const filteredLedgerRows = items
@@ -2636,30 +1853,29 @@ export default function VerticalLedgerSheet({
           </div>
       {/* 2. THE MAIN PAPER LEDGER SHEET CONTAINER (EXACT A4 PROPORTIONS & PAGES) */}
       <ReferenceNotice rows={items} customer={customer} statements={statements} target={statementKey(invoice.id)} currency={settings.currency}/>
-      <div id="vertical-ledger-sheet" className="space-y-6">
-        {viewAllPages ? (
-          // View All Pages sequentially
-          pagesData.map((pageData, index) => (
-            <React.Fragment key={`page-wrap-${pageData.pageNum}`}>
-              {index > 0 && (
-                <div className="flex items-center justify-center gap-2 py-2 text-xs font-bold text-amber-800/60 no-print select-none">
-                  <div className="h-px bg-amber-900/20 flex-1 max-w-xs"></div>
-                  <span className="bg-amber-100 text-amber-900 px-3 py-0.5 rounded-full border border-amber-300 text-[10px]">
-                    فاصل صفحة A4 — بداية صفحة رقم {pageData.pageNum}
-                  </span>
-                  <div className="h-px bg-amber-900/20 flex-1 max-w-xs"></div>
-                </div>
-              )}
-              {renderA4Page(pageData)}
-            </React.Fragment>
-          ))
-        ) : (
-          // View Single Selected Page
-          pagesData
-            .filter((p) => p.pageNum === currentPage)
-            .map((pageData) => renderA4Page(pageData))
-        )}
-      </div>
+      <InvoicePaper design={paper} settings={paperSettings} doc={paperDoc} rows={order}
+        editing={sheetMode==="edit"} selected={order.findIndex(r=>r.id===selectedRowId)} allowAmount
+        multi={rowSelectionMode} checked={selectedRowIds} hold={id=>startRowLongPress(id,0)} release={clearRowLongPress}
+        inspect={i=>openRowDetails(order[i])}
+        select={i=>{const id=order[i].id;setSelectedRowId(id);setHasExplicitRowSelection(true);if(rowSelectionMode)toggleRowSelection(id)}}
+        add={()=>handleInsertRowBelow()}
+        change={(i,key,value)=>{
+          const row=order[i];if(rowSelectionMode||!row||row.sheetReference)return;
+          if(key==="details")handleUpdateDetails(row.id,value);
+          if(key==="quantity")handleUpdateQuantity(row.id,value);
+          if(key==="unit")handleUpdateUnit(row.id,value);
+          if(key==="unitPrice")handleUpdateSingleUnitPrice(row.id,value);
+          if(key==="total")handleUpdateAmount(row.id,value);
+        }}/>
+      {sheetMode==="edit"&&<div className="space-y-2 rounded-xl border bg-white p-3 no-print">
+        <button type="button" className="rounded-lg bg-emerald-700 px-3 py-2 font-bold text-white" onClick={()=>handleInsertSeparator()}>＋ تسديد</button>
+        {items.filter(r=>r.isSeparator||r.isPaymentRow).map(r=><div key={r.id} className="flex items-center gap-2">
+          <button type="button" onClick={()=>{setSelectedRowId(r.id);openRowDetails(r)}}>{r.paidDate||"تسديد"}</button>
+          {r.isSeparator?<input aria-label="مبلغ التسديد" inputMode="decimal" dir="ltr" className="min-w-0 flex-1 rounded-lg border p-2"
+            onFocus={()=>setSelectedRowId(r.id)} value={editingAmounts[r.id]??String(r.paidAmount??0)}
+            onChange={e=>handleUpdatePaidAmount(r.id,e.target.value)} onBlur={()=>handleSeparatorPaidBlur(r.id)}/>:<b>{formatThousands(r.total)}</b>}
+        </div>)}
+      </div>}
 
       {/* 2.5 Quick Change Log Preview Box directly below the Ledger Paper */}
       <div className="mt-6 no-print bg-white rounded-2xl border border-slate-200/90 shadow-2xs overflow-hidden">

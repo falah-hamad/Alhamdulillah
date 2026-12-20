@@ -189,8 +189,18 @@ export default function TemplatesWorkspace(p:Props) {
         </div>}
         {["sales","pos","quotes","orders","salesReturns","purchases","purchaseOrders","purchaseReturns","sheets","statement"].includes(selectedKind)&&
           <section className="rounded-xl bg-blue-50 p-3"><h3 className="mb-2 font-bold">قوالب جاهزة قابلة للتعديل</h3>
-            {["كشف الحساب","القائمة الحسابية"].map(name=><button key={name} type="button" className={button}
-              onClick={()=>openStudio({...defaultPrintTemplate,name,documentKind:selectedKind,design:preset(selectedKind,name)})}>{name} · تخصيص</button>)}
+            {["كشف الحساب","القائمة الحسابية"].map(name=><div key={name} className="mb-2 flex flex-wrap gap-2"><button type="button" className={button}
+              onClick={()=>openStudio({...defaultPrintTemplate,name,documentKind:selectedKind,design:preset(selectedKind,name)})}>
+                <span aria-hidden="true" style={{color:name==="كشف الحساب"?"#006455":"#e51e61"}}>● </span>{name} · تخصيص</button>
+                {isInvoiceKind(selectedKind)&&<button type="button" disabled={busy} className={button} onClick={()=>void run(async()=>{
+                  const id="builtin-"+selectedKind+"-"+(name==="كشف الحساب"?"green":"orange");
+                  const next={...defaultPrintTemplate,id:crypto.randomUUID(),name,documentKind:selectedKind,design:preset(selectedKind,name),isDefault:true,builtinKey:id};
+                  const original=(store.print||[]).find(x=>x.builtinKey===id);
+                  if(original&&!original.archived){const selected={...original,isDefault:true};await persist("print",savePrintDesign(store.print||[],selected));setPrint(selected);return;}
+                  await persist("print",savePrintDesign(store.print||[],next));
+                  setPrint(next);
+                },"تم تطبيق القالب على الفواتير")}>تعيين افتراضي</button>}
+              </div>)}
           </section>}
         <div className="flex flex-wrap gap-2"><button className={button} onClick={()=>openStudio({...defaultPrintTemplate,name:"تصميم فارغ",design:preset(selectedKind,"فارغ")})}>ورقة فارغة</button>
         <button className={button} onClick={()=>showArchive(!archive)}>{archive?"القوالب النشطة":"الأرشيف"}</button>

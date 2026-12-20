@@ -1609,6 +1609,7 @@ function LedgerWrapper({
 
   return (
     <LedgerViewIntercepted
+      explicitInvoiceId={targetInvoiceId}
       initialLedgerMode={initialLedgerMode}
       customers={customers}
       products={products}

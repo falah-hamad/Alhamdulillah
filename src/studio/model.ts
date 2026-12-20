@@ -7,7 +7,7 @@ import {allocateInstallmentPayments} from "../components/AccountingInstallmentSc
 
 export type Cell=string|number;
 export type DataTable={headers:string[];rows:Cell[][]};
-export type Doc=PrintableDocument & {extra?:DataTable;fields?:Record<string,Cell>;payments?:DataTable;plan?:DataTable};
+export type Doc=PrintableDocument & {lineStyles?:Partial<import("../types").AccountingSheetRow>[];extra?:DataTable;fields?:Record<string,Cell>;payments?:DataTable;plan?:DataTable};
 export const papers:Record<string,number[]>={A3:[297,420],A4:[210,297],A5:[148,210],A6:[105,148],B4:[250,353],B5:[176,250],Letter:[216,279],Legal:[216,356],"حراري 80":[80,300],"حراري 58":[58,300]};
 export const palettes:Record<string,string>={"ماستر":"#1954ac","زمرد":"#04765d","كلاسيكي":"#28344a","عنابي":"#92204b","بنفسجي":"#6641ad","ذهبي":"#896128","اقتصادي":"#111111"};
 export const fonts=["Noto Sans Arabic","Cairo","Arial","Tahoma","serif","monospace"];
@@ -51,8 +51,9 @@ export function preset(kind:PrintKind,name="ماستر"){
  put("field","ملاحظات");put("text","شكراً لتعاملكم معنا",{align:"center",size:thermal?8:10});
  if(name==="كشف الحساب"||name==="القائمة الحسابية"){
   const vertical=name==="كشف الحساب", table=d.blocks.find(b=>b.type==="table")!;
-  d.background=vertical?"#fcfbf5":"#ffffff";
-  d.accent=vertical?"#554433":"#1954ac";
+  d.background="#ffffff";d.left=d.right=5;d.top=5;d.bottom=6;d.edge=3;d.radius=3;d.frame="مفرد";d.thick=.3;
+  d.accent=vertical?"#006455":"#0924a4";
+  d.frameColor=vertical?"#b3d6d0":"#d6dfeb";
   d.blocks.find(b=>b.type==="field")!.color=d.accent;
   table.only="التسلسل"+(!vertical&&["sales","pos","statement"].includes(kind)?"|الوحدة":"");
   table.rules=vertical?"أفقية":"كاملة";
@@ -62,6 +63,25 @@ export function preset(kind:PrintKind,name="ماستر"){
   const labels=vertical?["ت","المبلغ","التفاصيل والبيان","سعر المفرد","الكمية"]:["ت","التفاصيل","الكمية","الوحدة","السعر","المبلغ الكلي"];
   indices.forEach((idx,i)=>table.columns[idx]={...column(),order:i,label:labels[i],width:idx===0?3:i===0?.55:1.4,align:idx===0?"right":"center"});
   if(vertical&&sheet)table.columns[2]={...column(),hidden:true};
+  if(vertical)table.columns[sheet?3:2].hidden=true;
+  table.row=8;table.headerHeight=10;table.bold=true;table.rules=vertical?"بدون":"كاملة";
+  table.stroke=vertical?"#cae4df":"#1540b5";
+  if(!vertical){
+    table.styles["cell:-1:0"]={...cellStyle(),bg:"#e71e62"};
+    table.styles["cell:-1:"+(sheet?4:3)]={...cellStyle(),bg:"#e71e62"};
+    table.columns[sheet?4:3].color="#112aaf";
+  }
+  d.blocks=[];
+  put("text","{{المؤسسة}}",{bg:vertical?"#006455":"#f1f6fd",color:vertical?"#ffffff":"#123979",align:"center",size:17,bold:true,h:13,gap:0,hideBlank:false,group:"",radius:2,customCSS:vertical?"master-green":"master-orange"});
+  put("text","{{وصف النشاط}}",{color:vertical?"#ffffff":"#1f3145",bg:vertical?"#006455":"#f1f6fd",size:10,h:9,align:"center",gap:0});
+  put("text","{{عنوان المؤسسة}}        {{هاتف المؤسسة}}",{align:"center",color:vertical?"#155f59":"#af3c35",bg:vertical?"#e9f7f3":"#f4f8ff",h:8});
+  put("text",vertical?"سجل حساب الديون                       {{الرقم}}":"التاريخ  {{التاريخ}}                    NO  {{الرقم}}",{size:13,bold:true,align:"right",h:10});
+  put("text",vertical?"حساب السيد  {{الطرف}}       {{هاتف العميل}}       {{التاريخ}}":"حضرة السيد  {{الطرف}}         العنوان  {{عنوان العميل}}",{bold:true,bg:vertical?"#e5f5fb":"#ffffff",color:vertical?"#153a45":"#84263b",stroke:vertical?"#a5d6e9":"#cc9e9e",radius:2,h:11});
+  d.blocks.push(table);
+  put("totals","",{w:100,bold:true,stroke:vertical?"#b8dcd8":"#2440b2",row:9,columns:{0:{...column(),color:vertical?"#006455":"#bf2255",align:"right"},1:{...column(),color:d.accent,align:"left"}}});
+  put("payments","");put("plan","");put("field","ملاحظات");
+  put("text",vertical?"نهاية كشف الحساب  ·  {{المؤسسة}}       {{هاتف المؤسسة}}":"الخطأ والسهو مرجوع للطرفين                         التوقيع ................",{align:"center",size:10,color:vertical?"#006455":"#ad254d",bold:true,placement:"footer",repeat:"الأخيرة",h:8});
+  d.footer=11;d.pageNumbers=false;
  }
  return d;
 }
@@ -92,7 +112,7 @@ export function sale(i:Invoice,c?:Customer,products:Product[]|Map<string,Product
  const discount=items.filter(r=>r.isDiscountRow).reduce((v,r)=>v+Math.abs(r.total),0);
  const paid=(i.items||[]).filter(x=>x.isPaymentRow||x.isSeparator&&x.paidAmount);
  const remaining=amount.remaining;
- return {id:i.id,label:i.invoiceNumber+" · "+i.customerName,title:"فاتورة بيع",party:i.customerName,date:i.date,note:i.notes,reference:i.invoiceNumber,
+ return {lineStyles:items,id:i.id,label:i.invoiceNumber+" · "+i.customerName,title:"فاتورة بيع",party:i.customerName,date:i.date,note:i.notes,reference:i.invoiceNumber,
  extra:{headers:["الوحدة","الباركود","التصنيف","تاريخ التسليم"],rows:items.map(x=>{const product=Array.isArray(products)?products.find(p=>p.id===x.productId):products.get(x.productId||"");return [x.unit||"",product?.barcode||"",product?.category||"",x.deliveryDate||""]})},
  headers:["البيان","الكمية","سعر الوحدة","المبلغ"],rows:items.map(x=>[x.details,x.isDiscountRow||x.sheetReference?"":x.quantity,x.isDiscountRow||x.sheetReference?"":x.unitPrice,statementAmount(x)]),
  totals:[["الإجمالي",amount.sales],["المسدّد",amount.paid],["المتبقي",remaining]],
@@ -102,10 +122,13 @@ export function sale(i:Invoice,c?:Customer,products:Product[]|Map<string,Product
 }
 export function sheetDoc(c:Customer,s:AccountingSheet):Doc{
  const x=s.invoiceExtras,t=sheetTotals(s.rows,x),paid=sourcePaid(s),a=x?.installmentAgreement,ps=(x?.installmentPayments||[]).filter(p=>!p.cancelledAt);
- return {id:s.id,title:"قائمة حسابية",label:c.name+" · "+s.name,reference:s.name,party:c.name,date:s.createdAt,note:x?.notes,
+ return {lineStyles:s.rows.filter(r=>!r.isSeparator),id:s.id,title:"قائمة حسابية",label:c.name+" · "+s.name,reference:s.name,party:c.name,date:s.createdAt,note:x?.notes,
  headers:["البيان","الكمية","الوحدة","السعر","المبلغ"],rows:s.rows.filter(r=>!r.isSeparator).map(r=>[r.details,r.quantity,r.unit||"",r.unitPrice,r.sheetReference?.amount??r.total]),
  fields:{"الخصم":t.discountAmount,"قبل الخصم":t.total,"الصافي":t.netTotal,"هاتف العميل":c.phone,"عنوان العميل":c.address||"","الشروط":x?.terms||"","الاستحقاق":x?.dueDate||"","دفعة مقدمة":a?.downPayment||0},
- totals:[["الإجمالي",t.netTotal],["المسدّد",paid],["المتبقي",Math.max(0,t.netTotal-paid)]],
+ totals:[...(t.discountAmount||t.referenceTotal?[
+    ["المجموع",t.itemTotal],["الخصم",t.discountAmount],["الصافي بعد الخصم",t.itemTotal-t.discountAmount],
+    ...s.rows.filter(r=>r.sheetReference?.placement==="summary").map(r=>[r.details,r.sheetReference!.amount])
+  ] as [string,number][]:[]),["الإجمالي",t.netTotal],["المسدّد",paid],["المتبقي",Math.max(0,t.netTotal-paid)]],
  payments:{headers:paymentHeaders,rows:[...(a?.downPayment?[[a.createdAt.slice(0,10),"دفعة مقدمة",a.downPayment,""]]:[]),...ps.map(p=>[p.date,p.method||"",p.amount,p.notes||""])]},
  plan:{headers:planHeaders,rows:a?allocateInstallmentPayments(a,ps).map((r,j)=>part(j+1,r.dueDate,r.amount,r.remaining)):[]}};
 }
@@ -119,7 +142,7 @@ export function sample(n=3):Doc{
 }
 export const values=(doc:Doc,s:SystemSettings)=>({
  "المؤسسة":s.companyName||"","هاتف المؤسسة":s.companyPhone||"","عنوان المؤسسة":s.companyAddress||"","وصف النشاط":s.companyDescription||"",
- "تفقيط الإجمالي":words(Number(doc.totals?.[0]?.[1])),"تفقيط المتبقي":words(Number(doc.totals?.find(r=>r[0]==="المتبقي")?.[1])),
+ "تفقيط الإجمالي":words(Number(doc.totals?.find(r=>r[0]==="الإجمالي")?.[1]??doc.totals?.[0]?.[1])),"تفقيط المتبقي":words(Number(doc.totals?.find(r=>r[0]==="المتبقي")?.[1])),
  "العنوان":doc.title,"الرقم":doc.reference||doc.id,"التاريخ":doc.date?.slice(0,10)||"","الطرف":doc.party||"","ملاحظات":doc.note||"","العملة":s.currency||"",
  "وقت الطباعة":new Date().toLocaleTimeString("en-GB"),"تاريخ الطباعة":new Date().toLocaleDateString("sv-SE"),
  ...Object.fromEntries(doc.totals||[]),...doc.fields

@@ -9,6 +9,7 @@ export interface ReadyInvoiceTemplate {
 }
 export interface TextTemplate { id: string; name: string; body: string; subject?: string }
 export interface PrintTemplate {
+  builtinKey?:string;
   design?:import("../studio/model").Design; favorite?:boolean; archived?:boolean;
   id: string; name: string; title: string; color: "blue" | "green" | "gray";
   compact: boolean; contact: boolean; footer: string;
