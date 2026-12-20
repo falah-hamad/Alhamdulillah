@@ -17,8 +17,25 @@ export function templateDesign(t:PrintTemplate,k:PrintKind){
  return d
 }
 
-export function defaultInvoicePrintTemplate(settings: SystemSettings, kind: PrintKind = "sales") {
-  return settings.documentTemplates?.print?.find(t => t.documentKind === kind && t.isDefault && !t.archived) ?? (kind==="pos" ? settings.documentTemplates?.print?.find(t=>t.documentKind==="sales" && t.isDefault && !t.archived) : undefined);
+// All invoice screens share one default. Keep non-invoice documents independent.
+const invoiceKinds:PrintKind[]=["sales","statement","sheets","pos","purchases","salesReturns","purchaseReturns"];
+export function isInvoiceKind(kind?:PrintKind){
+  return !!kind && invoiceKinds.includes(kind);
+}
+export function savePrintDesign(saved:PrintTemplate[], item:PrintTemplate){
+  const others=saved.filter(t=>t.id!==item.id).map(t=>{
+    const same=t.documentKind===item.documentKind ||
+      (isInvoiceKind(item.documentKind)&&isInvoiceKind(t.documentKind));
+    return same && item.isDefault && !item.archived && t.isDefault ? {...t,isDefault:false} : t;
+  });
+  return [...others,item];
+}
+
+export function defaultInvoicePrintTemplate(settings:SystemSettings,kind:PrintKind="sales"){
+  const active=settings.documentTemplates?.print?.filter(t=>t.isDefault&&!t.archived)??[];
+  // Older accounts can have different defaults per kind. Respect these until the next selection.
+  return active.find(t=>t.documentKind===kind) ??
+    (isInvoiceKind(kind)?invoiceKinds.map(k=>active.find(t=>t.documentKind===k)).find(Boolean):undefined);
 }
 
 export function invoicePrintSettings(snapshot: InvoicePrintSnapshot, settings: SystemSettings): SystemSettings {
@@ -30,14 +47,17 @@ export function captureInvoicePrint(settings: SystemSettings, template = default
   const { companyName, companyPhone, companyAddress, companyDescription, logoUrl, currency } = settings;
   const branding = { companyName: companyName ?? "", companyPhone: companyPhone ?? "", companyAddress: companyAddress ?? "", companyDescription: companyDescription ?? "", logoUrl: logoUrl ?? "", currency };
   // Invoice storage is JSON. Clone every nested style and position instead of keeping a reference to settings.
-  return JSON.parse(JSON.stringify({ templateId: template.id, name: template.name, design: templateDesign(template, template.documentKind ?? "sales"), branding }));
+  const design:Design=templateDesign(template,template.documentKind??"sales");
+  if(isInvoiceKind(template.documentKind)) design.invoiceSchema=template.documentKind==="sheets"?"sheet":"invoice";
+  return JSON.parse(JSON.stringify({ templateId: template.id, name: template.name, design, branding }));
 }
 
 export function resolvedInvoicePrint(invoice: Invoice | undefined, settings: SystemSettings, override = "") {
   if (!invoice || override === "builtin") return null;
-  if (!override) return invoice.printSnapshot ?? null;
-  const template = settings.documentTemplates?.print?.find(t => t.documentKind === "sales" && !t.archived && t.id === override);
-  return template ? captureInvoicePrint(settings, template) : invoice.printSnapshot ?? null;
+  if (override==="saved") return invoice.printSnapshot ?? null;
+  const kind=invoice.pos?"pos":"sales";
+  const template=override && settings.documentTemplates?.print?.find(t=>isInvoiceKind(t.documentKind)&&!t.archived&&t.id===override);
+  return (template ? captureInvoicePrint(settings,template) : captureKind(settings,kind)) ?? invoice.printSnapshot ?? null;
 }
 
 export function captureKind(settings:SystemSettings,kind:PrintKind) {

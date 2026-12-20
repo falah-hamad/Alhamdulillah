@@ -1,4 +1,4 @@
-import { resolvedInvoicePrint, invoicePrintSettings } from "../studio/invoiceDesign";
+import { isInvoiceKind, resolvedInvoicePrint, invoicePrintSettings } from "../studio/invoiceDesign";
 import Preview from "../studio/Preview";
 import {output} from "../studio/paint";
 import {sale} from "../studio/model";
@@ -57,7 +57,7 @@ export default function InvoicesView({
   const [paymentStatus, setPaymentStatus] = useState<"all" | "paid" | "remaining" | "overdue">("all");
   const [previewInvoiceId, setPreviewInvoiceId] = useState<string | null>(null);
   const [designId,chooseDesign]=useState("");
-  const designs=(settings.documentTemplates?.print||[]).filter(t=>!t.archived&&t.documentKind==="sales");
+  const designs=(settings.documentTemplates?.print||[]).filter(t=>!t.archived&&isInvoiceKind(t.documentKind));
   const openPreview = (id: string) => { chooseDesign(""); setPreviewInvoiceId(id); };
   const [isPrinting, setIsPrinting] = useState(false);
   const [isExportingPDF, setIsExportingPDF] = useState(false);
@@ -371,7 +371,7 @@ export default function InvoicesView({
               </div>
             </div>
 
-            {(!!designs.length || !!previewInvoice.printSnapshot)&&<label className="block p-3 no-print">قالب الطباعة <select className="rounded-lg border p-2" value={designId} onChange={e=>chooseDesign(e.target.value)}><option value="">{previewInvoice.printSnapshot ? "القالب المحفوظ: "+previewInvoice.printSnapshot.name : "الوصل الأصلي"}</option>{previewInvoice.printSnapshot && <option value="builtin">الوصل الأصلي</option>}{designs.map(x=><option key={x.id} value={x.id}>{x.name}</option>)}</select></label>}
+            {(!!designs.length || !!previewInvoice.printSnapshot)&&<label className="block p-3 no-print">قالب الطباعة <select className="rounded-lg border p-2" value={designId} onChange={e=>chooseDesign(e.target.value)}><option value="">تلقائي · {resolvedInvoicePrint(previewInvoice,settings)?.name||"الوصل الأصلي"}</option>{previewInvoice.printSnapshot && <option value="saved">تصميم الإصدار · {previewInvoice.printSnapshot.name}</option>}<option value="builtin">الوصل الأصلي</option>{designs.map(x=><option key={x.id} value={x.id}>{x.name}</option>)}</select></label>}
             <div className="p-6 max-h-[75vh] overflow-y-auto">
               {design?<Preview design={design} doc={sale(previewInvoice,customers?.find(c=>c.id===previewInvoice.customerId),products)} settings={printSettings}/>:<div
                 id="invoice-receipt-voucher"

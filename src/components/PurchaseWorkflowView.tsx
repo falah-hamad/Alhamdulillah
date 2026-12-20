@@ -154,7 +154,7 @@ export default function PurchaseWorkflowView({ settings,page, suppliers, product
           {o.events.length > 0 && <details className="text-sm"><summary className="font-bold">تفاصيل الحركات ({o.events.length})</summary><ul>{o.events.map(ev => <li className="py-1" key={ev.id}>{eventName[ev.type]} · {ev.at.slice(0,10)} · {ev.reference}{ev.amount == null ? "" : ` · ${money(ev.amount)}`}</li>)}</ul></details>}
           {supplier&&documents(o).map(doc=>{
             const saved=mode==="invoice"?o.invoice:mode==="create"?o:o.events.find(e=>supplier.id+e.id===doc.id);
-            return saved?.printSnapshot?<BoundDocument key={doc.id} settings={settings} snapshot={saved.printSnapshot} doc={doc}/>:null;
+            return saved&&(snapshot||saved.printSnapshot)?<BoundDocument key={doc.id} settings={settings} snapshot={snapshot??saved.printSnapshot} doc={doc}/>:null;
           })}
         </article>;
       })}

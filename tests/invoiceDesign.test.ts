@@ -28,7 +28,7 @@ function fixture() {
 test("new invoice captures design and branding with every nested style; stored snapshot never follows later defaults", () => {
   const {logo, table, design, settings, invoice} = fixture();
   const snapshot = captureInvoicePrint(settings)!;
-  assert.deepEqual(snapshot.design, design);
+  assert.deepEqual(snapshot.design, {...design,invoiceSchema:"invoice"});
   const issued = JSON.parse(JSON.stringify({...invoice, printSnapshot:snapshot})) as Invoice;
   logo.x = 42; table.styles["cell:0:0"].size = 8; design.background = "#000000";
   const laterSettings = {...settings, companyName:"شركة جديدة", logoUrl:"", currency:"USD", documentTemplates:{print:[]}};
@@ -42,12 +42,13 @@ test("new invoice captures design and branding with every nested style; stored s
   assert.equal(branding.currency,"د.ع");
 });
 
-test("legacy invoice, archived designs, and unrelated defaults are not retroactively applied", () => {
+test("legacy invoices use the active design and ignore archived or unrelated defaults", () => {
   const {settings, template, invoice} = fixture();
   const alternatives = {...settings, documentTemplates:{print:[{...template, id:"archived", archived:true}, {...template,id:"quote",documentKind:"quotes" as const}]}};
   assert.equal(captureInvoicePrint(alternatives),null);
-  assert.equal(resolvedInvoicePrint(invoice,settings),null);
-  assert.equal(resolvedInvoicePrint({...invoice,printSnapshot:null},settings),null);
+  assert.equal(resolvedInvoicePrint(invoice,alternatives),null);
+  assert.equal(resolvedInvoicePrint(invoice,settings)?.templateId,template.id);
+  assert.equal(resolvedInvoicePrint({...invoice,printSnapshot:null},settings)?.templateId,template.id);
   assert.equal(resolvedInvoicePrint(invoice,settings,template.id)?.templateId,template.id);
   assert.equal(resolvedInvoicePrint({...invoice,printSnapshot:captureInvoicePrint(settings)},settings,"builtin"),null);
 });
@@ -75,11 +76,11 @@ import {templateDocuments} from "../src/lib/templatePrintData";
 import {applyPurchaseAction} from "../src/lib/purchaseWorkflow";
 import type {Supplier} from "../src/types";
 
-test("each document resolves its own default, POS falls back to sales only",()=>{
+test("legacy type-specific defaults take priority until a shared default is set",()=>{
  const {settings,template}=fixture();
  assert.equal(captureKind(settings,"pos")?.templateId,template.id);
  for(const kind of ["orders","quotes","statement","sheets","purchases","purchaseOrders","purchaseReturns","salesReturns","pos"] as const){
-   if(kind!=="pos")assert.equal(captureKind(settings,kind),null);
+   if(["orders","quotes","purchaseOrders"].includes(kind))assert.equal(captureKind(settings,kind),null);
    settings.documentTemplates!.print!.push({...template,id:kind,documentKind:kind});
    assert.equal(captureKind(settings,kind)?.templateId,kind);
  }
@@ -108,4 +109,30 @@ test("purchase invoice retains design after default changes and uses supplier nu
  const [doc]=templateDocuments("purchases",{suppliers:[{...supplier,purchaseOrders:orders}],customers:[],invoices:[],products:[],records:[],entries:[],accounts:[],appointments:[],receipts:[]});
  assert.equal(doc.reference,"P-42");
  assert.equal(doc.totals?.[0][1],1500);
+});
+
+import {savePrintDesign} from "../src/studio/invoiceDesign";
+import {invoiceColumns} from "../src/studio/layout";
+
+test("management follows the current statement design for old, null and new invoices without rewriting data",()=>{
+ const {settings,invoice,template}=fixture();
+ const issued={...invoice,printSnapshot:captureInvoicePrint(settings)};
+ const before=JSON.stringify(issued);
+ const first={...template,id:"a",name:"الحمدلله",documentKind:"statement" as const};
+ settings.documentTemplates!.print=[first];
+ for(const old of [invoice,issued,{...invoice,printSnapshot:null}]){
+   assert.equal(resolvedInvoicePrint(old,settings)?.templateId,"a");
+ }
+ assert.equal(captureInvoicePrint(settings)?.templateId,"a");
+ const next={...first,id:"b",design:preset("sheets","القائمة الحسابية"),documentKind:"sheets" as const};
+ settings.documentTemplates!.print=savePrintDesign([first],next);
+ for(const kind of ["sales","statement","sheets","pos","purchases","purchaseReturns","salesReturns"] as const){
+   assert.equal(captureKind(settings,kind)?.templateId,"b");
+ }
+ assert.equal(resolvedInvoicePrint(issued,settings)?.templateId,"b");
+ assert.equal(resolvedInvoicePrint(issued,settings,"saved")?.templateId,template.id);
+ assert.equal(JSON.stringify(issued),before);
+ const sheet=invoiceColumns("sheet",sale(invoice));
+ assert.deepEqual(sheet.rows[0],["مصباح",3,"",25000,75000]);
+ assert.deepEqual(invoiceColumns("invoice",sheet).rows,sale(invoice).rows);
 });

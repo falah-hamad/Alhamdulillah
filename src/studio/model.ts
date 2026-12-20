@@ -29,7 +29,7 @@ export function design(){
   accent:palettes["ماستر"],font:fonts[0],currency:true,currencyFirst:false,digits:false,decimals:2,separator:true,hideZero:false,
   pageNumbers:true,footer:9,head:0,carry:false,gray:false,blocks:[] as Block[]};
 }
-export type Design=ReturnType<typeof design>;
+export type Design=ReturnType<typeof design> & { invoiceSchema?:"sheet"|"invoice" };
 export function preset(kind:PrintKind,name="ماستر"){
  const d=design(),thermal=name.startsWith("حراري");
  if(thermal){d.paper=name;[d.width,d.height]=papers[name];d.auto=true;d.left=d.right=d.top=d.bottom=3;d.pageNumbers=false;d.footer=2}

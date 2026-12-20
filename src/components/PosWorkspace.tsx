@@ -1,5 +1,5 @@
 import BoundDocument from "../studio/BoundDocument";
-import {captureKind} from "../studio/invoiceDesign";
+import {captureKind,resolvedInvoicePrint} from "../studio/invoiceDesign";
 import type {Adjustment} from "../lib/pos";
 import type {Doc} from "../studio/model";
 import Preview from "../studio/Preview";
@@ -67,11 +67,12 @@ export default function PosWorkspace({account,owner,page,navigate,invoices,custo
   const [units,setUnits]=useState("1");
   const [method,setMethod]=useState("نقدي");
   const [filters,filter]=useState({from:"",to:"",operator:"",terminal:"",shift:"",method:"",session:"",q:""});
+  const receiptPrint=React.useMemo(()=>resolvedInvoicePrint(receipt??undefined,settings),[receipt,settings]);
   const autoPrint=useRef(false);
   const print=(id:string,title:string)=>printElement(id,{title}).catch(()=>say("تعذّرت الطباعة. أعد المحاولة من سجل البيع."));
   async function exportReceipt(invoice: Invoice, mode: "print" | "pdf") {
     try {
-      const snap = invoice.printSnapshot;
+      const snap = resolvedInvoicePrint(invoice,settings);
       if (snap) await output(snap.design, sale(invoice, customers.find(c => c.id === invoice.customerId), products), invoicePrintSettings(snap, settings), mode);
       else if (mode === "pdf") await exportElementToPDF("pos-receipt", { filename: invoice.invoiceNumber });
       else await printElement("pos-receipt", { title: invoice.invoiceNumber });
@@ -234,7 +235,7 @@ export default function PosWorkspace({account,owner,page,navigate,invoices,custo
           <p className="font-bold text-blue-800">{preview}</p>{returnDraft&&<BoundDocument draft settings={settings} snapshot={returnPrint} doc={returnDraft}/>}</>}
         </Form>
         {rows.filter(r=>!r.isSale).map(r=><div className={panel} key={r.invoice.id+r.at}>{r.invoice.invoiceNumber} · {r.description} · {money(r.returned)} · {dateTime(r.at)}
-          {r.invoice.posAdjustments?.filter(a=>a.at===r.at&&a.printSnapshot).map(a=><BoundDocument key={a.id} settings={settings} snapshot={a.printSnapshot} doc={returnDoc(r.invoice,a)}/> )}</div>)}
+          {r.invoice.posAdjustments?.filter(a=>a.at===r.at&&(returnPrint||a.printSnapshot)).map(a=><BoundDocument key={a.id} settings={settings} snapshot={returnPrint??a.printSnapshot} doc={returnDoc(r.invoice,a)}/> )}</div>)}
       </>;
       case "pos-cash":return !session||!summary?noSession:<>
         {cards({"رصيد الفتح":money(session.opening),"صافي النقد من البيع":money(summary.cash),"صافي الإيداع والسحب":money(summary.manual),"المتوقع في الدرج":money(summary.expected)})}
@@ -325,9 +326,9 @@ export default function PosWorkspace({account,owner,page,navigate,invoices,custo
     {page==="pos" && !session && !rules.requireSession && <p className="rounded-xl bg-amber-50 p-3 text-sm text-amber-900">أنت تبيع دون جلسة. تُسجّل الفاتورة في المبيعات والتقارير ولا تدخل في مطابقة درج جلسة لاحقة.</p>}
     {error&&<p role="alert" className="text-rose-700">{error}</p>}
     {message&&<p role="status" className="rounded-xl bg-blue-50 p-3 text-blue-900">{message}</p>}
-    {receipt&&<div className={panel}>{receipt.printSnapshot ?
-      <><p className="font-bold">القالب المحفوظ: {receipt.printSnapshot.name}</p><Preview design={receipt.printSnapshot.design}
-        doc={sale(receipt, customers.find(c => c.id === receipt.customerId), products)} settings={invoicePrintSettings(receipt.printSnapshot, settings)}/></> : <article id="pos-receipt" dir="rtl" className="mx-auto max-w-md space-y-2">
+    {receipt&&<div className={panel}>{receiptPrint ?
+      <><p className="font-bold">القالب: {receiptPrint.name}</p><Preview design={receiptPrint.design}
+        doc={sale(receipt, customers.find(c => c.id === receipt.customerId), products)} settings={invoicePrintSettings(receiptPrint, settings)}/></> : <article id="pos-receipt" dir="rtl" className="mx-auto max-w-md space-y-2">
       <h3 className="text-center font-bold">{settings.companyName} · {receipt.invoiceNumber}</h3>
       <p>{receipt.customerName} · {receipt.date} · {receipt.employeeName}</p>
       {receipt.items.filter(i=>!i.isPaymentRow&&!i.isSeparator&&!i.isRemainingRow).map(i=><div className="flex justify-between gap-2" key={i.id}><span>{i.details} {i.quantity>0&&" × "+i.quantity}</span><bdi>{money(i.total)}</bdi></div>)}

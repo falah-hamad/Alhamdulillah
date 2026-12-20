@@ -42,7 +42,23 @@ export function wrap(text:string,w:number,measure:(s:string)=>number){
 export const pads=(b:Block)=>[b.padLeft,b.padRight,b.padTop,b.padBottom].map(v=>v>=0?v:b.pad);
 export const fontSize=(b:Block)=>b.size*25.4/72;
 export const font=(b:Block,d:Design)=>(b.italic?"italic ":"")+(b.bold?"bold ":"")+fontSize(b)+'px "'+(b.font||d.font).replace(/["\\]/g,"")+'","DejaVu Sans",sans-serif';
+// Column positions belong to the design. Map the incoming document before applying styles.
+export function invoiceColumns(schema:Design["invoiceSchema"],doc:Doc):Doc{
+ if(!schema)return doc;
+ if(schema==="sheet"&&doc.headers.length===4&&doc.headers[3]==="المبلغ"){
+   const unit=doc.extra?.headers.indexOf("الوحدة")??-1;
+   return {...doc,headers:["البيان","الكمية","الوحدة","السعر","المبلغ"],
+     rows:doc.rows.map(([name,q,price,sum],i)=>[name,q,doc.extra?.rows[i]?.[unit]??"",price,sum])};
+ }
+ if(schema==="invoice"&&doc.headers.length===5&&doc.headers[2]==="الوحدة"){
+   return {...doc,headers:["البيان","الكمية","سعر الوحدة","المبلغ"],
+     rows:doc.rows.map(([name,q,,price,sum])=>[name,q,price,sum]),
+     extra:{headers:["الوحدة"],rows:doc.rows.map(r=>[r[2]])}};
+ }
+ return doc;
+}
 export function layout(d:Design,doc:Doc,s:SystemSettings,ctx:Pick<CanvasRenderingContext2D,"measureText"|"font">){
+ doc=invoiceColumns(d.invoiceSchema,doc);
  const [width,height]=dimensions(d),inside=width-d.left-d.right,top=d.top+d.head;
  const bottom=height-d.bottom-Math.max(d.footer,d.pageNumbers?6:0);
  if(inside<18||bottom-top<24||Math.min(d.top,d.bottom,d.left,d.right,d.head,d.footer)<0)throw Error("الهوامش أكبر من مساحة الورقة");

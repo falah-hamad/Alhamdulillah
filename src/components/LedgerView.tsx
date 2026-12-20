@@ -1918,7 +1918,7 @@ ${folderCustomers
     if (!selectedCustomer || !window.confirm('هل تريد تفريغ جميع بنود القائمة الحسابية للزبون "' + selectedCustomer.name + '"؟')) return;
     setAccountingDraftRows([]); persistAccountingRows([]); setAccountingSelectedRow(0); showToast("تم تفريغ القائمة الحسابية.");
   };
-  const sheetPrint=activeAccountingSheet?.printSnapshot===undefined?sheetDefault:activeAccountingSheet.printSnapshot;
+  const sheetPrint=sheetDefault??activeAccountingSheet?.printSnapshot;
   const sheetSettings=sheetPrint?invoicePrintSettings(sheetPrint,settings):settings;
   const printDesign=(kind:"statement"|"sheets")=>(kind==="statement"?statementPrint:sheetPrint)?.design;
   const handlePrintAccountingSheet = async () => {
@@ -2904,7 +2904,7 @@ ${folderCustomers
 
   // Specific invoice details view
   const currentInvoice = invoices.find((inv) => inv.id === selectedInvoiceId);
-  const statementPrint=currentInvoice?.printSnapshot===undefined?statementDefault:currentInvoice.printSnapshot;
+  const statementPrint=statementDefault??currentInvoice?.printSnapshot;
   const statementSettings=statementPrint?invoicePrintSettings(statementPrint,settings):settings;
 
   useLayoutEffect(() => {
@@ -4076,7 +4076,7 @@ ${folderCustomers
                   <form onSubmit={handleInvoiceSubmit} className="border-2 border-slate-800 p-4 sm:p-6 rounded-md space-y-4 relative">
                     
                     {selectedCustomer&&(editingInvoice?.printSnapshot??statementDefault)&&
-                      <BoundDocument draft settings={settings} snapshot={editingInvoice?.printSnapshot===undefined?statementDefault:editingInvoice.printSnapshot}
+                      <BoundDocument draft settings={settings} snapshot={statementDefault??editingInvoice?.printSnapshot}
                         doc={{...sale({...editingInvoice,id:"draft",createdAt:"",date:newInvDate,invoiceNumber:newInvNumber,customerId:selectedCustomer.id,
                           customerName:selectedCustomer.name,grandTotal:getGrandTotal(newInvItems),paidAmount:newInvPaidAmount,remainingAmount:Math.max(0,getGrandTotal(newInvItems)-newInvPaidAmount),
                           items:newInvItems.filter(i=>i.details||i.isSeparator).map((i,n)=>({...i,id:String(n),total:i.isSeparator?0:(Number(i.quantity)||1)*Number(i.unitPrice||0)}))

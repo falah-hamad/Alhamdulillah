@@ -1,4 +1,4 @@
-import { templateDesign } from "./invoiceDesign";
+import { templateDesign,isInvoiceKind,savePrintDesign } from "./invoiceDesign";
 import {bounds,translate,handles,resizeBox,units,contexts,type Rect} from "./geometry";
 import {Glyph,group,officeTabs,labelOf} from "./Commands";
 import {cellStyle} from "./model";
@@ -121,7 +121,7 @@ export default function Studio({kind,settings,account,initial,documents,docId,cl
   if(!result.pages.length)throw Error(result.warnings[0]||"راجع أبعاد الورقة");
   const existing=saved.find(x=>x.id===t.id);
   const item:PrintTemplate={...t,name,id:asCopy?uid():t.id||uid(),documentKind:kind,design:parseDesign(JSON.stringify(d)),isDefault:!asCopy&&!!t.isDefault};
-  const next=[...saved.filter(x=>x.id!==item.id).map(x=>item.isDefault&&x.documentKind===kind?{...x,isDefault:false}:x),item];
+  const next=savePrintDesign(saved,item);
   if(next.length>30||new Blob([JSON.stringify({...settings,documentTemplates:{...settings.documentTemplates,print:next}})]).size>850000)throw Error("قلّل حجم الصور أو عدد القوالب قبل الحفظ");
   const state=await save(next);
   const old=existing?.design&& !asCopy?[{name:existing.name,at:new Date().toLocaleString("ar-IQ"),design:existing.design},...versions].slice(0,6):versions;
@@ -205,7 +205,7 @@ export default function Studio({kind,settings,account,initial,documents,docId,cl
    <option value="demo">مثال · 3 بنود</option><option value="one">مثال · بند</option><option value="long">مثال · 100 بند</option>
    {documents.filter(r=>r.id===docKey||r.label.includes(filter)).map(r=><option key={r.id} value={r.id}>{r.label}</option>)}</select></>;
  const meta=(x:Partial<PrintTemplate>)=>{setT({...t,...x});mark(true)};
- const defaults=toggle("الافتراضي لهذا النوع",!!t.isDefault,isDefault=>meta({isDefault}));
+ const defaults=toggle(isInvoiceKind(kind)?"الافتراضي لجميع الفواتير القديمة والجديدة":"الافتراضي لهذا النوع",!!t.isDefault,isDefault=>meta({isDefault}));
  const logo=d.blocks.find(b=>b.type==="logo");
  function putLogo(src:string){
   multiple(false);
