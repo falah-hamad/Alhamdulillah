@@ -1,3 +1,4 @@
+import {selectionKeys,selectCells} from "./tableSelection";
 import TableHandles from "./TableHandles";
 import {pattern,edges,styles,resizeColumns,type Stroke,type Region} from "./tableEditing";
 import LedgerColorPicker from "../components/LedgerColorPicker";
@@ -103,8 +104,8 @@ export default function Studio({kind,settings,account,initial,documents,docId,cl
   multiple(false);
  }
  function choose(b:Block,columnIndex?:number,rowIndex?:number){
-  setMode("");if(b.id!==ids[0]||!isTable||!contextual){setSectionName("");setScope(rowIndex===undefined?"جدول":"خلية")}
-  else if(scope==="نطاق")setScope("خلية");
+  setMode("");if(b.id!==ids[0]||!isTable||!contextual)setSectionName("");
+  setScope(rowIndex===undefined?"جدول":"خلية");
   setExtent(null);focusGroup("");pickCol(columnIndex??0);setRow(rowIndex??0);
   const groupIds=b.group?d.blocks.filter(x=>x.group===b.group).map(x=>x.id):[b.id];
   const next=multi?(ids.includes(b.id)?ids.filter(id=>!groupIds.includes(id)):[...groupIds,...ids]):groupIds;
@@ -117,7 +118,7 @@ export default function Studio({kind,settings,account,initial,documents,docId,cl
  function add(type:ElementKind,text="",extra:Partial<Block>={}){
   const b={...block(type,text),...(["text","field"].includes(type)?{w:65,x:inside*.35}:{}),...extra};const blocks=[...d.blocks,b];
   patch({blocks});multiple(false);chooseAfterInsert(b);pickCol(0);
-  requestAnimationFrame(()=>area.current?.querySelector?.(".ps-picked")?.scrollIntoView({block:"nearest",inline:"nearest"}));
+  requestAnimationFrame(()=>area.current?.querySelector?.(".ps-picked,[data-grid-grip]")?.scrollIntoView({block:"nearest",inline:"nearest"}));
   try{const p=plan({...d,blocks},doc,settings).pages;const at=p.findIndex(q=>q.boxes.some(r=>r.b.id===b.id));flip(at<0?p.length-1:at)}catch{}
  }
  function replace(next:Design,meta:PrintTemplate){
@@ -184,7 +185,7 @@ export default function Studio({kind,settings,account,initial,documents,docId,cl
    const a=selected,src=source(a,invoiceColumns(d.invoiceSchema,doc)),idx=Math.min(col,Math.max(0,src.headers.length-1));
    const columnData={...column(),...a.columns[idx]};
    const changeCol=(x:Partial<typeof columnData>)=>update({columns:{...a.columns,[idx]:{...columnData,...x}}},[a.id]);
-   const picker=<select aria-label="العمود" value={idx} onChange={e=>pickCol(+e.target.value)}>{src.headers.map((v,i)=><option key={i} value={i}>{v}</option>)}</select>;
+   const picker=<select aria-label="العمود" value={idx} onChange={e=>{pickCol(+e.target.value);setExtent(null);setScope("عمود")}}>{src.headers.map((v,i)=><option key={i} value={i}>{v}</option>)}</select>;
    const order=src.headers.map((_,i)=>i).sort((i,j)=>{const rank=(k:number)=>a.columns[k]?.order>=0?a.columns[k].order:k;return rank(i)-rank(j)});
    const moveColumn=(delta:number)=>{
      const at=order.indexOf(idx);if(at<0||!order.includes(at+delta))return;
@@ -441,7 +442,7 @@ export default function Studio({kind,settings,account,initial,documents,docId,cl
    const at=result.pages.findIndex(v=>v.boxes.some(q=>q.b.id===a.id));
    if(at<0)return;
    flip(at);
-   requestAnimationFrame(()=>area.current?.querySelector?.(".ps-picked")?.scrollIntoView({block:"center",inline:"nearest"}))
+   requestAnimationFrame(()=>area.current?.querySelector?.(".ps-picked,[data-grid-grip]")?.scrollIntoView({block:"center",inline:"nearest"}))
  }
  function layers(){return <div className="ps-stack">
     {!d.blocks.length&&button("إضافة أول عنصر",()=>nav("إدراج"))}
@@ -538,13 +539,12 @@ export default function Studio({kind,settings,account,initial,documents,docId,cl
  const cells=paper?.boxes.filter(c=>c.b.id===selected?.id&&c.index!=null)||[];
  const cell=cells.find(c=>c.row===row&&c.index===col)||cells[0];
  const pos=cell?.pos??0,firstRow=selected?.header&&(selected.type!=="totals"||selected.layout==="أفقي")?-1:0;
- const region:Region=scope==="نطاق"&&extent?extent:{
+ const region:Region=extent&&scope!=="جدول"?extent:{
   r:["جدول","عمود"].includes(scope)?firstRow:row,t:["جدول","عمود"].includes(scope)?-2:cell?.endRow??row,
   c:["جدول","صف"].includes(scope)?0:pos,l:["جدول","صف"].includes(scope)?-2:cell?.endPos??pos};
- const insideRange=(line:number,index:number)=>line>=region.r&&(region.t===-2||line<=region.t)&&index>=region.c&&(region.l===-2||index<=region.l);
+ 
  function scopeTools(a:Block){
-  const keys=scope==="نطاق"&&extent?[...new Set(cells.filter(c=>insideRange(c.row!,c.pos!)).map(c=>"cell:"+c.row+":"+c.index))]:
-   [scope==="صف"?"row:"+row:scope==="عمود"?"col:"+col:"cell:"+row+":"+col];
+  const keys=selectionKeys(cells,region,scope);
   const target={...cellStyle(),...a.styles?.[keys[0]]};
   function edit(v:Partial<typeof target>){
    const styles={...a.styles};
@@ -740,14 +740,13 @@ export default function Studio({kind,settings,account,initial,documents,docId,cl
   collect(body);
   const name=sections.has(sectionName)?sectionName:Array.from(sections.keys())[0];
   const table=!!(contextual&&isTable&&picked.length===1&&!selected?.locked);
-  const switchGroup=(v:string)=>{setSectionName(v);setMode(scope==="نطاق"&&!extent?"نطاق":"")};
+  const switchGroup=(v:string)=>{setSectionName(v);setMode("")};
   return <>
    <div style={{display:"flex",gap:5,alignItems:"center",padding:"4px 8px",background:"#f1f5f9",fontSize:12}}>
-    {table&&<select aria-label="تطبيق على" style={{width:90,padding:4,borderRadius:7,color:"#065f46",background:"#dcfce7"}} value={scope} onChange={e=>{setScope(e.target.value);setMode(e.target.value==="نطاق"?"نطاق":"");setExtent(null)}}>
-      {["خلية","صف","عمود","جدول","نطاق"].map(s=><option key={s}>{s}</option>)}</select>}
+    {table&&<span role="status" style={{padding:"4px 8px",borderRadius:6,color:"#165fa6",background:"#e0edff"}}>{scope}</span>}
     <select aria-label={tab==="إدراج"&&!contextual?"تصنيف الإدراج":"مجموعة الأدوات"} style={{minWidth:0,flex:1,fontWeight:700,background:"white",color:"#16469b",padding:"5px 8px",borderRadius:7,border:"1px solid #cbd5e1"}} value={name} onChange={e=>switchGroup(e.target.value)}>
     {[...sections.keys()].map(v=><option key={v}>{v}</option>)}</select>
-    {mode?<button onClick={()=>{setMode("");if(scope==="نطاق"&&!extent)setScope("خلية")}}>إنهاء {mode}</button>:<>{[-1,1].map(i=><button key={i} style={{width:30,height:28,minHeight:28,padding:0,fontSize:20}} aria-label={i<0?"المجموعة السابقة":"المجموعة التالية"} onClick={()=>{const names=[...sections.keys()];switchGroup(names[(names.indexOf(name)+i+names.length)%names.length])}}>{i<0?"›":"‹"}</button>)}</>}
+    {mode?<button onClick={()=>{setMode("");}}>إنهاء {mode}</button>:<>{[-1,1].map(i=><button key={i} style={{width:30,height:28,minHeight:28,padding:0,fontSize:20}} aria-label={i<0?"المجموعة السابقة":"المجموعة التالية"} onClick={()=>{const names=[...sections.keys()];switchGroup(names[(names.indexOf(name)+i+names.length)%names.length])}}>{i<0?"›":"‹"}</button>)}</>}
    </div>
    <Rail variant={"ps-body ps-office"+(contextual?" ps-emerald":"")} label="الأدوات" key={activeTab+name+(selected?.id||"")}>{sections.get(name)||body}</Rail>
   </>
@@ -794,7 +793,7 @@ export default function Studio({kind,settings,account,initial,documents,docId,cl
   </div>:<span dir="ltr">{width} × {paper?.height.toFixed(1)} mm</span>}
  <button aria-label="تبديل ملء الشاشة" onClick={()=>maximize(!full)}>{full?<Minimize2/>:<Maximize2/>}</button>
  </div>
- <div className="ps-viewport" onClick={e=>{if(e.currentTarget===e.target)dismiss()}} ref={area} onTouchMove={touch} onTouchEnd={()=>pinch.current=0}>
+ <div className="ps-viewport" style={{paddingInline:"max(30px,3vw)"}} onClick={e=>{if(e.currentTarget===e.target)dismiss()}} ref={area} onTouchMove={touch} onTouchEnd={()=>pinch.current=0}>
  {paper&&<div onClick={e=>{if(!(e.target as Element).closest?.("button")&&!suppress.current)dismiss()}} className={"ps-paper "+(ruler&&!preview?"ps-ruler":"")} style={{width:zoom+"%",maxWidth:Math.max(290,width*3.9)*zoom/100,aspectRatio:width+"/"+paper.height}}>
  <Sheet d={displayed} page={paper} settings={settings} index={pageNo} count={result.pages.length}/>
  {!preview&&<>
@@ -803,21 +802,21 @@ export default function Studio({kind,settings,account,initial,documents,docId,cl
  {snap&&<div className="ps-grid" style={{backgroundSize:200/width+"% "+200/paper.height+"%"}}/>}
  {paper.boxes.map(({b,x,y,w,h,index,pos:slot,row:line},i)=>{
    const a=d.blocks.find((a:Block)=>a.id===b.id);if(!a)return null;
-   const on=ids.includes(b.id)&&(!contextual||ids.length>1||!isTable||insideRange(line??0,slot??0));
+   const on=ids.includes(b.id)&&(!isTable||ids.length>1||!contextual);
    return <React.Fragment key={i}><button type="button" aria-label={kinds[b.type]+" "+b.text} className={"ps-hit "+(on?"ps-picked":"")+(a.locked||multi?" ps-fixed":"")} style={{touchAction:index!=null?"pan-x pan-y":undefined,outline:mesh&&index!=null&&!on?"1px dashed #64748b80":undefined,top:y/paper.height*100+"%",left:x/width*100+"%",width:w/width*100+"%",height:h/paper.height*100+"%",transform:b.angle?"rotate("+b.angle+"deg)":""}}
    onPointerDown={e=>{if(!tables.includes(a.type))drag(e,a)}} onClick={()=>{if(!suppress.current)choose(a,index,line)}}/>
    </React.Fragment>
  })}
- {selected&&box&&!multi&&!["تنسيق الخلية","تنسيق الصف","تنسيق العمود"].includes(contextual?context:"")&&<div className="ps-outline" style={{left:100*box.x/width+"%",top:100*box.y/paper.height+"%",width:100*box.w/width+"%",height:100*box.h/paper.height+"%",transform:"rotate("+(ids.length===1?selected.angle:0)+"deg)"}}>
+ {selected&&box&&!multi&&(!isTable||ids.length>1)&&!["تنسيق الخلية","تنسيق الصف","تنسيق العمود"].includes(contextual?context:"")&&<div className="ps-outline" style={{left:100*box.x/width+"%",top:100*box.y/paper.height+"%",width:100*box.w/width+"%",height:100*box.h/paper.height+"%",transform:"rotate("+(ids.length===1?selected.angle:0)+"deg)"}}>
   <button className="ps-move" aria-label="تحريك المحدد" onPointerDown={e=>drag(e,d.blocks.find(a=>a.id===current[0])!)}><Move/></button>
   {ids.length===1&&!isTable&&<>
    {handles.map((dir,i)=><button key={dir} aria-label={"تغيير الحجم "+dir} className="ps-handle" style={{left:[0,50,100,100,100,50,0,0][i]+"%",top:[0,0,0,50,100,100,100,50][i]+"%",cursor:dir+"-resize"}} onPointerDown={e=>drag(e,selected,dir)}/>)}
    <button aria-label="تدوير المحدد" className="ps-spin" onPointerDown={e=>drag(e,selected,"rotate")}><RotateCw/></button>
   </>}
  </div>}
- {contextual&&open&&isTable&&selected&&!multi&&!selected.locked&&ids.length===1&&<TableHandles b={selected} paper={paper} row={row} col={col} pen={pen} hint={showMeasure} apply={v=>update(v)} mode={mode} range={(a,b)=>{
-    setScope("نطاق");setRow(a.row!);pickCol(a.index!);
-    setExtent({r:Math.min(a.row!,b.row!),t:Math.max(a.row!,b.row!),c:Math.min(a.pos!,b.pos!),l:Math.max(a.pos!,b.pos!)})
+ {contextual&&isTable&&selected&&!multi&&!selected.locked&&ids.length===1&&<TableHandles b={selected} paper={paper} row={row} col={col} pen={pen} hint={showMeasure} apply={v=>update(v)} mode={open?mode:""} scope={scope} region={region} resizing={open&&context==="تخطيط الجدول"} move={e=>drag(e,selected)} range={(a,b,axis)=>{
+    const next=selectCells(a,b,axis,firstRow);
+    setScope(axis==="خلية"&&a!==b?"نطاق":axis);setRow(a.row!);pickCol(a.index!);setExtent(next);
    }}/>}
  {ghost&&<div className="ps-ghost" style={{left:100*ghost.x/width+"%",top:100*ghost.y/paper.height+"%",width:100*ghost.w/width+"%",height:100*ghost.h/paper.height+"%",transform:"rotate("+(ghost.angle??0)+"deg)"}}/>}
  {guides.map((v,i)=><i key={i} className="ps-snap" style={i?{top:v*100/paper.height+"%",height:1,width:"100%",left:0}:{left:v*100/width+"%",width:1,height:"100%",top:0}}/>)}
