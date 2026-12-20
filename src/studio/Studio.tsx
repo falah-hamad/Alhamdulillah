@@ -1,3 +1,4 @@
+import {ArrowRight} from "lucide-react";
 import {selectionKeys,selectCells} from "./tableSelection";
 import TableHandles from "./TableHandles";
 import {pattern,edges,styles,resizeColumns,type Stroke,type Region} from "./tableEditing";
@@ -20,6 +21,7 @@ import type {SystemSettings} from "../types";
 import type {PrintKind} from "../lib/templatePrintData";
 import {defaultPrintTemplate,type PrintTemplate} from "../lib/documentTemplates";
 import "./studio.css";
+import "./ribbon.css";
 
 type Props={key?:string;kind:PrintKind;settings:SystemSettings;account?:string;initial:PrintTemplate;documents:Doc[];docId:string;close:()=>void;save:(next:PrintTemplate[])=>Promise<string>};
 const limit=(x:number,a:number,b:number)=>Math.max(a,Math.min(b,x));
@@ -51,6 +53,7 @@ export default function Studio({kind,settings,account,initial,documents,docId,cl
  const [ids,select]=useState<string[]>([]),[multi,multiple]=useState(false),[col,pickCol]=useState(0);
  const [docKey,pickDoc]=useState(docId||"demo"),[zoom,scale]=useState(100),[page,flip]=useState(0);
  const [sectionName,setSectionName]=useState("");
+ const railOffset=useRef(0);
  const [target,focusGroup]=useState("");
  const [tool,setTool]=useState(""),[row,setRow]=useState(0);
  const [open,expand]=useState(true),[preview,view]=useState(false),[full,maximize]=useState(true);
@@ -99,8 +102,8 @@ export default function Studio({kind,settings,account,initial,documents,docId,cl
  function update(x:Partial<Block>,target=ids){
   patch({blocks:d.blocks.map((b:Block)=>target.includes(b.id)&&(!b.locked||"locked" in x||"hidden" in x)?{...b,...x}:b)})
  }
- function nav(name:Tab,part=tabs[name][0]){
-  setMode("");setSectionName(part);focusGroup("");setPanel("detail");main(name);section(part);expand(true);view(false);
+ function nav(name:Tab,part=""){
+  setMode("");setSectionName(part==="الحفظ"?"إدارة القالب":part);focusGroup("");setPanel("detail");main(name);section(part||tabs[name][0]);expand(true);view(false);
   multiple(false);
  }
  function choose(b:Block,columnIndex?:number,rowIndex?:number){
@@ -146,7 +149,7 @@ export default function Studio({kind,settings,account,initial,documents,docId,cl
  const num=(label:string,v:number,fn:(n:number)=>void,min=0,max=500,step=.5)=><label key={label}>{label}<NumberTool v={v} min={min} max={max} step={step} fn={fn}/></label>;
  const color=(label:string,v:string,fn:(s:string)=>void,defaultColor="")=>
   <LedgerColorPicker label={label} value={v} defaultColor={defaultColor}
-   gradients={/خلفية|الخلفية|لون الصفحة|لون الصفوف|الرأس|لون الرأس/.test(label)&&label!=="نص الرأس"}
+   gradients={/التعبئة|خلفية|الخلفية|لون الصفحة|لون الصفوف|الرأس|لون الرأس/.test(label)&&label!=="نص الرأس"}
    textColors={/الخط|النص|نص الرأس|لون العمود/.test(label)} onChange={fn}
    preview={v=>{if(v===null){tryTint(null);return}samplingColor.current=true;try{fn(v)}finally{samplingColor.current=false}}}/>;
  const upload=(label:string,fn:(s:string)=>void,json=false)=><label key={label} className="ps-file"><Glyph name={label}/>{label}<input type="file" accept={json?".json":"image/png,image/jpeg,image/webp"} onChange={e=>{const f=e.target.files?.[0];e.target.value="";if(f)void run(async()=>{if(f.size>8000000)throw Error("حجم الملف كبير");fn(json?await f.text():await readImage(f))})}}/></label>;
@@ -499,7 +502,7 @@ export default function Studio({kind,settings,account,initial,documents,docId,cl
   {group("المحاذاة",<>{align}{button("ضبط",()=>update({align:"justify"}))}</>)}
   {ids.length===1&&group("المحتوى",fieldEdit)}
  </>;
- const customTable=<>{button("جدول",()=>showTable(!tableOpen),tableOpen)}
+ const customTable=<>{!tableOpen&&button("جدول مخصص",()=>showTable(true))}
   {tableOpen&&<>{num("الصفوف",rows,n=>setRows(Math.round(n)),1,100,1)}
    {num("الأعمدة",cols,n=>setCols(Math.round(n)),1,20,1)}
    {button("إنشاء الجدول",()=>{add("custom",Array.from({length:rows+1},(_,r)=>Array.from({length:cols},(_,c)=>r?"":"حقل "+(c+1)).join("|")).join("\n"));showTable(false)})}</>}
@@ -543,7 +546,7 @@ export default function Studio({kind,settings,account,initial,documents,docId,cl
   r:["جدول","عمود"].includes(scope)?firstRow:row,t:["جدول","عمود"].includes(scope)?-2:cell?.endRow??row,
   c:["جدول","صف"].includes(scope)?0:pos,l:["جدول","صف"].includes(scope)?-2:cell?.endPos??pos};
  
- function scopeTools(a:Block){
+ function scopeTools(a:Block,fillOnly=false){
   const keys=selectionKeys(cells,region,scope);
   const target={...cellStyle(),...a.styles?.[keys[0]]};
   function edit(v:Partial<typeof target>){
@@ -551,6 +554,7 @@ export default function Studio({kind,settings,account,initial,documents,docId,cl
    for(const k of keys)styles[k]={...cellStyle(),...styles[k],...v};
    update({styles})
   }
+  if(fillOnly)return color("التعبئة",scope==="جدول"?a.bg:target.bg,bg=>scope==="جدول"?update({bg}):edit({bg}));
   return scope==="جدول"?<>{bc("لون الخط","color")}{bc("الخلفية","bg")}{bn("الحجم","size",4,60)}{bp("عريض","bold")}</>:<>
    {color("الخط",target.color,color=>edit({color}))}{color("الخلفية",target.bg,bg=>edit({bg}))}
    {num("الحجم",target.size||a.size,size=>edit({size}),4,60)}
@@ -676,7 +680,7 @@ export default function Studio({kind,settings,account,initial,documents,docId,cl
    if(panel==="all")return <Toolbox go={(name,part)=>{
      nav(name,part);
      if(name==="التنسيق"&&!["الأرقام","العملات"].includes(part)){
-      if(selected){setPanel("context");setTool("")}else status("حدّد عنصراً من الورقة لعرض أدوات تنسيقه")
+      if(selected){setPanel("context");setTool("");setSectionName(part==="الفقرة"?"التباعد":part)}else status("حدّد عنصراً من الورقة لعرض أدوات تنسيقه")
       return
      }
      focusGroup(part);
@@ -684,7 +688,7 @@ export default function Studio({kind,settings,account,initial,documents,docId,cl
    if(contextual&&selected)return contextTools(selected);
    if(target)return <>
     {group(target,tab==="إدراج"&&target==="الصور"?images:tab==="إدراج"&&target==="الجداول"?<>{customTable}{insert("table")}{insert("totals")}{insert("payments")}{insert("plan")}</>:controls(tab,target))}
-    {button("كل المجموعات",()=>focusGroup(""))}
+
    </>;
    if(tab==="إدراج")return insertTools();
    const g=(i:number)=>group(tabs[tab][i],controls(tab,tabs[tab][i]));
@@ -726,30 +730,111 @@ export default function Studio({kind,settings,account,initial,documents,docId,cl
   select([]);multiple(false);nav("ملف","الحفظ");
   requestAnimationFrame(()=>board.current?.querySelector<HTMLInputElement>?.(".ps-commands label input:not([type])")?.focus())
  };
- function compact(){
+ function visibleRibbon(){
   const body=ribbon();
-  if(panel==="all"||target)return <Rail label="الأدوات" variant="ps-body ps-office">{body}</Rail>;
   const sections=new Map<string,React.ReactNode>();
   function collect(children:React.ReactNode){
    React.Children.forEach(children,node=>{
     if(!React.isValidElement<any>(node))return;
     if(node.type===React.Fragment)collect(node.props.children);
-    else if(node.props.role==="group")sections.set(node.props["aria-label"],node);
+    else if(node.props.role==="group")sections.set(node.props["aria-label"],node)
    })
   }
   collect(body);
-  const name=sections.has(sectionName)?sectionName:Array.from(sections.keys())[0];
-  const table=!!(contextual&&isTable&&picked.length===1&&!selected?.locked);
-  const switchGroup=(v:string)=>{setSectionName(v);setMode("")};
-  return <>
-   <div style={{display:"flex",gap:5,alignItems:"center",padding:"4px 8px",background:"#f1f5f9",fontSize:12}}>
-    {table&&<span role="status" style={{padding:"4px 8px",borderRadius:6,color:"#165fa6",background:"#e0edff"}}>{scope}</span>}
-    <select aria-label={tab==="إدراج"&&!contextual?"تصنيف الإدراج":"مجموعة الأدوات"} style={{minWidth:0,flex:1,fontWeight:700,background:"white",color:"#16469b",padding:"5px 8px",borderRadius:7,border:"1px solid #cbd5e1"}} value={name} onChange={e=>switchGroup(e.target.value)}>
-    {[...sections.keys()].map(v=><option key={v}>{v}</option>)}</select>
-    {mode?<button onClick={()=>{setMode("");}}>إنهاء {mode}</button>:<>{[-1,1].map(i=><button key={i} style={{width:30,height:28,minHeight:28,padding:0,fontSize:20}} aria-label={i<0?"المجموعة السابقة":"المجموعة التالية"} onClick={()=>{const names=[...sections.keys()];switchGroup(names[(names.indexOf(name)+i+names.length)%names.length])}}>{i<0?"›":"‹"}</button>)}</>}
-   </div>
-   <Rail variant={"ps-body ps-office"+(contextual?" ps-emerald":"")} label="الأدوات" key={activeTab+name+(selected?.id||"")}>{sections.get(name)||body}</Rail>
-  </>
+  const rail=(content:React.ReactNode,detail="")=><Rail key={activeTab+"|"+detail+"|"+(selected?.id||"")} variant={"ps-body ps-office "+(detail?"ps-detail":"ps-direct")+(contextual?" ps-emerald":"")} label="الأدوات">{content}</Rail>;
+  if(panel==="all")return rail(body,"بحث");
+  const detail=target||(sections.has(sectionName)?sectionName:"");
+  if(detail)return <div className="ps-subtools">
+    <button type="button" className="ps-back-tools" aria-label="العودة إلى شريط الأدوات" onClick={()=>{focusGroup("");setSectionName("");setMode("");showTable(false);
+     const offset=target?0:railOffset.current;railOffset.current=0;
+     requestAnimationFrame(()=>{const strip=board.current?.querySelector<HTMLElement>(".ps-direct .ps-track");if(strip)strip.scrollLeft=offset})
+    }}><ArrowRight/>رجوع</button>
+    {rail(sections.get(detail)||body,detail)}
+  </div>;
+  const used=new Set<string>();
+  const link=(name:string,label=name)=>{
+   if(!sections.has(name))return null;
+   used.add(name);
+   return button(label,()=>{railOffset.current=board.current?.querySelector<HTMLElement>(".ps-direct .ps-track")?.scrollLeft||0;setMode("");if(name==="الجداول")showTable(true);setSectionName(name)})
+  };
+  const direct=(name:string)=>{used.add(name);return sections.get(name)};
+  const links=(...names:string[])=>names.map(n=>link(n));
+  const tools:React.ReactNode[]=[];
+  function pack(title:string,content:React.ReactNode){tools.push(group(title,content))}
+  const clipboardTools=()=>{
+   used.add("التحرير");
+   pack("الحافظة",<>
+    {button("لصق",()=>paste(clipboard),false,!clipboard.length)}
+    {button("قص",()=>{copyBlocks(picked);patch({blocks:d.blocks.filter(a=>!current.includes(a.id))});dismiss()},false,!picked.length||picked.some(a=>a.locked))}
+    {button("نسخ",()=>copyBlocks(picked),false,!selected)}
+   </>);
+   pack("تحرير العنصر",<>
+    {button("تكرار",()=>paste(picked),false,!selected)}
+    {button("حذف",()=>{patch({blocks:d.blocks.filter(a=>!current.includes(a.id))});dismiss()},false,!current.length)}
+   </>)
+  };
+  const textButtons=()=>pack("الخط",<>
+    {button("غامق",()=>update({bold:!selected?.bold}),!!selected?.bold,!textOnly)}
+    {button("مائل",()=>update({italic:!selected?.italic}),!!selected?.italic,!textOnly)}
+    {button("تسطير",()=>update({underline:!selected?.underline}),!!selected?.underline,!textOnly)}
+    {textOnly&&bc("لون الخط","color")}
+    {textOnly&&button("وسط",()=>update({align:"center"}),selected?.align==="center")}
+  </>);
+  if(contextual&&selected){
+   if(picked.some(a=>a.locked)){tools.push(direct("التحديد"),direct("التحرير"))}
+   else if(activeTab==="تصميم الجدول"){
+    pack("تصميم · "+scope,<>{link("الأنماط")}{scopeTools(selected,true)}{link("الحدود")}</>);
+    pack("رسم الحدود",<>
+     {button("قلم",()=>setMode(mode==="رسم"?"":"رسم"),mode==="رسم")}
+     {button("ممحاة",()=>setMode(mode==="مسح"?"":"مسح"),mode==="مسح")}
+     {button("الشبكة",()=>setMesh(!mesh),mesh)}
+     {link("نمط القلم")}{link("معاينة الحدود")}
+    </>);
+    pack("تنسيق",<>{link("التظليل والخط","الخط")}{links("ألوان الجدول","رأس الجدول","تمييز","نمطي")}</>)
+   }else if(activeTab==="تخطيط الجدول"){
+    tools.push(direct("المقاسات"));
+    pack("بنية الجدول",<>{links("إدراج وحذف","دمج وتقسيم","توزيع","الأعمدة","الصفوف","الخلايا")}</>)
+   }else if(textOnly){
+    textButtons();
+    pack("النص",<>{links("المحتوى","الخط","الألوان","المحاذاة","الإطار","التباعد")}</>);
+    clipboardTools()
+   }else{
+    if(sections.has("الصورة"))tools.push(direct("الصورة"));
+    pack("العنصر",<>{links("المحتوى","الحجم","تحريك","الإطار","التأثيرات")}</>);
+    clipboardTools()
+   }
+  }else switch(tab){
+   case "التنسيق":
+    clipboardTools();textButtons();
+    pack("تنظيم",<>{links("التحديد","الطبقات","الأرقام","العملات","متقدم")}</>);break;
+   case "إدراج":
+    pack("إدراج",<>
+     {insert("text","نص","اكتب هنا")}
+     {upload("صورة",src=>add("image","",{src,h:25,w:35}))}
+     {link("الأشكال","أشكال")}{link("الجداول","جدول")}{link("الرموز","رموز")}{link("الحقول التلقائية","حقول")}
+    </>);
+    pack("الفاتورة",<>
+     {insert("table","جدول المواد")}{insert("totals","الإجماليات")}
+     {links("المؤسسة","الأطراف","الفاتورة","المالية","التسديدات","التاريخ والوقت")}
+    </>);
+    pack("عناصر",<>{link("النصوص","نصوص إضافية")}{link("الصور","شعار وتوقيع")}{links("الخطوط","الملاحظات","رأس وتذييل")}</>);break;
+   case "ملف":
+    pack("القالب",<>{button("حفظ",saveScreen)}{link("إدارة القالب")}{links("جديد","فتح","الإصدارات","الاستيراد والتصدير")}</>);break;
+   case "إعداد الصفحة":
+    pack("الورقة",<>{links("حجم الورقة","الاتجاه","الهوامش","الأبعاد","الخلفية","إطار الصفحة")}</>);break;
+   case "التصميم والسمات":
+    pack("تصميم",<>{links("السمات الجاهزة","الهوية التجارية","أنماط الجداول","السمة")}</>);break;
+   case "العرض والمعاينة":
+    pack("عرض",<>{button("معاينة",()=>view(true))}{button("ملء الشاشة",()=>maximize(!full),full)}
+     {button("الشبكة",()=>grid(!snap),snap)}{button("المسطرة",()=>rule(!ruler),ruler)}{button("الهوامش",()=>guide(!safe),safe)}
+     {link("التكبير")}{link("بيانات المعاينة")}</>);used.add("المسطرة والشبكة");break;
+   case "الطباعة والتصدير":
+    tools.push(direct("الطابعة"),direct("تنزيل ومشاركة"));break
+  }
+  const extra=Array.from(sections.keys()).filter(name=>!used.has(name));
+  if(extra.length)pack("أدوات إضافية",links(...extra));
+  if(!tools.length)return rail(body,"أخرى");
+  return rail(tools)
  }
  const screen=<section onKeyDown={e=>{
   if(preview||!selected||busy||confirm||(e.target as Element).closest?.("input,textarea,select"))return;
@@ -770,17 +855,17 @@ export default function Studio({kind,settings,account,initial,documents,docId,cl
  <div className="ps-stage" inert={busy||!!confirm}>
  {!preview&&<section className="ps-ribbon" aria-label="أدوات تصميم القالب">
   <div className="ps-topline">
-   <button aria-label="بحث في الأدوات" aria-pressed={open&&panel==="all"} onClick={()=>{setPanel(panel==="all"?"detail":"all");setQuery("");expand(true)}}><Search/></button>
+   <button aria-label="بحث في الأدوات" aria-pressed={open&&panel==="all"} onClick={()=>{setMode("");setPanel(panel==="all"?"detail":"all");setQuery("");expand(true)}}><Search/></button>
    <Rail label="التبويبات الرئيسية" variant="ps-primary" active={activeTab}>
     {officeTabs.filter(name=>["ملف","التنسيق","إدراج","إعداد الصفحة","التصميم والسمات","العرض والمعاينة","الطباعة والتصدير"].includes(name)).map(name=>{
      const Icon=icons[name];
-     return <button key={name} aria-pressed={activeTab===name} onClick={()=>{if(panel==="detail"&&tab===name)board.current?.querySelector?.(".ps-office .ps-track")?.scrollTo?.(0,0);nav(name)}}><Icon/>{({"التنسيق":"الرئيسية","إعداد الصفحة":"الصفحة","التصميم والسمات":"تصميم","العرض والمعاينة":"عرض","الطباعة والتصدير":"طباعة"} as Record<string,string>)[name]||labelOf(name)}</button>
+     return <button key={name} aria-pressed={activeTab===name} onClick={()=>{board.current?.querySelector?.(".ps-office .ps-track")?.scrollTo?.(0,0);nav(name)}}><Icon/>{({"التنسيق":"الرئيسية","إعداد الصفحة":"الصفحة","التصميم والسمات":"تصميم","العرض والمعاينة":"عرض","الطباعة والتصدير":"طباعة"} as Record<string,string>)[name]||labelOf(name)}</button>
     })}
     {contextTabs.map(name=><button key={name} className="ps-contextual" aria-pressed={activeTab===name} onClick={()=>{setMode("");setSectionName("");setTool(name);setPanel("context");expand(true);board.current?.querySelector?.(".ps-office .ps-track")?.scrollTo?.(0,0)}}><Paintbrush/>{name}</button>)}
    </Rail>
-   <button aria-label={open?"طي الأدوات":"فتح الأدوات"} aria-expanded={open} onClick={()=>expand(!open)}>{open?<ChevronUp/>:<ChevronDown/>}</button>
+   <button aria-label={open?"طي الأدوات":"فتح الأدوات"} aria-expanded={open} onClick={()=>{setMode("");expand(!open)}}>{open?<ChevronUp/>:<ChevronDown/>}</button>
   </div>
-  {open&&compact()}
+  {open&&visibleRibbon()}
  </section>}
  <main className="ps-canvas">
  <div className="ps-info">
@@ -833,7 +918,7 @@ export default function Studio({kind,settings,account,initial,documents,docId,cl
  </>}
  </div>}
  </div>
- <footer className="ps-strip">{!preview&&<button aria-label="طي أو فتح الأدوات" onClick={()=>expand(!open)}>{open?<ChevronDown/>:<ChevronUp/>}</button>}{button("السابق",()=>flip(pageNo-1),false,!pageNo)}<span>{pageNo+1} / {result.pages.length}</span>
+ <footer className="ps-strip">{!preview&&<button aria-label="طي أو فتح الأدوات" onClick={()=>{setMode("");expand(!open)}}>{open?<ChevronDown/>:<ChevronUp/>}</button>}{button("السابق",()=>flip(pageNo-1),false,!pageNo)}<span>{pageNo+1} / {result.pages.length}</span>
  {button("التالي",()=>flip(pageNo+1),false,pageNo+1>=result.pages.length)}
  {button("−",()=>scale(limit(zoom-15,25,300)))}{button(Math.round(zoom)+"%",()=>scale(100))}{button("+",()=>scale(limit(zoom+15,25,300)))}
  {preview&&button("العودة للتحرير",()=>view(false))}</footer>

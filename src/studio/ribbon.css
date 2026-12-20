@@ -1,0 +1,42 @@
+/* Keep the document visible while swiping through a single row of commands. */
+.ps-editor .ps-ribbon .ps-direct .ps-row {
+ min-height:84px;
+ padding:4px 0;
+ gap:0;
+}
+.ps-editor .ps-direct .ps-cluster {padding:0 6px;gap:1px}
+.ps-editor .ps-direct .ps-cluster>small {font-size:10px;line-height:15px;color:#64748b}
+.ps-editor .ps-direct .ps-commands {gap:2px}
+.ps-editor .ps-direct .ps-commands>:is(button,.ps-file) {
+ display:flex;
+ flex-direction:column;
+ justify-content:center;
+ align-items:center;
+ min-width:50px;
+ min-height:56px;
+ padding:4px 6px;
+ font:600 12px/17px "Noto Sans Arabic",sans-serif;
+ gap:4px;
+ border-radius:7px;
+}
+.ps-editor .ps-direct .ps-commands>:is(button,.ps-file)>svg {height:23px;width:23px;color:var(--accent)}
+.ps-editor .ps-direct .ps-commands>button:disabled {opacity:.42}
+.ps-editor .ps-direct .ps-commands>button.ps-on {background:#dbeafe;color:#144992;border-color:#a8c8f6}
+.ps-editor .ps-direct .ps-commands>button[aria-haspopup=dialog] {gap:2px}
+.ps-editor .ps-direct .ps-commands>button[aria-haspopup=dialog]>svg {display:none}
+.ps-editor .ps-direct .ps-commands>button[aria-haspopup=dialog]>span {order:-1}
+.ps-editor .ps-direct .ps-commands input[type=number] {width:72px;font-size:14px}
+.ps-editor .ps-subtools {display:flex;align-items:stretch;min-width:0}
+.ps-editor .ps-subtools .ps-detail {flex:1;min-width:0}
+.ps-editor .ps-ribbon button.ps-back-tools {
+ display:flex;flex-direction:column;align-items:center;justify-content:center;
+ border:0;border-inline-end:1px solid #dbe5f3;border-radius:0;background:#f3f7ff;color:#154d9d;
+ width:50px;padding:4px;font-size:12px;font-weight:700;
+}
+.ps-editor .ps-back-tools svg {height:20px;width:20px}
+.ps-editor .ps-direct .ps-track,.ps-editor .ps-detail .ps-track {overscroll-behavior-inline:contain}
+@media(max-width:520px){
+ .ps-editor .ps-ribbon .ps-primary .ps-row button{padding-inline:8px;gap:4px;font-size:13px}
+ .ps-editor .ps-ribbon .ps-direct .ps-commands>:is(button,.ps-file){min-width:47px;padding-inline:4px}
+ .ps-editor .ps-direct .ps-cluster {padding-inline:4px}
+}
