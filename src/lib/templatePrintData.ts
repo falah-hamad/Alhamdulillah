@@ -7,9 +7,10 @@ import { purchaseTotals } from "./purchaseWorkflow";
 import { statementAmount } from "./sheetReferences";
 import type { ChartAccount, JournalEntry } from "./generalLedger";
 
-export type PrintKind = "sheets"|"statement"| "sales"|"quotes"|"salesReturns"|"purchases"|"purchaseOrders"|"purchaseReceipt"|"purchaseReturns"|"receipts"|"supplierPayments"|"customerPayments"|"expenses"|"customers"|"count"|"stock"|"journals"|"appointments"|"workOrders";
+export type PrintKind = "pos"|"orders"|"sheets"|"statement"| "sales"|"quotes"|"salesReturns"|"purchases"|"purchaseOrders"|"purchaseReceipt"|"purchaseReturns"|"receipts"|"supplierPayments"|"customerPayments"|"expenses"|"customers"|"count"|"stock"|"journals"|"appointments"|"workOrders";
 export const printKinds: Record<PrintKind, [string, AppModule[]]> = {
   sheets:["القوائم الحسابية",["receivables"]],statement:["كشف الحساب العمودي",["receivables"]],
+  pos:["فواتير نقاط البيع",["sales"]], orders:["طلبات العملاء",["sales"]],
   sales:["فواتير البيع",["sales"]], quotes:["عروض الأسعار",["sales"]],
   salesReturns:["مرتجعات المبيعات",["sales"]], purchases:["فواتير الشراء",["inventory","suppliers"]],
   purchaseOrders:["أوامر الشراء",["inventory","suppliers"]], purchaseReceipt:["مذكرات استلام البضاعة",["inventory","suppliers"]],
@@ -32,16 +33,16 @@ export function templateDocuments(k:PrintKind,s:Sources):PrintableDocument[] {
     .map(i=>[i.details,i.sheetReference||i.isDiscountRow?"":i.quantity,i.sheetReference||i.isDiscountRow?"":i.unitPrice,statementAmount(i)]);
   const itemHeaders=["البيان","الكمية","سعر الوحدة","المبلغ"];
   switch(k) {
-    case "sales":case "statement":{const byId=new Map(s.products.map(p=>[p.id,p]));return s.invoices.filter(i=>!i.isDeleted&&i.items?.length).map(i=>{
+    case "pos":case "sales":case "statement":{const byId=new Map(s.products.map(p=>[p.id,p]));return s.invoices.filter(i=>(k!=="pos"||i.pos)&&!i.isDeleted&&i.items?.length).map(i=>{
       const d=sale(i,s.customers.find(c=>c.id===i.customerId),byId,k==="statement");
       return k==="statement"?{...d,title:"كشف حساب",reference:i.displayName||i.invoiceNumber}:d
     });}
     case "sheets":return s.customers.filter(c=>!c.isDeleted).flatMap(c=>getCustomerAccountingSheets(c).map(sheet=>sheetDoc(c,sheet)));
-    case "quotes": case "salesReturns": {
-      const listed=s.records.filter(r=>r.kind===(k==="quotes"?"quote":"return")).map(r=>({
+    case "orders": case "quotes": case "salesReturns": {
+      const listed=s.records.filter(r=>r.kind===(k==="quotes"?"quote":k==="orders"?"order":"return")).map(r=>({
         id:r.id,title:printKinds[k][0],label:r.customerName+" · "+r.createdAt.slice(0,10)+" · "+r.id.slice(-6),party:r.customerName,date:r.createdAt,
         headers:itemHeaders,rows:details(r.items),totals:[["الإجمالي",r.amount]] as [string,number][],note:r.note}));
-      if(k==="quotes")return listed;
+      if(k!=="salesReturns")return listed;
       return [...listed,...s.invoices.flatMap(i=>(i.items||[]).filter(r=>r.isRefundRow).map(r=>({
         id:i.id+"-"+r.id,title:"رد مبلغ على فاتورة",label:i.invoiceNumber+" · "+i.customerName,party:i.customerName,date:r.createdAt||i.date,
         headers:["البيان","المبلغ المردود"],rows:[[r.details,Math.abs(r.total)]]
@@ -51,14 +52,14 @@ export function templateDocuments(k:PrintKind,s:Sources):PrintableDocument[] {
     case "purchases": case "purchaseOrders": case "purchaseReceipt": case "purchaseReturns": case "supplierPayments":
       return s.suppliers.filter(x=>!x.isDeleted).flatMap(supplier=>(supplier.purchaseOrders||[]).flatMap(o=>{
         if(k==="purchases")return !o.invoice?[]:[{
-          id:supplier.id+o.id,title:"فاتورة شراء",label:o.invoice.reference+" · "+supplier.name,party:supplier.name,fields:{"هاتف المورد":supplier.phone||"","عنوان المورد":supplier.address||""},date:o.invoice.at,
+          id:supplier.id+o.id,reference:o.invoice.reference,title:"فاتورة شراء",label:o.invoice.reference+" · "+supplier.name,party:supplier.name,fields:{"هاتف المورد":supplier.phone||"","عنوان المورد":supplier.address||""},date:o.invoice.at,
           headers:itemHeaders,rows:o.lines.map(l=>[l.name,l.received-l.returned,l.unitCost,Math.round((l.received-l.returned)*l.unitCost)]),totals:[["صافي الشراء",purchaseTotals(o).billed]] as [string,number][] }];
         if(k==="purchaseOrders")return [{
-          id:supplier.id+o.id,title:"أمر شراء",label:o.id+" · "+supplier.name,party:supplier.name,fields:{"هاتف المورد":supplier.phone||"","عنوان المورد":supplier.address||""},date:o.createdAt,headers:itemHeaders,
+          id:supplier.id+o.id,reference:o.id,title:"أمر شراء",label:o.id+" · "+supplier.name,party:supplier.name,fields:{"هاتف المورد":supplier.phone||"","عنوان المورد":supplier.address||""},date:o.createdAt,headers:itemHeaders,
           rows:o.lines.map(l=>[l.name,l.ordered,l.unitCost,Math.round(l.ordered*l.unitCost)]),totals:[["إجمالي الطلب",purchaseTotals(o).ordered]] as [string,number][],note:o.note
         }];
         return o.events.filter(e=>e.type===(k==="purchaseReturns"?"return":k==="purchaseReceipt"?"receipt":"payment")).map(e=>({
-          id:supplier.id+e.id,title:printKinds[k][0],label:e.reference+" · "+supplier.name,party:supplier.name,fields:{"هاتف المورد":supplier.phone||"","عنوان المورد":supplier.address||""},date:e.at,
+          id:supplier.id+e.id,reference:e.reference,title:printKinds[k][0],label:e.reference+" · "+supplier.name,party:supplier.name,fields:{"هاتف المورد":supplier.phone||"","عنوان المورد":supplier.address||""},date:e.at,
           headers:k==="purchaseReceipt"?["الصنف","الوحدة","الكمية المستلمة"]:k==="purchaseReturns"?itemHeaders:["المرجع","المبلغ"],rows:k==="purchaseReceipt"?o.lines.filter(l=>!!e.quantities?.[l.productId]).map(l=>[l.name,l.unit,e.quantities?.[l.productId]||0]):k==="purchaseReturns"?o.lines.filter(l=>!!e.quantities?.[l.productId]).map(l=>{
             const q=e.quantities?.[l.productId]||0;return [l.name,q,l.unitCost,Math.round(q*l.unitCost)];}):[[e.reference,e.amount||0]] }));
       }));

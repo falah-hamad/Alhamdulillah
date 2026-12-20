@@ -1,4 +1,8 @@
-import { useState } from "react";
+import BoundDocument from "../studio/BoundDocument";
+import {captureKind} from "../studio/invoiceDesign";
+import {templateDocuments} from "../lib/templatePrintData";
+import type {SystemSettings} from "../types";
+import { useState,useMemo } from "react";
 import type { FormEvent } from "react";
 import type { Product, Supplier } from "../types";
 import { fullyReceived, purchaseTotals, type PurchaseOrder, type PurchaseAction } from "../lib/purchaseWorkflow";
@@ -29,8 +33,8 @@ const canAct = (order: PurchaseOrder, mode: typeof PURCHASE_PAGES[PurchasePage][
   : mode === "return" ? order.lines.some(l => l.received > l.returned)
   : mode === "payment" ? Boolean(order.invoice && purchaseTotals(order).remaining > 0) : false;
 
-export default function PurchaseWorkflowView({ page, suppliers, products, currency, save, initialPurchase }: {
-  key?: string; page: PurchasePage; suppliers: Supplier[]; products: Product[]; currency: string;
+export default function PurchaseWorkflowView({ settings,page, suppliers, products, currency, save, initialPurchase }: {
+  settings:SystemSettings; key?: string; page: PurchasePage; suppliers: Supplier[]; products: Product[]; currency: string;
   initialPurchase?: { supplierId: string; orderId: string };
   save: (supplierId: string, action: PurchaseAction) => Promise<void>;
 }) {
@@ -64,6 +68,23 @@ export default function PurchaseWorkflowView({ page, suppliers, products, curren
     setLines([...lines, { productId, ordered: Number(quantity), unitCost: Number(unitCost) }]);
     setProductId(""); setUnitCost(""); setQuantity("1"); setMessage("");
   };
+  const kind=({create:"purchaseOrders",invoice:"purchases",receipt:"purchaseReceipt",return:"purchaseReturns",payment:"supplierPayments"} as const)[mode];
+  const snapshot=useMemo(()=>captureKind(settings,kind),[settings,kind]);
+  const documents=(o:PurchaseOrder)=>supplier?templateDocuments(kind,{
+    suppliers:[{...supplier,purchaseOrders:[o]}],products,invoices:[],customers:[],receipts:[],records:[],entries:[],accounts:[],appointments:[]
+  }):[];
+  const atDraft=new Date().toISOString();
+  const draftOrder:PurchaseOrder=mode==="create"?{
+    id:"مسودة",createdAt:atDraft,note:reference,events:[],lines:lines.map(l=>{
+      const product=products.find(p=>p.id===l.productId);
+      return {...l,name:product?.name||"",unit:product?.unitName||"",received:0,returned:0};
+    })
+  }:{
+    ...(order||{id:"مسودة",createdAt:atDraft,note:"",lines:[]}),
+    invoice:mode==="invoice"?{reference:reference||"مسودة",at:atDraft,dueDate}:order?.invoice,
+    events:mode==="invoice"?[]:[{id:"مسودة",at:atDraft,reference:reference||"مسودة",type:mode,amount:Number(amount)||0,
+      quantities:Object.fromEntries(Object.entries(quantities).map(([k,v])=>[k,Number(v)||0]))}]
+  };
   const submit = async (e: FormEvent) => {
     e.preventDefault();
     if (busy || !supplier) return;
@@ -77,6 +98,7 @@ export default function PurchaseWorkflowView({ page, suppliers, products, curren
         : mode === "payment" ? { ...common, type: mode, amount: Number(amount) }
         : { ...common, type: mode, quantities: Object.fromEntries(Object.entries<string>(quantities).filter(([, value]) => value.trim() && Number(value) !== 0).map(([key, value]) => [key, Number(value)])) };
     }
+    if(snapshot)action.printSnapshot=snapshot;
     setBusy(true); setMessage("");
     try {
       await save(supplier.id, action);
@@ -113,6 +135,7 @@ export default function PurchaseWorkflowView({ page, suppliers, products, curren
       </>}
       <label className="block text-sm font-bold">{mode === "create" ? "ملاحظة الطلب" : mode === "invoice" ? "رقم فاتورة المورد" : "مرجع أو بيان المستند"}<input className={css} maxLength={100} required={mode !== "create"} value={reference} disabled={busy} onChange={e => setReference(e.target.value)} /></label>
       {mode === "invoice" && <label className="block text-sm font-bold">تاريخ الاستحقاق (اختياري)<input className={css} type="date" value={dueDate} disabled={busy} onChange={e => setDueDate(e.target.value)} /></label>}
+      {snapshot&&<BoundDocument draft settings={settings} snapshot={snapshot} doc={documents(draftOrder)[0]}/>}
       <button type="submit" className={btn} disabled={busy || !supplier || (mode === "create" ? !lines.length : !order)}>{busy ? "جارٍ الحفظ…" : "حفظ العملية"}</button>
       {message && <p role="status" className="rounded-lg bg-slate-50 p-3 text-sm">{message}</p>}
     </form>}
@@ -129,6 +152,10 @@ export default function PurchaseWorkflowView({ page, suppliers, products, curren
           <ul className="text-sm">{o.lines.map(l => <li key={l.productId}>{l.name}: مطلوب {l.ordered}، مستلم {l.received}، مرتجع {l.returned} {l.unit}</li>)}</ul>
           {o.note && <p className="text-xs">{o.note}</p>}
           {o.events.length > 0 && <details className="text-sm"><summary className="font-bold">تفاصيل الحركات ({o.events.length})</summary><ul>{o.events.map(ev => <li className="py-1" key={ev.id}>{eventName[ev.type]} · {ev.at.slice(0,10)} · {ev.reference}{ev.amount == null ? "" : ` · ${money(ev.amount)}`}</li>)}</ul></details>}
+          {supplier&&documents(o).map(doc=>{
+            const saved=mode==="invoice"?o.invoice:mode==="create"?o:o.events.find(e=>supplier.id+e.id===doc.id);
+            return saved?.printSnapshot?<BoundDocument key={doc.id} settings={settings} snapshot={saved.printSnapshot} doc={doc}/>:null;
+          })}
         </article>;
       })}
       {visibleOrders.length > 20 && <div className="flex gap-3"><button type="button" disabled={!currentPage} onClick={() => setPageIndex(currentPage - 1)}>السابق</button><button type="button" disabled={(currentPage + 1) * 20 >= visibleOrders.length} onClick={() => setPageIndex(currentPage + 1)}>التالي</button></div>}

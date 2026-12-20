@@ -30,13 +30,13 @@ const pretty=(v:string|number)=>typeof v==="number"?v.toLocaleString("en-US",{ma
 const safeName=(raw:string)=>raw.replace(/[\\/]/g,"_").slice(0,140);
 const dateSpan=(raw?:string)=>raw?.slice(0,10)||"";
 const previewId="master-template-preview";
-const printIcons = {statement:FileText,sheets:FileText,sales:ReceiptText,quotes:FileText,salesReturns:RotateCcw,purchases:ShoppingBag,purchaseOrders:ClipboardList,purchaseReceipt:Package,purchaseReturns:RotateCcw,
+const printIcons = {pos:ReceiptText,orders:ClipboardList,statement:FileText,sheets:FileText,sales:ReceiptText,quotes:FileText,salesReturns:RotateCcw,purchases:ShoppingBag,purchaseOrders:ClipboardList,purchaseReceipt:Package,purchaseReturns:RotateCcw,
   receipts:HandCoins,customerPayments:Wallet,supplierPayments:ArrowUpRight,expenses:Wallet,customers:Users,count:ClipboardList,
   stock:Package,journals:BookOpen,appointments:CalendarDays,workOrders:ClipboardList};
 type PrintGroup={id:string;title:string;detail:string;kinds:PrintKind[]};
 const printGroups:PrintGroup[]=[
   {id:"ledger",title:"الكشوف والقوائم الحسابية",detail:"تصاميم الحساب العمودي والقائمة الحسابية",kinds:["statement","sheets"]},
-  {id:"sale",title:"عروض الأسعار والفواتير",detail:"تصاميم فواتير البيع والعروض والمرتجعات.",kinds:["sales","quotes","salesReturns"]},
+  {id:"sale",title:"عروض الأسعار والفواتير",detail:"تصاميم فواتير البيع والعروض والمرتجعات.",kinds:["sales","pos","quotes","orders","salesReturns"]},
   {id:"purchase",title:"فواتير الشراء",detail:"تصاميم فواتير الشراء والأوامر والاستلام والمرتجعات.",kinds:["purchases","purchaseOrders","purchaseReceipt","purchaseReturns"]},
   {id:"expenses",title:"المصروفات",detail:"تصميم قسائم الصرف من قيود المصروف الفعلية.",kinds:["expenses"]},
   {id:"receipts",title:"سندات القبض",detail:"تصاميم السندات المحفوظة في سجل التحصيل.",kinds:["receipts"]},
@@ -183,6 +183,11 @@ export default function TemplatesWorkspace(p:Props) {
           {group.kinds.filter(k=>kinds.includes(k)).map(k=><button type="button" aria-pressed={k===selectedKind}
             key={k} className={k===selectedKind?primary:button} onClick={()=>chooseKind(k)}>{printKinds[k][0]}</button>)}
         </div>}
+        {["sales","pos","quotes","orders","salesReturns","purchases","purchaseOrders","purchaseReturns","sheets","statement"].includes(selectedKind)&&
+          <section className="rounded-xl bg-blue-50 p-3"><h3 className="mb-2 font-bold">قوالب جاهزة قابلة للتعديل</h3>
+            {["كشف الحساب","القائمة الحسابية"].map(name=><button key={name} type="button" className={button}
+              onClick={()=>openStudio({...defaultPrintTemplate,name,documentKind:selectedKind,design:preset(selectedKind,name)})}>{name} · تخصيص</button>)}
+          </section>}
         <div className="flex flex-wrap gap-2"><button className={button} onClick={()=>openStudio({...defaultPrintTemplate,name:"تصميم فارغ",design:preset(selectedKind,"فارغ")})}>ورقة فارغة</button>
         <button className={button} onClick={()=>showArchive(!archive)}>{archive?"القوالب النشطة":"الأرشيف"}</button>
         <button className={button} onClick={()=>{setPrint({...defaultPrintTemplate,name:""});setPrintEditor(true)}}>المحرر المبسط</button></div>

@@ -1,25 +1,26 @@
 import { calendarDate } from "./calendarDate";
 import type { Product, Supplier } from "../types";
 
+type Printed = { printSnapshot?: import("../studio/invoiceDesign").InvoicePrintSnapshot | null };
 export interface PurchaseLine {
   productId: string; name: string; unit: string; ordered: number; unitCost: number; received: number; returned: number;
 }
-export interface PurchaseEvent {
+export interface PurchaseEvent extends Printed {
   id: string; type: "receipt" | "return" | "payment"; at: string; reference: string; quantities?: Record<string, number>; amount?: number;
 }
-export interface PurchaseOrder {
+export interface PurchaseOrder extends Printed {
   id: string; createdAt: string; note: string; lines: PurchaseLine[];
-  invoice?: { reference: string; at: string; dueDate?: string };
+  invoice?: Printed & { reference: string; at: string; dueDate?: string };
   events: PurchaseEvent[];
   sourceRequestId?: string;
   sourceQuoteId?: string;
 }
 type Details = { eventId: string; at: string; reference: string };
-export type PurchaseAction =
+export type PurchaseAction = Printed & (
   | { type: "create"; orderId: string; at: string; note: string; lines: Array<{ productId: string; ordered: number; unitCost: number }> }
   | ({ orderId: string; type: "receipt" | "return"; quantities: Record<string, number> } & Details)
   | ({ orderId: string; type: "invoice"; dueDate?: string } & Details)
-  | ({ orderId: string; type: "payment"; amount: number } & Details);
+  | ({ orderId: string; type: "payment"; amount: number } & Details));
 
 const qty = (n: number) => Math.round(n * 1000) / 1000;
 const validQty = (n: number) => Number.isFinite(n) && n > 0 && n <= 1_000_000 && qty(n) === n;
@@ -36,6 +37,7 @@ export function purchaseTotals(order: PurchaseOrder) {
 
 export function applyPurchaseAction(supplier: Supplier, products: Product[], action: PurchaseAction): { orders: PurchaseOrder[]; products: Product[] } {
   if (supplier.isDeleted) throw new Error("المورد غير متاح.");
+  const print = action.printSnapshot ? {printSnapshot:action.printSnapshot} : {};
   const orders = Array.isArray(supplier.purchaseOrders) ? supplier.purchaseOrders : [];
   const prior = orders.find(o => o.id === action.orderId);
   const getProduct = (id: string) => products.find(p => p.id === id && !p.isDeleted);
@@ -48,7 +50,7 @@ export function applyPurchaseAction(supplier: Supplier, products: Product[], act
       return { ...line, name: product.name, unit: product.unitName || "قطعة", received: 0, returned: 0 };
     });
     if (!validMoney(lines.reduce((sum, line) => sum + Math.round(line.ordered * line.unitCost), 0))) throw new Error("إجمالي الطلب خارج الحدود.");
-    return { orders: [{ id: action.orderId, createdAt: action.at, note: action.note.trim(), lines, events: [] }, ...orders], products: [] };
+    return { orders: [{ ...print, id: action.orderId, createdAt: action.at, note: action.note.trim(), lines, events: [] }, ...orders], products: [] };
   }
   if (!prior) throw new Error("طلب الشراء غير موجود.");
   if (prior.events.some(e => e.id === action.eventId)) return { orders, products: [] };
@@ -61,9 +63,9 @@ export function applyPurchaseAction(supplier: Supplier, products: Product[], act
     if (orders.some(o => o.invoice?.reference.toLocaleLowerCase() === reference.toLocaleLowerCase())) throw new Error("رقم الفاتورة مسجل لهذا المورد من قبل.");
     const dueDate = calendarDate(action.dueDate);
     if (action.dueDate && !dueDate) throw new Error("تاريخ الاستحقاق غير صالح.");
-    return changed({ ...prior, invoice: { reference, at: action.at, ...(dueDate ? { dueDate } : {}) } });
+    return changed({ ...prior, invoice: { ...print, reference, at: action.at, ...(dueDate ? { dueDate } : {}) } });
   }
-  const detail = { id: action.eventId, type: action.type, at: action.at, reference };
+  const detail = { ...print, id: action.eventId, type: action.type, at: action.at, reference };
   if (action.type === "payment") {
     const { remaining } = purchaseTotals(prior);
     if (!prior.invoice || !validMoney(action.amount) || action.amount <= 0 || action.amount > remaining) throw new Error("التسديد لازم يكون أكبر من صفر وما يتجاوز رصيد الفاتورة.");

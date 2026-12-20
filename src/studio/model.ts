@@ -47,8 +47,22 @@ export function preset(kind:PrintKind,name="ماستر"){
  put("text","{{الطرف}}      {{التاريخ}}",{bold:true});
  put("table","",{stripes:name!=="اقتصادي",rules:thermal?"أفقية":"كاملة"});
  put("totals","",{bold:true,w:thermal?100:55,align:"right"});
- if(kind==="sales"){put("payments","");put("plan","")}
+ if(kind==="sales"||kind==="pos"){put("payments","");put("plan","")}
  put("field","ملاحظات");put("text","شكراً لتعاملكم معنا",{align:"center",size:thermal?8:10});
+ if(name==="كشف الحساب"||name==="القائمة الحسابية"){
+  const vertical=name==="كشف الحساب", table=d.blocks.find(b=>b.type==="table")!;
+  d.background=vertical?"#fcfbf5":"#ffffff";
+  d.accent=vertical?"#554433":"#1954ac";
+  d.blocks.find(b=>b.type==="field")!.color=d.accent;
+  table.only="التسلسل"+(!vertical&&["sales","pos","statement"].includes(kind)?"|الوحدة":"");
+  table.rules=vertical?"أفقية":"كاملة";
+  table.stripes=false;
+  const sheet=kind==="sheets";
+  const indices=vertical?(sheet?[5,4,0,3,1]:[4,3,0,2,1]):sheet?[5,0,1,2,3,4]:[4,0,1,5,2,3];
+  const labels=vertical?["ت","المبلغ","التفاصيل والبيان","سعر المفرد","الكمية"]:["ت","التفاصيل","الكمية","الوحدة","السعر","المبلغ الكلي"];
+  indices.forEach((idx,i)=>table.columns[idx]={...column(),order:i,label:labels[i],width:idx===0?3:i===0?.55:1.4,align:idx===0?"right":"center"});
+  if(vertical&&sheet)table.columns[2]={...column(),hidden:true};
+ }
  return d;
 }
 export const dimensions=(d:Design)=>d.landscape?[d.height,d.width]:[d.width,d.height];

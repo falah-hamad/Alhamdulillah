@@ -1,3 +1,7 @@
+import BoundDocument from "../studio/BoundDocument";
+import {captureKind} from "../studio/invoiceDesign";
+import type {Adjustment} from "../lib/pos";
+import type {Doc} from "../studio/model";
 import Preview from "../studio/Preview";
 import { sale } from "../studio/model";
 import { output } from "../studio/paint";
@@ -97,14 +101,24 @@ export default function PosWorkspace({account,owner,page,navigate,invoices,custo
   const posSales=invoices.filter(i=>i.pos);
   const selected=posSales.find(i=>i.id===invoiceId);
   const replacement=products.find(p=>p.id===swap);
+  const returnPrint=React.useMemo(()=>captureKind(settings,"salesReturns"),[settings]);
+  function returnDoc(i:Invoice,a:Adjustment):Doc{
+    return {id:a.id,reference:i.invoiceNumber,title:"مرتجع نقطة بيع",label:a.description,date:a.at,party:i.customerName,
+      headers:["البيان","الكمية","سعر الوحدة","المبلغ"],rows:[[a.description,"","",a.returned]],
+      totals:[["قيمة المرتجع",a.returned],["قيمة البديل",a.replacement],[a.change<0?"المردود للعميل":"المحصّل",Math.abs(a.change)]],note:a.method};
+  }
+  let returnDraft:Doc|undefined;
   const adjust=()=>{
     if(!selected || (swap && !replacement))throw Error("اختر الفاتورة والبديل.");
-    return adjustSale(selected,line,+qty,replacement,+units,method,stamp());
+    const adjusted=adjustSale(selected,line,+qty,replacement,+units,method,stamp());
+    if(returnPrint)adjusted.posAdjustments.at(-1)!.printSnapshot=returnPrint;
+    return adjusted;
   };
   let preview="";
   if(page==="pos-returns" && selected && line){
     try{
       const next=adjust();
+      returnDraft=returnDoc(selected,next.posAdjustments.at(-1)!);
       const change=next.posAdjustments!.at(-1)!.change;
       preview=(change<0?"إرجاع للعميل ":change>0?"تحصيل من العميل ":"فرق الدفع ")+money(Math.abs(change))+" · المتبقي "+money(next.remainingAmount);
     }catch(err){preview=err instanceof Error?err.message:"تحقّق من البيانات.";}
@@ -217,9 +231,10 @@ export default function PosWorkspace({account,owner,page,navigate,invoices,custo
               <option key={p.id} value={p.id}>{p.name} · {money(p.salePrice)}</option>)}</select></label>
           {swap && <label>كمية البديل<input type="number" className={field} min="0.001" step="any" required value={units} onChange={e=>setUnits(e.target.value)}/></label>}
           <label>طريقة دفع الفرق<select className={field} value={method} onChange={e=>setMethod(e.target.value)}>{methods.map(m=><option key={m}>{m}</option>)}</select></label>
-          <p className="font-bold text-blue-800">{preview}</p></>}
+          <p className="font-bold text-blue-800">{preview}</p>{returnDraft&&<BoundDocument draft settings={settings} snapshot={returnPrint} doc={returnDraft}/>}</>}
         </Form>
-        {rows.filter(r=>!r.isSale).map(r=><div className={panel} key={r.invoice.id+r.at}>{r.invoice.invoiceNumber} · {r.description} · {money(r.returned)} · {dateTime(r.at)}</div>)}
+        {rows.filter(r=>!r.isSale).map(r=><div className={panel} key={r.invoice.id+r.at}>{r.invoice.invoiceNumber} · {r.description} · {money(r.returned)} · {dateTime(r.at)}
+          {r.invoice.posAdjustments?.filter(a=>a.at===r.at&&a.printSnapshot).map(a=><BoundDocument key={a.id} settings={settings} snapshot={a.printSnapshot} doc={returnDoc(r.invoice,a)}/> )}</div>)}
       </>;
       case "pos-cash":return !session||!summary?noSession:<>
         {cards({"رصيد الفتح":money(session.opening),"صافي النقد من البيع":money(summary.cash),"صافي الإيداع والسحب":money(summary.manual),"المتوقع في الدرج":money(summary.expected)})}

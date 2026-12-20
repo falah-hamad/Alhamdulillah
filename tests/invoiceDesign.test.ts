@@ -67,3 +67,45 @@ test("the captured template positions and real invoice data reach the shared pag
   assert.doesNotThrow(()=>assertInvoicePrintFits({...invoice, printSnapshot:snap}));
   assert.throws(()=>assertInvoicePrintFits({...invoice, printSnapshot:snap, notes:"ز".repeat(500000)}), /سعة الحفظ/);
 });
+
+import {captureKind} from "../src/studio/invoiceDesign";
+import {parseDesign} from "../src/studio/model";
+import {source} from "../src/studio/layout";
+import {templateDocuments} from "../src/lib/templatePrintData";
+import {applyPurchaseAction} from "../src/lib/purchaseWorkflow";
+import type {Supplier} from "../src/types";
+
+test("each document resolves its own default, POS falls back to sales only",()=>{
+ const {settings,template}=fixture();
+ assert.equal(captureKind(settings,"pos")?.templateId,template.id);
+ for(const kind of ["orders","quotes","statement","sheets","purchases","purchaseOrders","purchaseReturns","salesReturns","pos"] as const){
+   if(kind!=="pos")assert.equal(captureKind(settings,kind),null);
+   settings.documentTemplates!.print!.push({...template,id:kind,documentKind:kind});
+   assert.equal(captureKind(settings,kind)?.templateId,kind);
+ }
+ assert.equal(captureKind(settings,"sales")?.templateId,template.id);
+});
+test("editable ledger presets round trip and use live item data",()=>{
+ const {invoice}=fixture();
+ for(const name of ["كشف الحساب","القائمة الحسابية"]){
+   const design=parseDesign(JSON.stringify(preset("sales",name)));
+   const table=design.blocks.find(b=>b.type==="table")!;
+   const data=source(table,sale(invoice));
+   assert.equal(data.rows[0][4],1);
+   assert.equal(data.rows[0][0],"مصباح");
+   assert.equal(table.columns[4].order,0);
+   assert.equal(table.columns[3].order,name==="كشف الحساب"?1:5);
+ }
+});
+test("purchase invoice retains design after default changes and uses supplier number",()=>{
+ const {settings,template}=fixture();
+ settings.documentTemplates!.print=[{...template,documentKind:"purchases"}];
+ const supplier:Supplier={id:"s",name:"تاجر",transactions:[],createdAt:"2026-12-01",purchaseOrders:[{
+   id:"po",createdAt:"2026-12-01",note:"",events:[],lines:[{productId:"p",name:"صنف",unit:"قطعة",unitCost:500,received:3,ordered:3,returned:0}]}]};
+ const {orders}=applyPurchaseAction(supplier,[],{type:"invoice",orderId:"po",at:"2026-12-02",reference:"P-42",eventId:"e",printSnapshot:captureKind(settings,"purchases")});
+ template.design.background="#222222";
+ assert.equal(orders[0].invoice?.printSnapshot?.design.background,"#ede3b0");
+ const [doc]=templateDocuments("purchases",{suppliers:[{...supplier,purchaseOrders:orders}],customers:[],invoices:[],products:[],records:[],entries:[],accounts:[],appointments:[],receipts:[]});
+ assert.equal(doc.reference,"P-42");
+ assert.equal(doc.totals?.[0][1],1500);
+});

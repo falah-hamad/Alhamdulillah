@@ -1226,7 +1226,7 @@ export default function App() {
               setCurrentTabRaw("purchase-orders");
             })} />}
           {purchasePage && enabled("inventory") && enabled("suppliers") && (
-            <PurchaseWorkflowView initialPurchase={purchasePage === "purchase-invoices" || purchasePage === "purchase-orders" ? purchaseTarget : undefined} key={purchasePage} page={purchasePage} suppliers={suppliers} products={products} currency={settings.currency} save={savePurchaseAction} />
+            <PurchaseWorkflowView settings={settings} initialPurchase={purchasePage === "purchase-invoices" || purchasePage === "purchase-orders" ? purchaseTarget : undefined} key={purchasePage} page={purchasePage} suppliers={suppliers} products={products} currency={settings.currency} save={savePurchaseAction} />
           )}
           {agingPage && allowAging && <AgingReportView key={agingPage} page={agingPage} customers={activeCustomers} invoices={activeInvoices}
             suppliers={suppliers} currency={settings.currency} syncing={isCloudSyncing} onOpenLegacy={() => setCurrentTab("suppliers")}

@@ -129,6 +129,7 @@ export interface AccountingInvoiceExtras {
 }
 
 export interface AccountingSheet {
+  printSnapshot?: import("./studio/invoiceDesign").InvoicePrintSnapshot | null;
   id: string;
   ownerAccountId?: string;
   name: string;

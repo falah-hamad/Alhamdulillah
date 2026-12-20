@@ -17,8 +17,8 @@ export function templateDesign(t:PrintTemplate,k:PrintKind){
  return d
 }
 
-export function defaultInvoicePrintTemplate(settings: SystemSettings) {
-  return settings.documentTemplates?.print?.find(t => t.documentKind === "sales" && t.isDefault && !t.archived);
+export function defaultInvoicePrintTemplate(settings: SystemSettings, kind: PrintKind = "sales") {
+  return settings.documentTemplates?.print?.find(t => t.documentKind === kind && t.isDefault && !t.archived) ?? (kind==="pos" ? settings.documentTemplates?.print?.find(t=>t.documentKind==="sales" && t.isDefault && !t.archived) : undefined);
 }
 
 export function invoicePrintSettings(snapshot: InvoicePrintSnapshot, settings: SystemSettings): SystemSettings {
@@ -30,7 +30,7 @@ export function captureInvoicePrint(settings: SystemSettings, template = default
   const { companyName, companyPhone, companyAddress, companyDescription, logoUrl, currency } = settings;
   const branding = { companyName: companyName ?? "", companyPhone: companyPhone ?? "", companyAddress: companyAddress ?? "", companyDescription: companyDescription ?? "", logoUrl: logoUrl ?? "", currency };
   // Invoice storage is JSON. Clone every nested style and position instead of keeping a reference to settings.
-  return JSON.parse(JSON.stringify({ templateId: template.id, name: template.name, design: templateDesign(template, "sales"), branding }));
+  return JSON.parse(JSON.stringify({ templateId: template.id, name: template.name, design: templateDesign(template, template.documentKind ?? "sales"), branding }));
 }
 
 export function resolvedInvoicePrint(invoice: Invoice | undefined, settings: SystemSettings, override = "") {
@@ -38,6 +38,11 @@ export function resolvedInvoicePrint(invoice: Invoice | undefined, settings: Sys
   if (!override) return invoice.printSnapshot ?? null;
   const template = settings.documentTemplates?.print?.find(t => t.documentKind === "sales" && !t.archived && t.id === override);
   return template ? captureInvoicePrint(settings, template) : invoice.printSnapshot ?? null;
+}
+
+export function captureKind(settings:SystemSettings,kind:PrintKind) {
+  const template=defaultInvoicePrintTemplate(settings,kind);
+  return template ? captureInvoicePrint(settings,template) : null;
 }
 
 // Keep a margin below Firestore's document limit for the owner field and storage metadata.

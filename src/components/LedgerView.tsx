@@ -1,3 +1,5 @@
+import BoundDocument from "../studio/BoundDocument";
+import {captureKind,invoicePrintSettings} from "../studio/invoiceDesign";
 import {output} from "../studio/paint";
 import {sale,sheetDoc} from "../studio/model";
 import {safeDocumentUrl} from "../lib/documentTemplates";
@@ -1062,6 +1064,8 @@ ${folderCustomers
   };
 
   const selectedCustomer = customers.find((c) => c.id === selectedCustomerId && !c.isDeleted);
+  const statementDefault=React.useMemo(()=>captureKind(settings,"statement")??(accountEntityLabel==="المورد"?captureKind(settings,"purchases"):null),[settings,accountEntityLabel]);
+  const sheetDefault=React.useMemo(()=>captureKind(settings,"sheets"),[settings]);
   const currentAccountingSheets = selectedCustomer ? getCustomerAccountingSheets(selectedCustomer) : [];
   const currentAccountingCategories = selectedCustomer ? getCustomerAccountingCategories(selectedCustomer) : [];
   const activeAccountingSheet = activeAccountingSheetId
@@ -1293,7 +1297,7 @@ ${folderCustomers
       const at = new Date().toISOString();
       const details = cashSale ? settleCash(accountingInvoiceExtrasDraft, paymentNet, at, auth.currentUser?.displayName || "") : accountingInvoiceExtrasDraft;
       const updatedExtras: AccountingInvoiceExtras = { ...details, status: "saved", updatedAt: at };
-      const sheets = currentAccountingSheets.map(sheet => sheet.id === activeAccountingSheet.id ? { ...sheet, invoiceExtras: updatedExtras } : sheet);
+      const sheets = currentAccountingSheets.map(sheet => sheet.id === activeAccountingSheet.id ? { ...sheet, printSnapshot:sheet.printSnapshot===undefined?sheetDefault:sheet.printSnapshot, invoiceExtras: updatedExtras } : sheet);
       if(!checkSheetCredit(selectedCustomer,sheets))return false;
       const saved = await persistAccountingCollections(sheets, currentAccountingCategories, activeAccountingSheet.id, activeAccountingCategoryId);
       if (saved) {
@@ -1524,6 +1528,7 @@ ${folderCustomers
       showToast("حُذف التصنيف ونُقلت قوائمه إلى التصنيف المتبقي.");
     } else if (kind === "createSheet") {
       const sheet: AccountingSheet = {
+        printSnapshot:sheetDefault,
         id: `accounting-sheet-${selectedCustomer.id}-${Date.now()}`,
         ownerAccountId: selectedCustomer.id,
         name,
@@ -1549,6 +1554,7 @@ ${folderCustomers
       if (!activeAccountingSheet) return;
     let nextSheets = currentAccountingSheets.filter(sheet => sheet.id !== activeAccountingSheet.id);
     if (!nextSheets.length) nextSheets = [{
+      printSnapshot:sheetDefault,
       id: `accounting-sheet-${selectedCustomer.id}-${Date.now()}`,
       name: "القائمة الحسابية 1",
       categoryId: currentAccountingCategories[0]?.id || `accounting-category-${selectedCustomer.id}-default`,
@@ -1643,6 +1649,7 @@ ${folderCustomers
       : selectedCategoryId;
     const nextNumber = currentVerticalStatements.length + 1;
     const created = addInvoice({
+        printSnapshot:statementDefault,
       invoiceNumber: `INV-${Date.now().toString().slice(-6)}`,
       displayName: `كشف الحساب ${nextNumber}`,
       verticalCategoryId: categoryId,
@@ -1737,7 +1744,7 @@ ${folderCustomers
     const nextSheets = currentAccountingSheets.map(sheet => ({
       ...sheet,
       ownerAccountId: selectedCustomer.id,
-      ...(sheet.id === activeAccountingSheet?.id ? { rows: nextRows, ...(extras ? { invoiceExtras: extras } : {}) } : {}),
+      ...(sheet.id === activeAccountingSheet?.id ? { printSnapshot:sheet.printSnapshot===undefined?sheetDefault:sheet.printSnapshot, rows: nextRows, ...(extras ? { invoiceExtras: extras } : {}) } : {}),
     }));
     if(!checkSheetCredit(selectedCustomer,nextSheets))return false;
     await Promise.resolve(updateCustomer({
@@ -1911,11 +1918,13 @@ ${folderCustomers
     if (!selectedCustomer || !window.confirm('هل تريد تفريغ جميع بنود القائمة الحسابية للزبون "' + selectedCustomer.name + '"؟')) return;
     setAccountingDraftRows([]); persistAccountingRows([]); setAccountingSelectedRow(0); showToast("تم تفريغ القائمة الحسابية.");
   };
-  const printDesign=(kind:"statement"|"sheets")=>accountEntityLabel==="المورد"?undefined:settings.documentTemplates?.print?.find(t=>t.documentKind===kind&&t.isDefault&&!t.archived)?.design;
+  const sheetPrint=activeAccountingSheet?.printSnapshot===undefined?sheetDefault:activeAccountingSheet.printSnapshot;
+  const sheetSettings=sheetPrint?invoicePrintSettings(sheetPrint,settings):settings;
+  const printDesign=(kind:"statement"|"sheets")=>(kind==="statement"?statementPrint:sheetPrint)?.design;
   const handlePrintAccountingSheet = async () => {
     if (isAccountingPrinting) return; setIsAccountingPrinting(true);
     try { const design=printDesign("sheets");
-      if(design&&selectedCustomer&&activeAccountingSheet){await output(design,sheetDoc(selectedCustomer,{...activeAccountingSheet,rows:accountingDraftRows,invoiceExtras:accountingInvoiceExtrasDraft}),settings,"print");return}
+      if(design&&selectedCustomer&&activeAccountingSheet){await output(design,sheetDoc(selectedCustomer,{...activeAccountingSheet,rows:accountingDraftRows,invoiceExtras:accountingInvoiceExtrasDraft}),sheetSettings,"print");return}
       await printElement("accounting-report-document", { title: "قائمة_حسابية_" + (selectedCustomer?.name || "زبون") }); }
     catch (error) { console.error("Accounting sheet print failed:", error); showToast("تعذرت الطباعة. حاول مرة أخرى."); }
     finally { setIsAccountingPrinting(false); }
@@ -1923,7 +1932,7 @@ ${folderCustomers
   const handleExportAccountingSheetPDF = async () => {
     if (isAccountingExportingPDF) return; setIsAccountingExportingPDF(true);
     try { const design=printDesign("sheets");
-      if(design&&selectedCustomer&&activeAccountingSheet){await output(design,sheetDoc(selectedCustomer,{...activeAccountingSheet,rows:accountingDraftRows,invoiceExtras:accountingInvoiceExtrasDraft}),settings,"pdf");return}
+      if(design&&selectedCustomer&&activeAccountingSheet){await output(design,sheetDoc(selectedCustomer,{...activeAccountingSheet,rows:accountingDraftRows,invoiceExtras:accountingInvoiceExtrasDraft}),sheetSettings,"pdf");return}
       await exportElementToPDF("accounting-report-document", { filename: "قائمة_حسابية_" + (selectedCustomer?.name || "زبون") }); showToast("تم تجهيز طلب حفظ PDF."); }
     catch (error) { console.error("Accounting sheet PDF export failed:", error); showToast("تعذر حفظ PDF. حاول مرة أخرى."); }
     finally { setIsAccountingExportingPDF(false); }
@@ -1949,6 +1958,7 @@ ${folderCustomers
         }
       } else if (ledgerDisplayMode !== "accounting") {
         const newInv = addInvoice({
+        printSnapshot:statementDefault,
           invoiceNumber: `INV-${Date.now().toString().slice(-6)}`,
           displayName: "كشف الحساب 1",
           verticalCategoryId: currentVerticalCategories.find(category => category.name === "تصنيف 1")?.id || currentVerticalCategories[0]?.id || `vertical-category-${selectedCustomer.id}-default`,
@@ -2778,6 +2788,7 @@ ${folderCustomers
       setEditingInvoice(null);
     } else {
       addInvoice({
+        printSnapshot:statementDefault,
         invoiceNumber: newInvNumber,
         date: newInvDate,
         dueDate: newInvDueDate || undefined,
@@ -2856,7 +2867,7 @@ ${folderCustomers
     setIsPrinting(true);
     try {
       const design=printDesign("statement");
-      if(design&&currentInvoice){await output(design,{...sale(currentInvoice,selectedCustomer||undefined,products,true),title:"كشف حساب",reference:currentInvoice.displayName||currentInvoice.invoiceNumber},settings,"print");return}
+      if(design&&currentInvoice){await output(design,{...sale(currentInvoice,selectedCustomer||undefined,products,true),title:"كشف حساب",reference:currentInvoice.displayName||currentInvoice.invoiceNumber},statementSettings,"print");return}
       await printElement("paper-ledger", {
         title: `قائمة_حساب_${currentInvoice?.invoiceNumber || "فاتورة"}_${currentInvoice?.customerName || ""}`,
         onComplete: () => setIsPrinting(false),
@@ -2878,7 +2889,7 @@ ${folderCustomers
       await new Promise((resolve) => setTimeout(resolve, 80));
 
       const design=printDesign("statement");
-      if(design&&currentInvoice){await output(design,{...sale(currentInvoice,selectedCustomer||undefined,products,true),title:"كشف حساب",reference:currentInvoice.displayName||currentInvoice.invoiceNumber},settings,"pdf");return}
+      if(design&&currentInvoice){await output(design,{...sale(currentInvoice,selectedCustomer||undefined,products,true),title:"كشف حساب",reference:currentInvoice.displayName||currentInvoice.invoiceNumber},statementSettings,"pdf");return}
       await exportElementToPDF("paper-ledger", {
         filename: `قائمة_حساب_${currentInvoice.invoiceNumber}_${currentInvoice.customerName || "عميل"}`,
         title: `قائمة حساب رقم ${currentInvoice.invoiceNumber} - ${currentInvoice.customerName || ""}`,
@@ -2893,6 +2904,8 @@ ${folderCustomers
 
   // Specific invoice details view
   const currentInvoice = invoices.find((inv) => inv.id === selectedInvoiceId);
+  const statementPrint=currentInvoice?.printSnapshot===undefined?statementDefault:currentInvoice.printSnapshot;
+  const statementSettings=statementPrint?invoicePrintSettings(statementPrint,settings):settings;
 
   useLayoutEffect(() => {
     // Keep an intentionally empty category selected when its statement is cleared.
@@ -4062,6 +4075,12 @@ ${folderCustomers
                   {/* The solid frame like the print view */}
                   <form onSubmit={handleInvoiceSubmit} className="border-2 border-slate-800 p-4 sm:p-6 rounded-md space-y-4 relative">
                     
+                    {selectedCustomer&&(editingInvoice?.printSnapshot??statementDefault)&&
+                      <BoundDocument draft settings={settings} snapshot={editingInvoice?.printSnapshot===undefined?statementDefault:editingInvoice.printSnapshot}
+                        doc={{...sale({...editingInvoice,id:"draft",createdAt:"",date:newInvDate,invoiceNumber:newInvNumber,customerId:selectedCustomer.id,
+                          customerName:selectedCustomer.name,grandTotal:getGrandTotal(newInvItems),paidAmount:newInvPaidAmount,remainingAmount:Math.max(0,getGrandTotal(newInvItems)-newInvPaidAmount),
+                          items:newInvItems.filter(i=>i.details||i.isSeparator).map((i,n)=>({...i,id:String(n),total:i.isSeparator?0:(Number(i.quantity)||1)*Number(i.unitPrice||0)}))
+                        } as Invoice,selectedCustomer,products,true),title:"كشف حساب"}}/>}
                     {/* Top info row */}
                     <div className="flex justify-between items-center text-[11px] text-slate-500 font-extrabold border-b border-dashed border-slate-300 pb-2 mb-2">
                       <div className="text-sky-700 font-sans tracking-wide">
@@ -4977,6 +4996,7 @@ ${folderCustomers
                           return;
                         }
                         const newInv = addInvoice({
+        printSnapshot:statementDefault,
                           invoiceNumber: `INV-${Date.now().toString().slice(-6)}`,
                           displayName: "كشف الحساب 1",
                           verticalCategoryId: currentVerticalCategories.find(category => category.id === activeVerticalCategoryId)?.id || currentVerticalCategories[0]?.id || `vertical-category-${selectedCustomer.id}-default`,
@@ -5536,6 +5556,7 @@ ${folderCustomers
                             .accounting-paper[data-accounting-font] .invoice-summary-label > :is(input,span){font:inherit!important}
                             .accounting-paper[data-accounting-font] .iraqi-ledger-input{font-size:${accountingFontSize}px!important;min-height:28px;padding:3px 2px}.accounting-paper[data-accounting-font] .iraqi-supplier-summary{font-family:"Almarai","Cairo",Tahoma,sans-serif!important;font-size:${accountingFontSize}px!important;line-height:1.45;font-weight:700}.accounting-paper[data-accounting-font] .accounting-cell[data-row-font-size="true"]{font-size:var(--row-font-size)!important}.accounting-paper[data-accounting-font] .accounting-cell[data-row-font-color="true"]{color:var(--row-font-color)!important}.accounting-paper[data-accounting-font] .accounting-cell[data-row-font-bold="true"]{font-weight:var(--row-font-weight)!important}.accounting-paper[data-accounting-font] .accounting-cell[data-row-font-italic="true"]{font-style:var(--row-font-style)!important}.accounting-paper[data-accounting-font] .accounting-cell[data-row-font-decoration="true"]{text-decoration:var(--row-text-decoration)!important}.accounting-paper[data-accounting-font] .accounting-cell[data-row-font-size="true"] .iraqi-ledger-input{font-size:var(--row-font-size)!important}.accounting-paper[data-accounting-font] .accounting-cell[data-row-font-color="true"] .iraqi-ledger-input{color:var(--row-font-color)!important}.accounting-paper[data-accounting-font] .accounting-cell[data-row-font-bold="true"] .iraqi-ledger-input{font-weight:var(--row-font-weight)!important}.accounting-paper[data-accounting-font] .accounting-cell[data-row-font-italic="true"] .iraqi-ledger-input{font-style:var(--row-font-style)!important}.accounting-paper[data-accounting-font] .accounting-cell[data-row-font-decoration="true"] .iraqi-ledger-input{text-decoration:var(--row-text-decoration)!important}.accounting-paper[data-accounting-font] .iraqi-ledger-footer{font-family:"Almarai","Cairo",Tahoma,sans-serif;font-size:${accountingFontSize}px!important;line-height:1.6}.accounting-paper[data-accounting-font] .iraqi-invoice-subheader{font-size:${accountingFontSize}px!important}.accounting-paper[data-accounting-font] .iraqi-invoice-field{font-size:${accountingFontSize}px!important}.accounting-paper[data-accounting-font] .iraqi-ledger-legal{font-family:"Almarai","Cairo",Tahoma,sans-serif;font-weight:800}.accounting-paper[data-accounting-font] .iraqi-ledger-signature{font-family:"Cairo","Almarai",Tahoma,sans-serif;font-weight:700;letter-spacing:.1px}.iraqi-invoice-header{display:grid;grid-template-columns:minmax(76px,18%) minmax(0,1fr) minmax(76px,19%);min-height:150px;border:1.5px solid #C84B31;border-radius:10px;overflow:hidden;background:linear-gradient(105deg,#fff 0%,#EBF4FA 78%);direction:rtl}.iraqi-invoice-company{font-family:'Cairo','Almarai',Tahoma,sans-serif}.iraqi-invoice-name{font-family:'Reem Kufi','Cairo',Tahoma,sans-serif;text-shadow:-1px -1px 0 #fff,1px 1px 1px rgba(255,255,255,.9),0 2px 2px rgba(10,54,126,.12)}.iraqi-invoice-info{font-family:'Cairo','Almarai',Tahoma,sans-serif}.iraqi-invoice-art{position:relative;overflow:hidden;background:linear-gradient(135deg,#0A367E,#1C65A5);clip-path:ellipse(105% 95% at 0% 50%);border-right:5px solid #5BA6D8}.iraqi-invoice-art:before{content:'';position:absolute;inset:-15% -15% 0 15%;background:linear-gradient(135deg,#F9A826 0 23%,transparent 23% 40%,#F27438 40% 62%,transparent 62%);opacity:.95;transform:rotate(-8deg)}.iraqi-invoice-art:after{content:'';position:absolute;width:110px;height:110px;border:2px solid rgba(255,255,255,.6);border-radius:50%;left:-35px;top:22px}.iraqi-invoice-ornament{position:relative;overflow:hidden;background:linear-gradient(135deg,#F9A826,#F27438);clip-path:polygon(0 0,100% 0,100% 100%,18% 100%,0 78%)}.iraqi-invoice-ornament:before{content:'';position:absolute;inset:0;background:linear-gradient(135deg,transparent 0 24%,rgba(255,255,255,.36) 24% 35%,transparent 35% 49%,rgba(200,75,49,.28) 49% 66%,transparent 66%);clip-path:polygon(0 0,100% 0,100% 100%,0 74%)}.iraqi-invoice-subheader{font-family:'Cairo','Almarai',Tahoma,sans-serif}.iraqi-invoice-field{min-width:0;width:100%;background:transparent;border:0;border-bottom:1px dotted #9E2A2B;border-radius:0;padding:3px 5px;color:#172033;outline:none}.iraqi-invoice-field:focus{background:rgba(235,244,250,.8);border-bottom:2px solid #0A367E}.iraqi-invoice-field:disabled{opacity:1;color:#172033;-webkit-text-fill-color:#172033}.accounting-paper[data-accounting-font] .iraqi-supplier-name{font-size:20px!important;line-height:1.2!important;font-weight:900!important}@media(min-width:640px){.accounting-paper[data-accounting-font] .iraqi-supplier-name{font-size:24px!important}}.accounting-paper[data-accounting-font] .iraqi-supplier-phone{width:16ch!important;max-width:52vw!important;flex:none!important}.iraqi-invoice-date{font-family:'Cairo','Almarai',Tahoma,sans-serif}.iraqi-invoice-number{font-family:'Courier Prime','Times New Roman',serif;letter-spacing:1px}@media(max-width:420px){.iraqi-invoice-header{grid-template-columns:58px minmax(0,1fr) 58px;min-height:116px}.iraqi-invoice-header .iraqi-invoice-name{font-size:clamp(15px,4.8vw,22px)!important}.iraqi-invoice-header .iraqi-invoice-specialty{font-size:10px!important}.iraqi-invoice-header .iraqi-invoice-contact{font-size:9px!important;gap:4px!important}.iraqi-invoice-header .iraqi-invoice-art svg{width:34px;height:34px}.iraqi-invoice-subheader{font-size:11px}.iraqi-invoice-subheader .iraqi-invoice-field{font-size:11px;padding:3px 2px}}@media print{.iraqi-invoice-header{min-height:120px;print-color-adjust:exact;-webkit-print-color-adjust:exact}.iraqi-invoice-art,.iraqi-invoice-ornament{print-color-adjust:exact;-webkit-print-color-adjust:exact}.iraqi-invoice-field{color:#111!important}}`}</style>
                             <ReferenceNotice customer={selectedCustomer} rows={rows} statements={currentVerticalStatements} target={activeAccountingSheet.id} currency={settings.currency}/>
+                            {sheetPrint&&<BoundDocument draft settings={settings} snapshot={sheetPrint} doc={sheetDoc(selectedCustomer,{...activeAccountingSheet,rows:accountingDraftRows,invoiceExtras:accountingInvoiceExtrasDraft})}/>}
                             <section id="accounting-report-document" data-accounting-font className="accounting-paper relative overflow-hidden rounded-[28px] border border-[#c5d0ca] bg-white p-2.5 text-slate-900 shadow-md sm:rounded-[32px] sm:p-4">
                               {accountEntityLabel !== "المورد" && <div className="pointer-events-none absolute inset-0 flex items-center justify-center overflow-hidden" aria-hidden="true">
                                 <div className="rotate-[-24deg] text-center text-4xl sm:text-6xl font-black text-[#E91E63] opacity-[0.08]">{settings.companyName || "قائمة حسابية"}<div className="mt-2 text-2xl">{settings.logoUrl ? "✦" : "قائمة حسابية"}</div></div>
@@ -6187,6 +6208,7 @@ ${folderCustomers
                         </div>
                       </div>
 
+                      {statementPrint&&<BoundDocument draft settings={settings} snapshot={statementPrint} doc={{...sale(currentInvoice,selectedCustomer,products,true),title:"كشف حساب",reference:currentInvoice.displayName||currentInvoice.invoiceNumber}}/>}
                       <div
                         id="paper-ledger"
                         className="print-container bg-[#fcfbf5] p-5 md:p-8 text-slate-800 relative space-y-10"
