@@ -1,3 +1,4 @@
+import {DocumentText} from "./DocumentText";
 import {place,fitSheet} from "./insertion";
 import BorderPalette from "./BorderPalette";
 import {ArrowRight} from "lucide-react";
@@ -37,16 +38,16 @@ function NumberTool({v,min,max,step,fn}:{v:number;min:number;max:number;step:num
 const clone=(b:Block)=>({...b,id:uid(),group:""});
 const moneyFields=["الإجمالي","المسدّد","المتبقي","الصافي","قبل الخصم","الخصم","الكمية","عدد البنود","دفعة مقدمة"];
 function picture(src:string,alt:string){return src?<img src={src} alt={alt}/>:null}
-export function Sheet({d,settings,page,index,count,live=false}: {live?:boolean;d:Design;settings:SystemSettings;page:Paper;index:number;count:number}){
+export function Sheet({d,settings,page,index,count,live=false,inspect}: {inspect?:(row:number)=>void;live?:boolean;d:Design;settings:SystemSettings;page:Paper;index:number;count:number}){
  const ref=useRef<HTMLCanvasElement>(null),[err,fail]=useState("");
  useEffect(()=>{let alive=true;
- const timer=setTimeout(()=>{document.fonts.ready.then(()=>paint(d,page,settings,index,count)).then(c=>{
+ const timer=setTimeout(()=>{document.fonts.ready.then(()=>paint(d,page,settings,index,count,5,true)).then(c=>{
    const target=ref.current;if(!target||!alive)return;
    target.width=c.width;target.height=c.height;target.getContext("2d")!.drawImage(c,0,0);fail("")
  }).catch(e=>{if(alive)fail(String(e))})},live?0:40);
  return ()=>{alive=false;clearTimeout(timer)}
  },[page,d,settings,index,count,live]);
- return <><canvas ref={ref} style={{width:"100%",height:"100%",display:"block"}}/>{err&&<strong className="ps-error">{err}</strong>}</>
+ return <><canvas aria-hidden="true" ref={ref} style={{width:"100%",height:"100%",display:"block",pointerEvents:"none"}}/><DocumentText d={d} page={page} index={index} count={count} inspect={inspect}/>{err&&<strong className="ps-error">{err}</strong>}</>
 }
 export default function Studio({kind,settings,account,initial,documents,docId,close,save}:Props){
  const saved=settings.documentTemplates?.print||[],key="master-studio:"+JSON.stringify([account||"local",kind]);
@@ -75,6 +76,7 @@ export default function Studio({kind,settings,account,initial,documents,docId,cl
  const [draft,setDraft]=useState(()=>localStorage.getItem(key+":draft"));
  const [versions,history]=useState<{name:string;at:string;design:Design}[]>(()=>{try{return JSON.parse(localStorage.getItem(key+":history")||"[]")}catch{return []}});
  const [theme,setTheme]=useState(()=>localStorage.getItem(key+":theme"));
+ const [writing,write]=useState("");
  const [textCode,code]=useState("");
  const [index,height]=useState(0);
  useEffect(()=>{document.fonts.ready.then(()=>height(1))},[]);
@@ -508,6 +510,7 @@ export default function Studio({kind,settings,account,initial,documents,docId,cl
   return ()=>{document.removeEventListener("copy",copy);document.removeEventListener("cut",copy);document.removeEventListener("paste",receive)}
  });
  function dismiss(){
+  write("");
   setMode("");setSectionName("");select([]);multiple(false);setTool("");setPanel("detail");focusGroup("");showTable(false)
  }
  const editing=group("التحرير",<>
@@ -948,9 +951,13 @@ export default function Studio({kind,settings,account,initial,documents,docId,cl
  {snap&&<div className="ps-grid" style={{backgroundSize:200/width+"% "+200/paper.height+"%"}}/>}
  {paper.boxes.map(({b,x,y,w,h,index,pos:slot,row:line},i)=>{
    const a=d.blocks.find((a:Block)=>a.id===b.id);if(!a)return null;
+   if(a.type==="text"&&writing===a.id&&ids.includes(a.id)&&!a.locked)return <textarea key={a.id} autoFocus aria-label="تحرير النص مباشرة" defaultValue={a.text} dir={a.dir==="ltr"?"ltr":"rtl"}
+    style={{position:"absolute",zIndex:8,top:y/paper.height*100+"%",left:x/width*100+"%",width:w/width*100+"%",height:h/paper.height*100+"%",minHeight:44,fontSize:16,color:"#17283a",background:"white",border:"2px solid #2563eb",userSelect:"text"}}
+    onClick={e=>e.stopPropagation()} onBlur={e=>{if(e.currentTarget.value!==a.text)update({text:e.currentTarget.value},[a.id]);write("")}}
+    onKeyDown={e=>{if(e.key==="Escape"){e.currentTarget.value=a.text;e.currentTarget.blur()}else if(e.key==="Enter"&&!e.shiftKey)e.currentTarget.blur()}}/>;
    const on=ids.includes(b.id)&&(!isTable||ids.length>1||!contextual);
    return <React.Fragment key={i}><button type="button" aria-label={kinds[b.type]+" "+b.text} className={"ps-hit "+(on?"ps-picked":"")+(a.locked||multi?" ps-fixed":"")} style={{touchAction:index!=null?"pan-x pan-y":undefined,outline:mesh&&index!=null&&!on?"1px dashed #64748b80":undefined,top:y/paper.height*100+"%",left:x/width*100+"%",width:w/width*100+"%",height:h/paper.height*100+"%",transform:b.angle?"rotate("+b.angle+"deg)":""}}
-   onPointerDown={e=>{if(!tables.includes(a.type))drag(e,a)}} onClick={()=>{if(!suppress.current)choose(a,index,line)}}/>
+   onPointerDown={e=>{if(!tables.includes(a.type))drag(e,a)}} onClick={()=>{if(!suppress.current){if(on&&!multi&&!a.locked&&a.type==="text")write(a.id);else choose(a,index,line)}}}/>
    </React.Fragment>
  })}
  {selected&&box&&!multi&&(!isTable||ids.length>1)&&!["تنسيق الخلية","تنسيق الصف","تنسيق العمود"].includes(contextual?context:"")&&<div className="ps-outline" style={{left:100*box.x/width+"%",top:100*box.y/paper.height+"%",width:100*box.w/width+"%",height:100*box.h/paper.height+"%",transform:"rotate("+(ids.length===1?selected.angle:0)+"deg)"}}>

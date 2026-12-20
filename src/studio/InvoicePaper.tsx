@@ -43,11 +43,18 @@ export default function InvoicePaper({design,doc,settings,editing,rows,selected,
    oldIds.current=new Set(rows.map(r=>r.id));
    if(editing&&idx>=0)open(idx,"details");
  },[editing,rows.map(r=>r.id).join("|")]);
- useLayoutEffect(()=>{if(focus){input.current?.focus();input.current?.select()}},[focus]);
+ useLayoutEffect(()=>{if(focus){input.current?.focus();input.current?.select()}},[focus,page]);
  const button="rounded-lg border bg-white px-3 py-2 text-sm font-bold text-blue-900";
  const field=focus?.field??"details";
  const numeric=field!=="details"&&field!=="unit";
  const fields:Field[]=allowAmount?["details","quantity","unit","unitPrice","total"]:["details","quantity","unit","unitPrice"];
+ const cell=editing&&!multi&&focus&&p?.boxes.find(b=>b.b.type==="table"&&!b.head&&b.row===active&&b.index!=null&&fieldFor(b.index,source(b.b,colDoc).headers[b.index])===field);
+ function fieldFor(j:number,label:string):Field|undefined{
+  return j===0?"details":j===1?"quantity":j===colDoc.headers.length-1?"total":j===colDoc.headers.length-2?"unitPrice":label==="الوحدة"?"unit":undefined
+ }
+ const editor=<input ref={input} aria-label={labels[field]} inputMode={numeric?"decimal":"text"} value={draft} className="min-w-0 flex-1 rounded-lg border bg-white p-2 text-base" dir={numeric?"ltr":"rtl"}
+      onChange={e=>{const v=numeric?clean(e.target.value):e.target.value;if(numeric&&(!/^\d*\.?\d*$/.test(v)||!Number.isFinite(Number(v||0))))return;setDraft(v);change(active,field,v)}}
+      onKeyDown={e=>{if(e.key==="Enter"){e.preventDefault();const next=fields[fields.indexOf(field)+1];if(next)open(active,next);else focusCell(null)}}}/>;
  return <div dir="rtl" className="space-y-2 rounded-xl bg-white p-2 shadow-sm">
  {editing&&<div className="flex flex-wrap items-center gap-2 no-print">
    <button type="button" disabled={multi} className={button} onClick={add}>＋ بند</button>
@@ -66,12 +73,12 @@ export default function InvoicePaper({design,doc,settings,editing,rows,selected,
  {problem&&<p role="alert">{problem}</p>}
  {result?.warnings.map(w=><p key={w} role="alert">{w}</p>)}
  {p&&<div className="relative mx-auto w-full" style={{aspectRatio:p.width+"/"+p.height,maxWidth:900}}>
-   <Sheet d={design} settings={settings} page={p} index={index} count={pages.length}/>
-   {(editing||inspect)&&p.boxes.map((b,n)=>{
+   <Sheet d={design} settings={settings} page={p} index={index} count={pages.length} inspect={editing?undefined:inspect}/>
+   {cell&&<div className="absolute z-20 flex no-print" style={{left:Math.min(68,cell.x/p.width*100)+"%",top:cell.y/p.height*100+"%",width:Math.max(32,cell.w/p.width*100)+"%",minHeight:38,height:cell.h/p.height*100+"%"}}>{editor}</div>}
+   {editing&&p.boxes.map((b,n)=>{
      if(b.b.type!=="table"||b.head||b.row==null||b.index==null||!rows[b.row])return null;
      const i=b.row,j=b.index;
-     const f:Field=j===0?"details":j===1?"quantity":j===colDoc.headers.length-1?"total":j===colDoc.headers.length-2?"unitPrice":
-       source(b.b,colDoc).headers[j]==="الوحدة"?"unit":"details";
+     const f=fieldFor(j,source(b.b,colDoc).headers[j])??"details";
      return <button key={n} type="button" aria-label={labels[f]+" "+(i+1)} className="absolute no-print"
       style={{left:b.x/p.width*100+"%",top:b.y/p.height*100+"%",width:b.w/p.width*100+"%",height:b.h/p.height*100+"%",
         background:editing&&(multi?checked?.includes(rows[i].id):i===selected)?"#2563eb16":"transparent",boxShadow:editing&&i===active&&f===field?"inset 0 0 0 2px #2563eb":undefined}}
@@ -83,9 +90,7 @@ export default function InvoicePaper({design,doc,settings,editing,rows,selected,
  {editing&&!multi&&active>=0&&focus&&<div className="sticky bottom-1 z-30 space-y-2 rounded-xl border border-blue-200 bg-blue-50 p-2 shadow-lg no-print">
    <div className="flex flex-wrap gap-1">{fields.map(k=><button key={k} type="button" className="rounded-lg px-2 py-1 text-xs font-bold" style={{background:k===field?"#1e40af":"white",color:k===field?"white":"#172554"}} onClick={()=>open(active,k)}>{labels[k]}</button>)}</div>
    <div className="flex items-center gap-2"><b>{active+1}</b>
-    <input ref={input} aria-label={labels[field]} inputMode={numeric?"decimal":"text"} value={draft} className="min-w-0 flex-1 rounded-lg border bg-white p-2 text-base" dir={numeric?"ltr":"rtl"}
-      onChange={e=>{const v=numeric?clean(e.target.value):e.target.value;if(numeric&&(!/^\d*\.?\d*$/.test(v)||!Number.isFinite(Number(v||0))))return;setDraft(v);change(active,field,v)}}
-      onKeyDown={e=>{if(e.key==="Enter"){e.preventDefault();const next=fields[fields.indexOf(field)+1];if(next)open(active,next);else focusCell(null)}}}/>
+    {!cell&&editor}
     <button className={button} type="button" onClick={()=>focusCell(null)}>تم</button>
    </div>
  </div>}

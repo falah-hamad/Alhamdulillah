@@ -86,7 +86,7 @@ function code(ctx:CanvasRenderingContext2D,value:string,w:number,h:number,qr:boo
 export function plan(d:Design,doc:Doc,s:SystemSettings){
  return layout(d,doc,s,document.createElement("canvas").getContext("2d")!)
 }
-export async function paint(d:Design,p:Paper,s:SystemSettings,index:number,total:number,quality=4){
+export async function paint(d:Design,p:Paper,s:SystemSettings,index:number,total:number,quality=4,artOnly=false){
  const {width:w,height:h}=p,c=document.createElement("canvas");
  const scale=Math.min(quality,8000/h,Math.sqrt(12000000/(w*h)));
  c.width=Math.round(w*scale);c.height=Math.round(h*scale);
@@ -174,7 +174,7 @@ export async function paint(d:Design,p:Paper,s:SystemSettings,index:number,total
      if(b.type==="arrow"){ctx.lineTo(width-3,height/2-2);ctx.moveTo(width,height/2);ctx.lineTo(width-3,height/2+2)}
      ctx.stroke();
      if(b.borderStyle==="مزدوج"){ctx.beginPath();ctx.moveTo(0,height/2+1);ctx.lineTo(width,height/2+1);ctx.stroke()}
-   }else if(!["ellipse","rect"].includes(b.type)){
+   }else if(!artOnly&&!["ellipse","rect"].includes(b.type)){
      ctx.font=font(b,d);ctx.direction=b.dir==="ltr"?"ltr":"rtl";ctx.textBaseline="middle";
      const ink=d.ink?"#111":b.color||(b.heading?"white":"#17283a");
      const align=b.align==="justify"?"right":b.align;
@@ -203,7 +203,7 @@ export async function paint(d:Design,p:Paper,s:SystemSettings,index:number,total
  }
  drawBorders(ctx,p.boxes);
  if(d.waterFront)await water();
- if(d.pageNumbers){ctx.font="3px Arial";ctx.textAlign="center";ctx.fillStyle=d.numberColor||"#4e5966";ctx.fillText((index+1)+" / "+total,w/2,h-d.bottom-1)}
+ if(!artOnly&&d.pageNumbers){ctx.font="3px Arial";ctx.textAlign="center";ctx.fillStyle=d.numberColor||"#4e5966";ctx.fillText((index+1)+" / "+total,w/2,h-d.bottom-1)}
  if(d.gray){
   const pixels=ctx.getImageData(0,0,c.width,c.height),a=pixels.data;
   for(let i=0;i<a.length;i+=4)a[i]=a[i+1]=a[i+2]=Math.round(.299*a[i]+.587*a[i+1]+.114*a[i+2]);
@@ -223,32 +223,32 @@ export async function output(d:Design,doc:Doc,s:SystemSettings,mode:Output,range
  }));
  if(!ids.length||!Number.isInteger(copies)||copies<1||copies>10)throw Error("راجع أرقام الصفحات والنسخ");
  const name=(doc.reference ? `${doc.title} ${doc.reference}` : doc.title).replace(/[^\p{L}0-9 _-]/gu,"").slice(0,80)||"Master";
- const first=pages[ids[0]],size=(p:Paper)=>p.width>p.height?"landscape" as const:"portrait" as const;
- const {jsPDF}=await import("jspdf");
- const pdf=new jsPDF({unit:"mm",format:[first.width,first.height],orientation:size(first),compress:true});
- let html='<html><head><style>@page{size:'+first.width+'mm '+first.height+'mm;margin:0}body{margin:0}img{display:block;max-width:100%;break-after:page}img:last-child{break-after:auto}</style></head><body>';
- let count=0;
- for(const i of ids){
-  const page=pages[i],canvas=await paint(d,page,s,i,pages.length,9);
-  if(mode==="png"){const blob=await new Promise<Blob|null>(res=>canvas.toBlob(res));if(blob)download(blob,name+"-"+(i+1)+".png");continue}
-  const url=canvas.toDataURL("image/jpeg",.97);
-  for(let copy=0;copy<copies;copy++){
-    if(mode==="print")html+='<img style="width:'+page.width+'mm;height:'+page.height+'mm" src="'+url+'">';
-    else {if(count++)pdf.addPage([page.width,page.height],size(page));pdf.addImage(url,"JPEG",0,0,page.width,page.height,"p"+i)}
+ if(mode==="png"){
+  for(const i of ids){
+   const c=await paint(d,pages[i],s,i,pages.length,9);
+   const blob=await new Promise<Blob|null>(res=>c.toBlob(res));
+   if(blob)download(blob,name+"-"+(i+1)+".png");
+   c.width=0
   }
-  canvas.width=0
+  return
  }
- if(mode==="png")return;
- if(mode==="print"){
-  html+="</body></html>";
+ const {documentHtml}=await import("./printDocument");
+ const html=await documentHtml(d,pages,ids,copies,(p,i)=>paint(d,p,s,i,pages.length,6,true));
+ async function printText(){
   if(Capacitor.isNativePlatform())return native.printHtml({title:name,html});
   const f=document.createElement("iframe");f.style.cssText="position:fixed;bottom:0;width:1px;height:1px;border:0";
-  f.onload=async()=>{await Promise.all(Array.from(f.contentDocument!.images).map(img=>img.decode()));f.contentWindow?.print();setTimeout(()=>f.remove(),60000)};
-  f.srcdoc=html;document.body.appendChild(f);return
+  f.onload=async()=>{await f.contentDocument?.fonts.ready;f.contentWindow?.print();setTimeout(()=>f.remove(),60000)};
+  f.srcdoc=html;document.body.appendChild(f)
  }
- const blob=pdf.output("blob"),fileName=name+".pdf";
+ if(mode==="print")return printText();
+ if(!navigator.onLine||html.length>3000000)return printText();
+ const {getFunctions,httpsCallable}=await import("firebase/functions");
+ const render=httpsCallable<{html:string;title:string;baseUrl:string},{base64:string}>(getFunctions(),"generatePdfFromHtml",{timeout:120000});
+ const base64=await render({html,title:name,baseUrl:"https://gen-lang-client-0628217852.web.app"}).then(r=>r.data.base64).catch(()=>"");
+ if(!base64?.startsWith("JVBER"))return printText();
+ const fileName=name+".pdf",blob=new Blob([Uint8Array.from(atob(base64),v=>v.charCodeAt(0))],{type:"application/pdf"});
  const file=new File([blob],fileName,{type:"application/pdf"});
  if(mode==="share"&&navigator.canShare?.({files:[file]}))return navigator.share({files:[file]});
- if(Capacitor.isNativePlatform())await native.savePdfBase64({base64:pdf.output("datauristring").split(",")[1],fileName});
- else download(blob,fileName);
+ if(Capacitor.isNativePlatform())await native.savePdfBase64({base64,fileName});
+ else download(blob,fileName)
 }
