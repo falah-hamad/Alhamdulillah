@@ -5,7 +5,7 @@ import {sale} from "../studio/model";
 import "./invoiceHub.css";
 import React, { useState } from "react";
 import {
-  FileText,
+  FileText, ChevronDown, ChevronLeft, ChevronRight, ExternalLink,
   Search,
   Printer,
   Trash2,
@@ -93,6 +93,20 @@ export default function InvoicesView({
   const [showTools,setShowTools] = useState(false);
   const [hideEmpty,setHideEmpty] = useState(false);
   const [page,setPage] = useState(1);
+  const [expanded,setExpanded]=useState<string|null>(null);
+  React.useEffect(()=>setExpanded(null),[page,customerQuery,dateFilter,paymentStatus,hideEmpty,order]);
+  async function printRow(inv:Invoice){
+    if(isPrinting)return;
+    const snapshot=resolvedInvoicePrint(inv,settings);
+    if(!snapshot?.design){openPreview(inv.id);return}
+    setIsPrinting(true);
+    try{
+      await output(snapshot.design,sale(inv,customers?.find(c=>c.id===inv.customerId),products),invoicePrintSettings(snapshot,settings),"print")
+    }catch{
+      openPreview(inv.id);
+      alert("تعذرت الطباعة المباشرة. راجع المعاينة أو اختر حفظ PDF.")
+    }finally{setIsPrinting(false)}
+  }
   const [actionInvoice,setActionInvoice] = useState<Invoice|null>(null);
   const actionsRef = React.useRef<HTMLDialogElement>(null);
   const listRef = React.useRef<HTMLDivElement>(null);
@@ -165,7 +179,7 @@ export default function InvoicesView({
     <div>
       <section className="invoice-hub no-print" dir="rtl">
         <header className="ih-title">
-          <h1>سجل الفواتير <small aria-live="polite">{formatThousands(visible.length)}{isFilteringActive && " من " + formatThousands(invoices.length)}</small></h1>
+          <h1>إدارة الفواتير <small aria-live="polite">{formatThousands(visible.length)}{isFilteringActive && " من " + formatThousands(invoices.length)}</small></h1>
           <button className="ih-create" onClick={onCreate}><Plus size={19}/> فاتورة جديدة</button>
         </header>
         <div className="ih-summary">
@@ -210,43 +224,50 @@ export default function InvoicesView({
             {invoices.length ? "لا توجد فواتير مطابقة" : "لا توجد فواتير بعد"}
             {isFilteringActive && <button onClick={handleResetFilters}>عرض الكل</button>}
           </div> : <>
+            <div className={"ih-register"+(visible.slice(first,first+30).some(r=>[r.sales,r.paid,r.remaining].some(v=>formatThousands(v).length>10))?" ih-big-values":"")}>
             <div className="ih-line ih-head" aria-hidden="true">
-              <span>العميل والفاتورة</span><span>تاريخ الإصدار</span>
-              <span>المجموع</span><span>المسدّد</span><span>المتبقي</span><span>الحالة</span><span>الإجراءات</span>
+              <span>العميل والفاتورة</span><span>الإجمالي</span><span>المسدّد</span><span>المتبقي</span>
             </div>
             {visible.slice(first,first+30).map(({inv,sales,paid,remaining,empty,overdue,days})=>{
               const status = empty ? "empty" : !remaining ? "paid" : overdue ? "late" : "open";
               const label = empty ? "كشف فارغ" : !remaining ? "مسدّدة" : overdue ? "متأخرة" : paid>0 ? "جزئية" : "غير مسدّدة";
-              const preview = ()=>openPreview(inv.id);
-              const ledger = ()=>onSelectInvoiceForLedger(inv.customerId, inv.id);
-              return <article className="ih-line ih-row" key={inv.id}>
-                <button className="ih-client" title="معاينة الفاتورة" onClick={preview}>
-                  <b>{inv.customerName}</b><bdi dir="ltr">{inv.invoiceNumber}</bdi>
-                  {inv.pos && <small>نقاط البيع · {inv.pos.terminal}</small>}
+              const open=expanded===inv.id;
+              return <article className={"ih-row"+(open?" ih-expanded":"")} key={inv.id}>
+                <button type="button" className="ih-line ih-toggle" aria-expanded={open}
+                  onClick={()=>setExpanded(open?null:inv.id)}>
+                  <span className="ih-client">
+                    <span className="ih-state"><b>{inv.customerName}</b><span className={status}>{label}</span></span>
+                    <bdi dir="ltr">{inv.invoiceNumber}</bdi>
+                    <bdi dir="ltr">{inv.date}</bdi>
+                  </span>
+                  {cards.map(({label,tone},i)=>{
+                    const amount=[sales,paid,remaining][i],value=formatThousands(amount);
+                    return <span className={"ih-sum "+(amount?tone:"zero")} key={tone}>
+                      <bdi dir="ltr" aria-label={(i===0?"الإجمالي":label)+" "+value+" "+settings.currency}>{value}</bdi>
+                    </span>
+                  })}
+                  <ChevronDown size={19} aria-hidden="true"/>
                 </button>
-                <span className="ih-date"><bdi dir="ltr">{inv.date}</bdi>
-                  {inv.dueDate && <small>استحقاق <bdi dir="ltr">{inv.dueDate}</bdi></small>}
-                </span>
-                {cards.map(({label,tone},i)=>{
-                  const amount=[sales,paid,remaining][i];
-                  return <div className={"ih-sum "+(amount?tone:"zero")} key={tone}>
-                    <small>{i===0?"المجموع":label}</small>
-                    <bdi dir="ltr" className={formatThousands(amount).length>10?"ih-long":""} aria-label={(i===0?"المجموع":label)+" "+formatThousands(amount)+" "+settings.currency}>{formatThousands(amount)}</bdi>
+                {open&&<>
+                  {(inv.pos||inv.dueDate||overdue)&&<div className="ih-details">
+                    {inv.pos&&<span>نقاط البيع · {inv.pos.terminal}</span>}
+                    {inv.dueDate&&<span>استحقاق <bdi dir="ltr">{inv.dueDate}</bdi></span>}
+                    {overdue&&<span className="owed">تأخير {days} يوم</span>}
+                  </div>}
+                  <div className="ih-actions">
+                    <button onClick={()=>openPreview(inv.id)}><ExternalLink size={18}/>فتح الفاتورة</button>
+                    <button disabled={isPrinting} onClick={()=>void printRow(inv)}><Printer size={18}/>طباعة</button>
+                    <button onClick={()=>onSelectInvoiceForLedger(inv.customerId,inv.id)}><BookOpen size={18}/>الدفتر</button>
+                    <button onClick={()=>{setActionInvoice(inv);actionsRef.current?.showModal()}}><MoreHorizontal size={19}/>المزيد</button>
                   </div>
-                })}
-                <div className="ih-state"><span className={status}>{label}</span>{overdue && <small>{days} يوم</small>}</div>
-                <div className="ih-actions">
-                  <button onClick={preview} title="معاينة وطباعة الوصل" aria-label={"طباعة "+inv.invoiceNumber}><Printer size={18}/><span>الطباعة</span></button>
-                  <button onClick={ledger} title="فتح الدفتر" aria-label={"فتح دفتر "+inv.customerName}><BookOpen size={18}/><span>الدفتر</span></button>
-                  <button className="ih-more" aria-label={"المزيد "+inv.invoiceNumber} title="خيارات الفاتورة"
-                    onClick={()=>{setActionInvoice(inv);actionsRef.current?.showModal()}}><MoreHorizontal size={20}/></button>
-                </div>
+                </>}
               </article>
             })}
+            </div>
             {pages>1 && <footer className="ih-pager">
-              <button disabled={current===1} onClick={()=>turn(current-1)}>السابق</button>
-              <span>صفحة {current} من {pages}</span>
-              <button disabled={current===pages} onClick={()=>turn(current+1)}>التالي</button>
+              <button disabled={current===1} onClick={()=>turn(current-1)}><ChevronRight size={16}/>السابق</button>
+              <span><b aria-current="page">{current}</b> من {pages}</span>
+              <button disabled={current===pages} onClick={()=>turn(current+1)}>التالي<ChevronLeft size={16}/></button>
             </footer>}
           </>}
         </div>
