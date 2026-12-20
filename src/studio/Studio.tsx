@@ -1,7 +1,8 @@
+import BorderPalette from "./BorderPalette";
 import {ArrowRight} from "lucide-react";
 import {selectionKeys,selectCells} from "./tableSelection";
 import TableHandles from "./TableHandles";
-import {pattern,edges,styles,resizeColumns,type Stroke,type Region} from "./tableEditing";
+import {pattern,styles,resizeColumns,type Stroke,type Region} from "./tableEditing";
 import LedgerColorPicker from "../components/LedgerColorPicker";
 import { templateDesign,isInvoiceKind,savePrintDesign } from "./invoiceDesign";
 import {bounds,translate,handles,resizeBox,units,contexts,type Rect} from "./geometry";
@@ -210,7 +211,7 @@ export default function Studio({kind,settings,account,initial,documents,docId,cl
     case "الصفوف":return <>{bn("الارتفاع","row",2)}{bn("أقل عدد","minimum",0,200,1)}{custom}</>;
     case "الخلايا":return <>{picker}{bn("الحشو","pad",0,12)}{list("محاذاة",columnData.align,["right","center","left"],align=>changeCol({align}))}{custom}{custom&&input("دمج (صف، عمود، عرض، ارتفاع)",a.merge,v=>update({merge:v}))}</>;
     case "رأس الجدول":return <>{bp("إظهار الرأس","header")}{bc("لون الرأس","headColor")}{bc("نص الرأس","headTextColor")}{bn("الارتفاع","headerHeight",2)}{bp("تكرار","repeatHeader")}</>;
-    case "حدود الجدول":return <>{list("الحدود",a.rules,["كاملة","أفقية","عمودية","بدون"],rules=>update({rules}))}{bc("اللون","stroke")}{bn("السماكة","line",.1,4,.1)}</>;
+    case "حدود الجدول":return borderPicker(a);
     case "ألوان الجدول":return <>{bp("صفوف متناوبة","stripes")}{bc("لون الصفوف","stripeColor")}{bc("الرأس","headColor")}{picker}{color("خلفية العمود",columnData.fill,fill=>changeCol({fill}))}</>;
     case "تمدد الجدول":return <>{bp("التفاف النص","wrap")}{bn("ارتفاع الصف","row",1)}{position}</>;
     case "تعدد الصفحات":return <>{bp("تكرار العناوين","repeatHeader")}{dp("ترحيل مجموع العمود الأخير","carry")}</>;
@@ -458,7 +459,7 @@ export default function Studio({kind,settings,account,initial,documents,docId,cl
  const [rows,setRows]=useState(3),[cols,setCols]=useState(3),[tableOpen,showTable]=useState(false);
  const [clipboard,copyBlocks]=useState<Block[]>([]);
  const picked=d.blocks.filter(a=>ids.includes(a.id));
- const contextTabs=isTable&&picked.length===1?["تصميم الجدول","تخطيط الجدول"]:contexts(selected,picked.length),context=contextTabs.includes(tool)?tool:contextTabs[0];
+ const contextTabs=isTable&&picked.length===1?["تصميم الجدول","تخطيط الجدول"]:picked.length===1&&selected&&["text","field"].includes(selected.type)?[...contexts(selected,1),"تنسيق مربع النص"]:contexts(selected,picked.length),context=contextTabs.includes(tool)?tool:contextTabs[0];
  const contextual=panel==="context"&&!!context;
  const activeTab=contextual?context:panel==="all"?"":tab;
  const textOnly=picked.length>0&&picked.every(a=>a.type==="text"||a.type==="field");
@@ -495,10 +496,9 @@ export default function Studio({kind,settings,account,initial,documents,docId,cl
   {group("الخط",<>{list("نوع الخط",selected.font,["",...fonts],font=>update({font}))}{bn("الحجم","size",4,100,1)}
     {button("تكبير",()=>update({size:Math.min(100,selected.size+1)}))}
     {button("تصغير",()=>update({size:Math.max(4,selected.size-1)}))}</>)}
-  {group("الألوان",<>{bc("النص","color")}{color("الخلفية",selected.bg||"",bg=>update({bg,heading:false}))}
-   {bc("التمييز","highlight")}{button("شفاف",()=>update({bg:"",heading:false,highlight:""}))}</>)}
+  {group("الألوان",<>{bc("لون النص","color")}{bc("التمييز","highlight")}{button("مسح التمييز",()=>update({highlight:""}))}</>)}
   {group("نمط الخط",<>{bp("عريض","bold")}{bp("مائل","italic")}{bp("تسطير","underline")}{bp("شطب","strike")}</>)}
-  {border}
+  {ids.length>1&&border}
   {group("المحاذاة",<>{align}{button("ضبط",()=>update({align:"justify"}))}</>)}
   {ids.length===1&&group("المحتوى",fieldEdit)}
  </>;
@@ -592,28 +592,21 @@ export default function Studio({kind,settings,account,initial,documents,docId,cl
    {button("حذف عمود",()=>splice("col",j,1),false,body[0].length<=1)}
   </>
  }
+ function borderPicker(a:Block,diagonal=false){
+  return <div key={[a.id,scope,region.r,region.t,region.c,region.l].join(":")}><BorderPalette block={a} region={region} last={cell?.last??row} lastCol={cell?.lastCol??pos} scope={scope} diagonal={diagonal}
+    apply={(edge,off)=>{setMode("");update(pattern(a,region,edge,pen,off))}}/></div>
+ }
  function tablePanel(a:Block){
-  const boundary=(edge:string)=>{setMode("");update(pattern(a,region,edge,pen))};
   const design=context==="تصميم الجدول";
   const count=source(a,invoiceColumns(d.invoiceSchema,doc)).headers.length;
   const resizeRow=(h:number)=>update(row<0?{headerHeight:h}:{rowSizes:{...a.rowSizes,[row]:h}});
   return <>{design?<>{group("التظليل والخط",scopeTools(a))}
-   {group("الحدود",<>
-    {list("الحد","",["",...edges],v=>{if(v)boundary(v)})}
-    {button("قلم",()=>setMode(mode==="رسم"?"":"رسم"),mode==="رسم")}
-    {button("ممحاة",()=>setMode(mode==="مسح"?"":"مسح"),mode==="مسح")}
-    {toggle("شبكة إرشادية",mesh,setMesh)}
-    {button("إعادة ضبط الحدود",()=>update({linesGrid:[],rules:"كاملة"}))}
-   </>)}
-   {group("معاينة الحدود",<>
-    <div dir="ltr" style={{display:"grid",gridTemplateColumns:"repeat(3,31px)",gap:2}}>
-    {["قطري نازل","أعلى","قطري صاعد","يسار","الكل","يمين","بلا حدود","أسفل","الخارجية"].map((v,i)=><button key={v} aria-label={v} title={v} style={{minWidth:26,minHeight:20,padding:0,height:21,color:pen.color,background:"#eff6ff"}} onClick={()=>boundary(v)}>{["╲","▀","╱","▌","▦","▐","×","▄","□"][i]}</button>)}
-    </div>
-    {button("مسح ضلع",()=>setMode(mode==="مسح"?"":"مسح"),mode==="مسح")}
-   </>)}
+   {group("الحدود",borderPicker(a))}
+   {group("قطري",borderPicker(a,true))}
+   {group("ضبط الحدود",button("إعادة ضبط حدود الجدول",()=>update({linesGrid:[],rules:"كاملة"})))}
    {group("نمط القلم",<><LedgerColorPicker label="لون الخط" value={pen.color} defaultColor="#334155" onChange={color=>setPen({...pen,color})}/>
    {num("مم",pen.size,size=>setPen({...pen,size}),.1,4,.1)}{list("النمط",pen.style,["متصل","متقطع","منقط","مزدوج"],style=>setPen({...pen,style}))}
-   {button("تطبيق",()=>boundary("الكل"))}</>)}
+   {button("تطبيق",()=>update(pattern(a,region,"الكل",pen)))}</>)}
    {group("تمييز",<>
      {button("العمود الأول",()=>update({styles:{...a.styles,"col:0":{...cellStyle(),...a.styles?.["col:0"],bold:true,bg:a.stripeColor}}}))}
      {button("العمود الأخير",()=>update({styles:{...a.styles,["col:"+(count-1)]:{...cellStyle(),...a.styles?.["col:"+(count-1)],bold:true,bg:a.stripeColor}}}))}
@@ -654,16 +647,40 @@ export default function Studio({kind,settings,account,initial,documents,docId,cl
    {movement}
   </>}{selection}{editing}{arrows}</>
  }
+ function frameTools(a:Block){
+  const line=["line","arrow"].includes(a.type),box=!line&&a.type!=="ellipse";
+  const all="يمين يسار أعلى أسفل",none="#00000000";
+  const ink=a.stroke||(textOnly?"":d.accent),on=!!ink&&ink!==none&&a.edges!=="بدون";
+  const sides=on?(a.edges||all).split(" "):[];
+  const enable={stroke:on?ink:d.accent,edges:a.edges==="بدون"?all:a.edges};
+  return <>
+   {group("مظهر الإطار",<>
+    {!line&&color("التعبئة",a.heading?d.accent:a.bg,bg=>update({bg,heading:false}))}
+    {color("لون الحدود",on?ink:"",stroke=>update({...enable,stroke:stroke||none}))}
+   </>)}
+   {group("عرض الحد",<>
+    {num("مم",a.line,line=>update({...enable,line}),.05,5,.05)}
+    {[.15,.25,.5,.75,1,1.5,2].map(line=><button type="button" key={line} aria-pressed={on&&a.line===line} onClick={()=>update({...enable,line})}><span className="ps-stroke-sample" style={{borderTop:line*4+"px solid"}}/>{line}</button>)}
+   </>)}
+   {group("نمط الحد",Object.entries({"متصل":"solid","متقطع":"dashed","منقط":"dotted","مزدوج":"double"}).map(([borderStyle,style])=><button type="button" key={borderStyle} aria-pressed={on&&a.borderStyle===borderStyle} onClick={()=>update({...enable,borderStyle})}><span className="ps-stroke-sample" style={{borderTop:"4px "+style}}/>{borderStyle}</button>))}
+   {box&&group("الجوانب",<>
+    {button("الكل",()=>update({...enable,edges:all}),sides.length===4)}
+    {all.split(" ").map(side=>toggle(side,sides.includes(side),v=>update({...enable,edges:(v?[...sides,side]:sides.filter(x=>x!==side)).join(" ")||"بدون"})))}
+   </>)}
+   {box&&group("الزوايا",bn("نصف القطر مم","radius"))}
+  </>
+ }
  function contextTools(a:Block){
    if(picked.some(x=>x.locked))return <>{selection}{editing}</>;
    const single=ids.length===1;
    if(isTable&&single)return tablePanel(a);
+   const frameMode=single&&(context==="تنسيق مربع النص"||["line","arrow","rect","ellipse"].includes(a.type));
    const image=["image","signature","logo","stamp"].includes(a.type);
    return <>
-    {typography}
+    {frameMode?frameTools(a):typography}
     {image&&single&&group("الصورة",<>{upload("استبدال الصورة",src=>update({src}))}{list("تخطيط",a.fit,["احتواء","تمديد","تكرار"],fit=>update({fit}))}{align}</>)}
     {single&&["qr","barcode"].includes(a.type)&&group("المحتوى",fieldEdit)}
-    {!textOnly&&single&&!isTable&&border}
+    {!frameMode&&!textOnly&&single&&!isTable&&border}
     {movement}
     {selection}
     {textOnly&&<>
@@ -671,7 +688,7 @@ export default function Studio({kind,settings,account,initial,documents,docId,cl
       {group("الحشو الداخلي",(["padRight","padLeft","padTop","padBottom"] as const).map((k,i)=>num(["يمين","يسار","أعلى","أسفل"][i],a[k]>=0?a[k]:a.pad,n=>update({[k]:n}),0,50)))}
       {group("تنسيق سريع",controls("التنسيق","نسخ التنسيق"))}
     </>}
-    {single&&group("التأثيرات",<>{bp("ظل","shadow")}{selected?.shadow&&bc("لون الظل","shadowColor")}{!textOnly&&bc("الخلفية","bg")}{bn("المسافة التالية","gap")}{controls("الخصائص المتقدمة","الإظهار الشرطي")}</>)}
+    {single&&group("التأثيرات",<>{bp("ظل","shadow")}{selected?.shadow&&bc("لون الظل","shadowColor")}{!frameMode&&!textOnly&&bc("الخلفية","bg")}{num("الشفافية %",Math.round(100*(1-a.opacity)),v=>update({opacity:1-v/100}),0,100,1)}{bn("المسافة التالية","gap")}{controls("الخصائص المتقدمة","الإظهار الشرطي")}</>)}
     {!single&&group("المجموعة",<>{button("تجميع",()=>{update({group:uid()});multiple(false)})}{button("فك التجميع",()=>update({group:""}))}</>)}
     {editing}{single&&arrows}
    </>
@@ -788,12 +805,16 @@ export default function Studio({kind,settings,account,initial,documents,docId,cl
      {button("قلم",()=>setMode(mode==="رسم"?"":"رسم"),mode==="رسم")}
      {button("ممحاة",()=>setMode(mode==="مسح"?"":"مسح"),mode==="مسح")}
      {button("الشبكة",()=>setMesh(!mesh),mesh)}
-     {link("نمط القلم")}{link("معاينة الحدود")}
+     {link("نمط القلم")}{links("قطري","ضبط الحدود")}
     </>);
     pack("تنسيق",<>{link("التظليل والخط","الخط")}{links("ألوان الجدول","رأس الجدول","تمييز","نمطي")}</>)
    }else if(activeTab==="تخطيط الجدول"){
     tools.push(direct("المقاسات"));
     pack("بنية الجدول",<>{links("إدراج وحذف","دمج وتقسيم","توزيع","الأعمدة","الصفوف","الخلايا")}</>)
+   }else if(sections.has("مظهر الإطار")){
+    tools.push(direct("مظهر الإطار"));
+    pack("المخطط",<>{links("عرض الحد","نمط الحد","الجوانب","الزوايا","التأثيرات")}{button("بلا حدود",()=>update({stroke:"#00000000"}))}</>);
+    clipboardTools()
    }else if(textOnly){
     textButtons();
     pack("النص",<>{links("المحتوى","الخط","الألوان","المحاذاة","الإطار","التباعد")}</>);

@@ -40,3 +40,16 @@
  .ps-editor .ps-ribbon .ps-direct .ps-commands>:is(button,.ps-file){min-width:47px;padding-inline:4px}
  .ps-editor .ps-direct .ps-cluster {padding-inline:4px}
 }
+.ps-editor .ps-border-palette {display:flex;flex-direction:column;align-items:center;gap:2px}
+.ps-editor .ps-border-palette>div {display:grid;gap:4px 7px}
+.ps-editor .ps-commands .ps-border-palette button {
+ width:clamp(35px,10vw,46px);min-width:0;min-height:0;height:39px;padding:4px;
+ display:grid;place-items:center;border-radius:5px;border:1.5px solid transparent;background:white
+}
+.ps-editor .ps-commands .ps-border-palette button[aria-pressed=true]{border-color:#88bde6;background:#e0f0fc}
+.ps-editor .ps-commands .ps-border-palette button[aria-pressed=mixed]{border:1.5px dashed #79aede;background:#f4faff}
+.ps-editor .ps-commands .ps-border-palette button:disabled{opacity:.34}
+.ps-editor .ps-commands .ps-border-palette svg{width:100%;height:100%}
+.ps-editor .ps-border-palette small{font-size:11px;color:#174a77}
+.ps-editor .ps-detail .ps-cluster:has(.ps-border-palette)>small{display:none}
+.ps-editor .ps-commands .ps-stroke-sample{display:block;width:40px;height:0;border-color:#334155}

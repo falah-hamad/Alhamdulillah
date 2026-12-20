@@ -116,15 +116,18 @@ export async function paint(d:Design,p:Paper,s:SystemSettings,index:number,total
    if(b.borderStyle==="متقطع")ctx.setLineDash([2,1]);
    if(b.borderStyle==="منقط")ctx.setLineDash([.4,.8]);
    if(col===undefined&&(b.stroke||["rect","ellipse"].includes(b.type))&&!["line","arrow"].includes(b.type)){
-    if(!b.edges||b.edges==="يمين يسار أعلى أسفل"||b.type==="ellipse")ctx.stroke();
-    else{
+    const gap=Math.max(1,ctx.lineWidth*1.6);
+    const double=b.borderStyle==="مزدوج"&&Math.min(width,height)>gap*2;
+    for(const i of double?[0,gap]:[0]){
      ctx.beginPath();
-     for(const [key,x1,y1,x2,y2] of [["يمين",width,0,width,height],["يسار",0,0,0,height],["أعلى",0,0,width,0],["أسفل",0,height,width,height]] as const){
+     const w=width-i,h=height-i;
+     if(b.type==="ellipse")ctx.ellipse(width/2,height/2,width/2-i,height/2-i,0,0,Math.PI*2);
+     else if(!b.edges||b.edges.split(" ").length===4)ctx.roundRect(i,i,w-i,h-i,Math.max(0,b.radius-i));
+     else for(const [key,x1,y1,x2,y2] of [["يمين",w,i,w,h],["يسار",i,i,i,h],["أعلى",i,i,w,i],["أسفل",i,h,w,h]] as const){
       if(b.edges.includes(key)){ctx.moveTo(x1,y1);ctx.lineTo(x2,y2)}
      }
      ctx.stroke()
     }
-    if(b.borderStyle==="مزدوج"&&width>3&&height>3)ctx.strokeRect(1,1,width-2,height-2)
    }
    if(["logo","image","signature","stamp"].includes(b.type)){
      const src=b.src||s.logoUrl;if(src)await draw(src,width,height,b.fit,b.type==="logo"?b.align:"center")

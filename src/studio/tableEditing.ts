@@ -6,7 +6,7 @@ export type Rule=Region & Stroke & {edge:string;off:boolean};
 export const edges=["الكل","بلا حدود","الخارجية","الداخلية","أفقية داخلية","عمودية داخلية","أعلى","أسفل","يمين","يسار","قطري صاعد","قطري نازل"];
 export function pattern(b:Block,area:Region,edge:string,pen:Stroke,off=false){
  const rule={...area,...pen,edge,off:off||edge==="بلا حدود"};
- const history=(b.linesGrid||[]).filter(q=>!(q.r===area.r&&q.t===area.t&&q.c===area.c&&q.l===area.l&&(q.edge===edge||edge==="الكل"||edge==="بلا حدود")));
+ const history=(b.linesGrid||[]).filter(q=>!(q.r===area.r&&q.t===area.t&&q.c===area.c&&q.l===area.l&&(q.edge===edge||(edge==="الكل"&&!q.edge.startsWith("قطري")&&q.edge!=="بلا حدود")||edge==="بلا حدود")));
  return {linesGrid:[...history,rule]}
 }
 export function strokeFor(b:Block,row:number,pos:number,side:string,last:number,lastCol:number):Stroke|null{

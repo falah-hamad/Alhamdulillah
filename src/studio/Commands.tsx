@@ -5,7 +5,7 @@ import {tabNames,type Tab} from "./tabs";
 const actions:Record<string,typeof Type>={
  "قص":Scissors,"غامق":Bold,"مائل":Italic,"تسطير":Underline,"تكرار":Copy,"أشكال":Shapes,"رموز":QrCode,"حقول":LayoutGrid,
  "جدول المواد":TableProperties,"الإجماليات":Receipt,"المؤسسة":Store,"الأطراف":Contact,"الفاتورة":FileText,"المالية":Wallet,"التسديدات":Wallet,
- "الأنماط":Table2,"التعبئة":PaintBucket,"الحدود":Grid2X2,"قلم":Pencil,"ممحاة":Eraser,"الشبكة":Grid3X3,"نمط القلم":Brush,"معاينة الحدود":Scan,
+ "الأنماط":Table2,"التعبئة":PaintBucket,"الحدود":Grid2X2,"قلم":Pencil,"ممحاة":Eraser,"الشبكة":Grid3X3,"نمط القلم":Brush,"قطري":ArrowUpLeft,"ضبط الحدود":Scan,"عرض الحد":Minus,"نمط الحد":Pencil,"الزوايا":Square,
  "ألوان الجدول":Palette,"تمييز":Paintbrush,"نمطي":Star,"الصفوف":Rows3,"الخلايا":Grid2X2,"إدراج وحذف":FilePlus,"دمج وتقسيم":Merge,
  "توزيع":ArrowLeftRight,"تعدد الصفحات":Copy,"تمدد الجدول":StretchHorizontal,"الحجم":Proportions,"تحريك":Move,"الترتيب":BringToFront,
  "الألوان":Palette,"المحتوى":NotebookPen,"المحاذاة":AlignRight,"الإطار":SquareDashed,"نمط الخط":Bold,"التباعد":StretchHorizontal,
