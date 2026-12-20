@@ -1,3 +1,4 @@
+import {resizeRail} from "./railResize";
 import {Move} from "lucide-react";
 import {covers,nearest} from "./tableSelection";
 import type {Region} from "./tableEditing";
@@ -6,9 +7,9 @@ import type {Block} from "./model";
 import type {Box,Paper} from "./layout";
 import {resizeColumns,pattern,type Stroke} from "./tableEditing";
 
-export default function TableHandles({b,paper,row,col,apply,pen,mode,hint,range,move,region,scope,resizing}:{
+export default function TableHandles({b,paper,row,col,apply,pen,mode,hint,range,move,region,scope,resizing,previewSize}:{
  b:Block;paper:Paper;row:number;col:number;apply:(v:Partial<Block>)=>void;pen:Stroke;mode:string;
- hint:(v:string)=>void;range:(start:Box,end:Box,axis:string)=>void;move:(e:React.PointerEvent<HTMLButtonElement>)=>void;region:Region;scope:string;resizing:boolean
+ hint:(v:string)=>void;range:(start:Box,end:Box,axis:string)=>void;move:(e:React.PointerEvent<HTMLButtonElement>)=>void;region:Region;scope:string;resizing:boolean;previewSize:(value?:Partial<Block>)=>void
 }){
  const cells=paper.boxes.filter(q=>q.b.id===b.id&&q.index!=null);
  if(!cells.length)return null;
@@ -91,14 +92,75 @@ export default function TableHandles({b,paper,row,col,apply,pen,mode,hint,range,
   };
   el.onpointercancel=el.onlostpointercapture=el.onpointerup=()=>{el.onpointermove=el.onpointerup=el.onpointercancel=el.onlostpointercapture=null}
  }
+ function resizeFromStrip(e:React.PointerEvent<HTMLButtonElement>,axis:string,target:Box){
+  if(!e.isPrimary||e.button!==0)return;
+  e.preventDefault();e.stopPropagation();
+  const surface=e.currentTarget.closest(".ps-paper") as HTMLElement;
+  if(surface.hasPointerCapture(e.pointerId))return;
+  const rect=surface.getBoundingClientRect(),vertical=axis==="صف";
+  surface.setPointerCapture(e.pointerId);
+  // A captured touch can dispatch its click to the paper instead of the strip.
+  const guard=(ev:MouseEvent)=>{if(ev.target===surface){ev.preventDefault();ev.stopPropagation()}};
+  surface.addEventListener("click",guard,true);
+  range(target,target,axis);
+  const line=byRow.get(target.row!)||[];
+  const start=vertical?e.clientY:e.clientX;
+  const scale=vertical?paper.height/rect.height:paper.width/rect.width;
+  let frame=0,pending:Partial<Block>|undefined,moved=false;
+  const change=(ev:PointerEvent)=>{
+   if(ev.pointerId!==e.pointerId)return;
+   const distance=(vertical?ev.clientY:ev.clientX)-start;
+   if(!moved&&Math.abs(distance)<3)return;
+   moved=true;
+   const result=resizeRail(b,columns,line,target,axis,distance*scale,Math.min(150,paper.height*.7));
+   if(!result)return;
+   pending=Math.abs(distance)<1?undefined:result.patch;
+   hint((vertical?"ارتفاع الصف ":"عرض العمود ")+result.mm.toFixed(1)+" مم");
+   if(!frame)frame=requestAnimationFrame(()=>{frame=0;previewSize(pending)});
+  };
+  const stop=(ev:PointerEvent)=>{
+   if(ev.pointerId!==e.pointerId)return;
+   if(ev.type==="pointerup")change(ev);
+   surface.removeEventListener("pointermove",change);
+   surface.removeEventListener("pointerup",stop);
+   surface.removeEventListener("pointercancel",stop);
+   surface.removeEventListener("lostpointercapture",stop);
+   setTimeout(()=>surface.removeEventListener("click",guard,true),0);
+   cancelAnimationFrame(frame);
+   previewSize(undefined);hint("");
+   if(ev.type==="pointerup"&&pending)apply(pending)
+  };
+  surface.addEventListener("pointermove",change);
+  surface.addEventListener("pointerup",stop);
+  surface.addEventListener("pointercancel",stop);
+  surface.addEventListener("lostpointercapture",stop);
+ }
+ function divider(q:Box,vertical:boolean){
+  const axis=vertical?"صف":"عمود";
+  const label=vertical?q.head?"ارتفاع رأس الجدول":"ارتفاع الصف "+(q.row!+1):"عرض العمود "+(q.pos!+1);
+  const on=scope===axis&&covers(region,q);
+  const next=columns[columns.indexOf(q)+1];
+  const lastSelected=!vertical&&!!next&&next===columns.at(-1)&&scope==="عمود"&&covers(region,next);
+  const active=on||lastSelected;
+  if(!vertical&&columns.length>1&&!next)return null;
+  const w=next?Math.min(q.w,next.w):q.w;
+  return <button type="button" key={label} aria-label={"سحب لتغيير "+label}
+    style={{...base,zIndex:17,border:0,background:"transparent",display:"grid",placeItems:"center",cursor:vertical?"row-resize":"col-resize",
+     ...(vertical?{left:px(left),top:py(q.y+q.h),transform:"translate(calc(-100% - 4px),-50%)",width:22,height:"min(14px,"+py(q.h*.48)+")"}:
+       {left:px(q.x+(columns.length===1?q.w:0)),top:py(top),transform:"translate(-50%,calc(-100% - 4px))",width:"min(18px,"+px(w*.48)+")",height:22})}}
+    onPointerDown={e=>resizeFromStrip(e,axis,lastSelected?next!:q)}
+    onClick={e=>e.stopPropagation()}>
+    <span style={{pointerEvents:"none",background:active?"#005aa7":"#6782a1",boxShadow:"0 0 0 1px white",borderRadius:4,width:vertical?15:3,height:vertical?3:15}}/>
+  </button>
+ }
  function strip(q:Box,axis:string){
   const vertical=axis==="صف",on=scope===axis&&covers(region,q);
   const label=vertical?q.head?"تحديد صف العناوين":"تحديد الصف "+(q.row!+1):"تحديد العمود "+(q.pos!+1);
-  return <button type="button" key={label} aria-label={label} aria-pressed={on} style={{...base,background:on?blue:"#f8fafc",color:on?"#fff":"#8496ab",
+  return <button type="button" key={label} aria-label={label} aria-pressed={on} style={{...base,cursor:on?(vertical?"row-resize":"col-resize"):"pointer",background:on?blue:"#f8fafc",color:on?"#fff":"#8496ab",
     ...(vertical?{left:px(left),transform:"translateX(calc(-100% - 4px))",top:py(q.y),width:22,height:py(q.h)}:
     {left:px(q.x),top:py(top),transform:"translateY(calc(-100% - 4px))",width:px(q.w),height:22})}}
-    onPointerDown={e=>stretch(e,axis,q,q)} onClick={e=>{e.stopPropagation();if(e.detail===0)range(q,q,axis)}}>
-    <span style={{display:"block",margin:"auto",opacity:.75,background:"currentColor",width:vertical?12:2,height:vertical?2:12}}/>
+    onPointerDown={e=>on?resizeFromStrip(e,axis,q):stretch(e,axis,q,q)} onClick={e=>{e.stopPropagation();if(e.detail===0)range(q,q,axis)}}>
+    {on&&<span style={{pointerEvents:"none",fontSize:13,fontWeight:700}}>{vertical?"↕":"↔"}</span>}
   </button>
  }
  function drop(start:boolean){
@@ -107,7 +169,7 @@ export default function TableHandles({b,paper,row,col,apply,pen,mode,hint,range,
   const x=axis==="صف"?(start?x1:x2):(start?x2:x1),y=start?y1:y2;
   const rowAxis=axis==="صف";
   return <button type="button" aria-label={start?"سحب بداية التحديد":"سحب نهاية التحديد"}
-    style={{...base,zIndex:15,top:axis==="عمود"&&start?"calc("+py(y)+" - 8px)":py(y),left:px(x),width:23,height:23,border:0,background:"transparent",
+    style={{...base,zIndex:15,top:axis==="عمود"&&start?"calc("+py(y)+" - 22px)":py(y),left:px(x),width:23,height:23,border:0,background:"transparent",
      transform:"translate("+(rowAxis?(start?"-100%":"0"):(start?"0":"-100%"))+","+(start?"-100%":"0")+")"}}
     onPointerDown={e=>stretch(e,axis,ref)} onClick={e=>e.stopPropagation()}>
     <span style={{display:"block",position:"absolute",width:17,height:17,background:"#00679d",boxShadow:"0 1px 3px #0002",
@@ -119,6 +181,8 @@ export default function TableHandles({b,paper,row,col,apply,pen,mode,hint,range,
  return <>
  {columns.map(c=>strip(c,"عمود"))}
  {rows.map(c=>strip(c,"صف"))}
+ {columns.map(c=>divider(c,false))}
+ {rows.map(c=>divider(c,true))}
  <div style={{...base,zIndex:10,pointerEvents:"none",left:px(x1),top:py(y1),width:px(x2-x1),height:py(y2-y1),background:"#2385cf25",border:"1px solid #1173bb"}}/>
  {scope!=="جدول"&&!resizing&&<>{drop(true)}{drop(false)}</>}
  {resizing&&<>

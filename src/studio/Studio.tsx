@@ -33,15 +33,15 @@ function NumberTool({v,min,max,step,fn}:{v:number;min:number;max:number;step:num
 const clone=(b:Block)=>({...b,id:uid(),group:""});
 const moneyFields=["الإجمالي","المسدّد","المتبقي","الصافي","قبل الخصم","الخصم","الكمية","عدد البنود","دفعة مقدمة"];
 function picture(src:string,alt:string){return src?<img src={src} alt={alt}/>:null}
-export function Sheet({d,settings,page,index,count}: {d:Design;settings:SystemSettings;page:Paper;index:number;count:number}){
+export function Sheet({d,settings,page,index,count,live=false}: {live?:boolean;d:Design;settings:SystemSettings;page:Paper;index:number;count:number}){
  const ref=useRef<HTMLCanvasElement>(null),[err,fail]=useState("");
  useEffect(()=>{let alive=true;
  const timer=setTimeout(()=>{document.fonts.ready.then(()=>paint(d,page,settings,index,count)).then(c=>{
    const target=ref.current;if(!target||!alive)return;
    target.width=c.width;target.height=c.height;target.getContext("2d")!.drawImage(c,0,0);fail("")
- }).catch(e=>{if(alive)fail(String(e))})},40);
+ }).catch(e=>{if(alive)fail(String(e))})},live?0:40);
  return ()=>{alive=false;clearTimeout(timer)}
- },[page,d,settings,index,count]);
+ },[page,d,settings,index,count,live]);
  return <><canvas ref={ref} style={{width:"100%",height:"100%",display:"block"}}/>{err&&<strong className="ps-error">{err}</strong>}</>
 }
 export default function Studio({kind,settings,account,initial,documents,docId,close,save}:Props){
@@ -795,7 +795,7 @@ export default function Studio({kind,settings,account,initial,documents,docId,cl
  </div>
  <div className="ps-viewport" style={{paddingInline:"max(30px,3vw)"}} onClick={e=>{if(e.currentTarget===e.target)dismiss()}} ref={area} onTouchMove={touch} onTouchEnd={()=>pinch.current=0}>
  {paper&&<div onClick={e=>{if(!(e.target as Element).closest?.("button")&&!suppress.current)dismiss()}} className={"ps-paper "+(ruler&&!preview?"ps-ruler":"")} style={{width:zoom+"%",maxWidth:Math.max(290,width*3.9)*zoom/100,aspectRatio:width+"/"+paper.height}}>
- <Sheet d={displayed} page={paper} settings={settings} index={pageNo} count={result.pages.length}/>
+ <Sheet live={!!tint} d={displayed} page={paper} settings={settings} index={pageNo} count={result.pages.length}/>
  {!preview&&<>
  {d.blocks.length===0&&<button className="ps-empty" onClick={()=>{nav("إدراج")}}><Plus/> إضافة أول عنصر</button>}
  {safe&&<div className="ps-guide" style={{top:d.top/paper.height*100+"%",bottom:d.bottom/paper.height*100+"%",left:d.left/width*100+"%",right:d.right/width*100+"%"}}/>}
@@ -814,7 +814,17 @@ export default function Studio({kind,settings,account,initial,documents,docId,cl
    <button aria-label="تدوير المحدد" className="ps-spin" onPointerDown={e=>drag(e,selected,"rotate")}><RotateCw/></button>
   </>}
  </div>}
- {contextual&&isTable&&selected&&!multi&&!selected.locked&&ids.length===1&&<TableHandles b={selected} paper={paper} row={row} col={col} pen={pen} hint={showMeasure} apply={v=>update(v)} mode={open?mode:""} scope={scope} region={region} resizing={open&&context==="تخطيط الجدول"} move={e=>drag(e,selected)} range={(a,b,axis)=>{
+ {contextual&&isTable&&selected&&!multi&&!selected.locked&&ids.length===1&&<TableHandles b={selected} paper={paper} row={row} col={col} pen={pen} previewSize={patch=>{
+    if(!patch){tryTint(null);return}
+    const next={...d,blocks:d.blocks.map(a=>a.id===selected.id?{...a,...patch}:a)};
+    try{if(plan(next,doc,settings).pages[pageNo])tryTint(next)}catch{}
+   }} hint={showMeasure} apply={v=>{
+    if(v.columns||v.rowSizes||v.headerHeight){
+     const next={...d,blocks:d.blocks.map(a=>a.id===selected.id?{...a,...v}:a)};
+     try{plan(next,doc,settings)}catch{status("الحجم أكبر من المساحة المتاحة للجدول");return}
+    }
+    update(v)
+   }} mode={open?mode:""} scope={scope} region={region} resizing={open&&context==="تخطيط الجدول"} move={e=>drag(e,selected)} range={(a,b,axis)=>{
     const next=selectCells(a,b,axis,firstRow);
     setScope(axis==="خلية"&&a!==b?"نطاق":axis);setRow(a.row!);pickCol(a.index!);setExtent(next);
    }}/>}
