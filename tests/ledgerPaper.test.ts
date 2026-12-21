@@ -1,0 +1,28 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import {buildSync} from "esbuild";
+import {createRequire} from "node:module";
+import React from "react";
+import {renderToStaticMarkup} from "react-dom/server";
+import {preset,sample} from "../src/studio/model";
+
+test("ledger renders without a focused cell in view, edit and multi-select",()=>{
+ const bundle=buildSync({entryPoints:["src/studio/InvoicePaper.tsx"],bundle:true,write:false,
+   platform:"node",packages:"external",loader:{".css":"empty"},jsx:"automatic"});
+ const mod={exports:{} as any};
+ new Function("require","module","exports",bundle.outputFiles[0].text)(createRequire(import.meta.url),mod,mod.exports);
+ const previous=globalThis.document;
+ try {
+   Object.assign(globalThis,{document:{createElement:()=>({getContext:()=>({measureText:(s:string)=>({width:s.length*5})})})}});
+   for(const [editing,multi] of [[false,false],[true,false],[true,true]]){
+     const html=renderToStaticMarkup(React.createElement(mod.exports.default,{
+       design:preset("sales"),doc:sample(),settings:{currency:"د.ع"},rows:[],selected:-1,editing,multi
+     }));
+     assert.match(html,/INV-1042/);
+     assert.doesNotMatch(html,/<input/);
+   }
+ } finally {
+   if(previous)globalThis.document=previous;
+   else Reflect.deleteProperty(globalThis,"document");
+ }
+});

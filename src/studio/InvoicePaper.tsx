@@ -50,11 +50,11 @@ export default function InvoicePaper({design,doc,settings,editing,rows,selected,
  const field=focus?.field??"details";
  const numeric=field!=="details"&&field!=="unit";
  const fields:Field[]=allowAmount?["details","quantity","unit","unitPrice","total"]:["details","quantity","unit","unitPrice"];
- const cell=editing&&!multi&&focus&&p?.boxes.find(b=>b.b.type==="table"&&!b.head&&b.row===active&&b.index!=null&&fieldFor(b.index,source(b.b,colDoc).headers[b.index])===field);
+ const cell=editing&&!multi&&focus ? p?.boxes.find(b=>b.b.type==="table"&&!b.head&&b.row===active&&b.index!=null&&fieldFor(b.index,source(b.b,colDoc).headers[b.index])===field) : undefined;
  function fieldFor(j:number,label:string):Field|undefined{
   return j===0?"details":j===1?"quantity":j===colDoc.headers.length-1?"total":j===colDoc.headers.length-2?"unitPrice":label==="الوحدة"?"unit":undefined
  }
- const editor=<input style={{fontFamily:cell?.b.font||design.font}} ref={input} aria-label={labels[field]} inputMode={numeric?"decimal":"text"} value={draft} className="min-w-0 flex-1 rounded-lg border bg-white p-2 text-base" dir={numeric?"ltr":"rtl"}
+ const editor=editing && !multi && focus && <input style={{fontFamily:cell?.b.font||design.font}} ref={input} aria-label={labels[field]} inputMode={numeric?"decimal":"text"} value={draft} className="min-w-0 flex-1 rounded-lg border bg-white p-2 text-base" dir={numeric?"ltr":"rtl"}
       onChange={e=>{const v=numeric?clean(e.target.value):e.target.value;if(numeric&&(!/^\d*\.?\d*$/.test(v)||!Number.isFinite(Number(v||0))))return;setDraft(v);change(active,field,v)}}
       onKeyDown={e=>{if(e.key==="Enter"){e.preventDefault();const next=fields[fields.indexOf(field)+1];if(next)open(active,next);else focusCell(null)}}}/>;
  return <div dir="rtl" className="space-y-2 rounded-xl bg-white p-2 shadow-sm">

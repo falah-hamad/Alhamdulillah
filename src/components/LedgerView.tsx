@@ -1963,6 +1963,13 @@ ${folderCustomers
   useLayoutEffect(() => {
     if (selectedCustomerId && selectedCustomer) {
       const custInvs = invoices.filter((inv) => inv.customerId === selectedCustomerId && !inv.isDeleted);
+      // Resolve the explicit invoice before the category filter can clear it on mount.
+      const requested = explicitInvoiceId && custInvs.find(inv=>inv.id===explicitInvoiceId);
+      if (requested) {
+        setActiveVerticalCategoryId(getVerticalCategoryId(requested));
+        if (selectedInvoiceId !== requested.id) setSelectedInvoiceId(requested.id);
+        return;
+      }
       if (custInvs.length > 0) {
         const isCategoryScoped = ledgerDisplayMode === "vertical" && activeVerticalCategoryId !== "__all__";
         const scopedInvoices = isCategoryScoped
@@ -1995,7 +2002,7 @@ ${folderCustomers
         setSelectedInvoiceId(newInv.id);
       }
     }
-  }, [selectedCustomerId, invoices, selectedInvoiceId, selectedCustomer, ledgerDisplayMode, activeVerticalCategoryId]);
+  }, [selectedCustomerId, invoices, selectedInvoiceId, selectedCustomer, ledgerDisplayMode, activeVerticalCategoryId, explicitInvoiceId]);
 
   // --- ADVANCED COMMERCIAL ACCOUNTING STATES ---
   const [invColumns, setInvColumns] = useState<{ id: string; label: string; type: string; width?: string }[]>([
