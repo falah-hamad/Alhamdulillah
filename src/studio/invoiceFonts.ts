@@ -27,9 +27,9 @@ export function usedFonts(d:Design){
  for(const b of d.blocks){
   if(b.hidden)continue;
   if(b.font)names.add(b.font);
-  for(const style of Object.values(b.styles||{}))if(style.font)names.add(style.font)
+  for(const style of Object.values(b.styles||{}))if(style?.font)names.add(style.font)
  }
- return [...names].filter(n=>Object.hasOwn(fontNames,n)).sort()
+ return [...names].filter(n=>Object.prototype.hasOwnProperty.call(fontNames,n)).sort()
 }
 export async function loadFonts(names:string[]){
  if(typeof document==="undefined"||!document.fonts?.load)return;

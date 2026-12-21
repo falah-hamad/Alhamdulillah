@@ -72,3 +72,18 @@ export function assertInvoicePrintFits(invoice: Omit<Invoice, "id" | "createdAt"
   if (new TextEncoder().encode(JSON.stringify(invoice)).byteLength > 880_000)
     throw Error("تصميم الطباعة مع بيانات الفاتورة أكبر من سعة الحفظ. قلّل حجم صور القالب ثم أعد المحاولة.");
 }
+
+// Keep recovery local to viewing. Never replace the stored invoice snapshot.
+export function resolveInvoiceView(invoice: Invoice | undefined, settings: SystemSettings, override = "") {
+  try {
+    const snapshot = resolvedInvoicePrint(invoice, settings, override);
+    if (!snapshot) return {snapshot:null, invalid:false};
+    const blocks = snapshot.design?.blocks;
+    if (Array.isArray(blocks) && blocks.length && blocks.every(b=>b && b.type)) {
+      return {snapshot, invalid:false};
+    }
+  } catch {
+    // Older templates may fail while constructing their blocks.
+  }
+  return {snapshot:null, invalid:true};
+}

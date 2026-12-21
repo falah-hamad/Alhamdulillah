@@ -1,4 +1,4 @@
-import { isInvoiceKind, resolvedInvoicePrint, invoicePrintSettings } from "../studio/invoiceDesign";
+import { isInvoiceKind, resolveInvoiceView, invoicePrintSettings } from "../studio/invoiceDesign";
 import Preview from "../studio/Preview";
 import {output} from "../studio/paint";
 import {sale} from "../studio/model";
@@ -36,6 +36,15 @@ import { formatThousands } from "../utils/numberFormatting";
 
 
 import type {Customer as PrintCustomer,Product as PrintProduct} from "../types";
+function InvoiceContent({children}:{children:()=>React.ReactElement}){return children()}
+
+class InvoiceGuard extends React.Component<{children:React.ReactNode;onFailure:()=>void},{failed:boolean}> {
+  state={failed:false};
+  static getDerivedStateFromError(){return {failed:true}}
+  componentDidCatch(){this.props.onFailure()}
+  render(){return this.state.failed?null:this.props.children}
+}
+
 interface InvoicesViewProps {
   customers?:PrintCustomer[];products?:PrintProduct[];
   onCreate: () => void;
@@ -58,7 +67,8 @@ export default function InvoicesView({
   const [previewInvoiceId, setPreviewInvoiceId] = useState<string | null>(null);
   const [designId,chooseDesign]=useState("");
   const designs=(settings.documentTemplates?.print||[]).filter(t=>!t.archived&&isInvoiceKind(t.documentKind));
-  const openPreview = (id: string) => { chooseDesign(""); setPreviewInvoiceId(id); };
+  const [failed,setFailed]=useState(false);
+  const openPreview = (id: string) => { setFailed(false); chooseDesign(""); setPreviewInvoiceId(id); };
   const [isPrinting, setIsPrinting] = useState(false);
   const [isExportingPDF, setIsExportingPDF] = useState(false);
   const [copiedInvoiceId, setCopiedInvoiceId] = useState<string | null>(null);
@@ -97,7 +107,7 @@ export default function InvoicesView({
   React.useEffect(()=>setExpanded(null),[page,customerQuery,dateFilter,paymentStatus,hideEmpty,order]);
   async function printRow(inv:Invoice){
     if(isPrinting)return;
-    const snapshot=resolvedInvoicePrint(inv,settings);
+    const {snapshot}=resolveInvoiceView(inv,settings);
     if(!snapshot?.design){openPreview(inv.id);return}
     setIsPrinting(true);
     try{
@@ -113,14 +123,18 @@ export default function InvoicesView({
   const isFilteringActive = Boolean(customerQuery.trim() || dateFilter || hideEmpty || paymentStatus !== "all");
   const tabs = [["all","الكل"],["remaining","عليها رصيد"],["overdue","متأخرة"],["paid","مسدّدة"]] as const;
   const query = customerQuery.trim().toLowerCase();
-  const records = React.useMemo(()=>invoices.map(inv=>{
+  const safeInvoices = React.useMemo(()=>invoices.map(inv=>({
+    ...inv, items:Array.isArray(inv.items)?inv.items.filter(Boolean):[],
+    installments:Array.isArray(inv.installments)?inv.installments.filter(Boolean):undefined
+  })),[invoices]);
+  const records = React.useMemo(()=>safeInvoices.map(inv=>{
     const totals=getInvoiceLedgerTotals(inv);
     const doc={...inv, remainingAmount:totals.remaining};
     const overdue=isInvoiceOverdue(doc);
     const empty=!totals.sales && !totals.paid && !(inv.items||[]).some(item=>
       !item.isSeparator&&!item.isRemainingRow&&(item.details?.trim()||item.total||item.sheetReference));
     return {inv,...totals,empty,overdue,days:overdue?getInvoiceOverdueDays(doc):0};
-  }),[invoices,new Date().toDateString()]);
+  }),[safeInvoices,new Date().toDateString()]);
   const matched=records.filter(({inv,empty})=>
     (!hideEmpty||!empty)&&(!dateFilter||inv.date.includes(dateFilter))&&
     (!query||inv.customerName.toLowerCase().includes(query)||inv.invoiceNumber.toLowerCase().includes(query)));
@@ -138,8 +152,9 @@ export default function InvoicesView({
     return (order==="old"?1:-1)*a.inv.date.localeCompare(b.inv.date);
   });
 
-  const previewInvoice = invoices.find((inv) => inv.id === previewInvoiceId);
-  const printSnapshot = React.useMemo(() => resolvedInvoicePrint(previewInvoice, settings, designId), [previewInvoice, settings, designId]);
+  const previewInvoice = safeInvoices.find((inv) => inv.id === previewInvoiceId);
+  const automatic = React.useMemo(()=>resolveInvoiceView(previewInvoice,settings),[previewInvoice,settings]);
+  const {snapshot:printSnapshot,invalid} = React.useMemo(()=>designId?resolveInvoiceView(previewInvoice,settings,designId):automatic,[automatic,previewInvoice,settings,designId]);
   const design = printSnapshot?.design;
   const printSettings = printSnapshot ? invoicePrintSettings(printSnapshot, settings) : settings;
   const previewTotals = previewInvoice ? getInvoiceLedgerTotals(previewInvoice) : null;
@@ -392,9 +407,10 @@ export default function InvoicesView({
               </div>
             </div>
 
-            {(!!designs.length || !!previewInvoice.printSnapshot)&&<label className="block p-3 no-print">قالب الطباعة <select className="rounded-lg border p-2" value={designId} onChange={e=>chooseDesign(e.target.value)}><option value="">تلقائي · {resolvedInvoicePrint(previewInvoice,settings)?.name||"الوصل الأصلي"}</option>{previewInvoice.printSnapshot && <option value="saved">تصميم الإصدار · {previewInvoice.printSnapshot.name}</option>}<option value="builtin">الوصل الأصلي</option>{designs.map(x=><option key={x.id} value={x.id}>{x.name}</option>)}</select></label>}
+            {(failed||invalid)&&<p role="alert" className="p-3 no-print">تعذّر عرض القالب. فتحنا الوصل الأصلي بدون تغيير بيانات الفاتورة.</p>}
+            {(!!designs.length || !!previewInvoice.printSnapshot)&&<label className="block p-3 no-print">قالب الطباعة <select className="rounded-lg border p-2" value={designId} onChange={e=>{setFailed(false);chooseDesign(e.target.value)}}><option value="">تلقائي · {automatic.snapshot?.name||"الوصل الأصلي"}</option>{previewInvoice.printSnapshot && <option value="saved">تصميم الإصدار · {previewInvoice.printSnapshot.name}</option>}<option value="builtin">الوصل الأصلي</option>{designs.map(x=><option key={x.id} value={x.id}>{x.name}</option>)}</select></label>}
             <div className="p-6 max-h-[75vh] overflow-y-auto">
-              {design?<Preview design={design} doc={sale(previewInvoice,customers?.find(c=>c.id===previewInvoice.customerId),products)} settings={printSettings}/>:<div
+              {design?<InvoiceGuard onFailure={()=>{setFailed(true);chooseDesign("builtin")}}><InvoiceContent>{()=> <Preview throwOnError design={design} doc={sale(previewInvoice,customers?.find(c=>c.id===previewInvoice.customerId),products)} settings={printSettings}/>}</InvoiceContent></InvoiceGuard>:<div
                 id="invoice-receipt-voucher"
                 className="invoice-receipt-voucher-printable bg-white border-2 border-slate-300 rounded-xl p-6 text-slate-800 space-y-5 relative"
               >

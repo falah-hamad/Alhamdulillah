@@ -14,7 +14,13 @@ export const palettes:Record<string,string>={"ماستر":"#1954ac","زمرد":"
 export const fonts=["Noto Sans Arabic","Cairo",...Object.keys(arabicFonts),"Arial","Tahoma","serif","monospace"];
 export const kinds={text:"نص",field:"حقل",table:"جدول البنود",custom:"جدول مخصص",totals:"الإجماليات",payments:"التسديدات",plan:"الأقساط",image:"صورة",logo:"الشعار",stamp:"ختم",signature:"توقيع",rect:"مستطيل",ellipse:"دائرة",line:"خط",arrow:"سهم",qr:"QR",barcode:"باركود",break:"فاصل صفحة"};
 export type ElementKind=keyof typeof kinds;
-export const uid=()=>crypto.randomUUID();
+export const uid=()=>{
+ if(typeof crypto.randomUUID==="function")return crypto.randomUUID();
+ const bytes=crypto.getRandomValues(new Uint8Array(16));
+ bytes[6]=(bytes[6]&15)|64;
+ bytes[8]=(bytes[8]&63)|128;
+ return Array.from(bytes,(v,i)=>([4,6,8,10].includes(i)?"-":"")+v.toString(16).padStart(2,"0")).join("");
+};
 export const column=()=>({order:-1,label:"",width:1,hidden:false,align:"center",color:"",fill:"",bold:false,size:0});
 export const cellStyle=():{vertical?:string;font?:string;bg:string;color:string;align:string;size:number;bold:boolean}=>({vertical:"",font:"",bg:"",color:"",align:"",size:0,bold:false});
 export function block(type:ElementKind,text="",placement="flow"){
@@ -166,7 +172,7 @@ export function parseDesign(raw:string):Design{
  const d=read(design(),data);
  const ids=new Set<string>();
  d.blocks=data.blocks.map((r:any)=>{
-   if(!r||!Object.hasOwn(kinds,r.type)||!r.id||typeof r.id!=="string"||ids.has(r.id))throw Error("عنصر غير صالح");
+   if(!r||!Object.prototype.hasOwnProperty.call(kinds,r.type)||!r.id||typeof r.id!=="string"||ids.has(r.id))throw Error("عنصر غير صالح");
    ids.add(r.id);const b=read(block(r.type),r);
    for(const [k,h] of Object.entries(r.rowSizes||{}))if(/^\d{1,6}$/.test(k)&&typeof h==="number"&&h>=1&&h<=500)b.rowSizes[k]=h;
    if(Array.isArray(r.linesGrid))b.linesGrid=r.linesGrid.filter((q:any)=>q&&[q.r,q.t,q.c,q.l].every(Number.isInteger)&&typeof q.edge==="string"&&typeof q.color==="string"&&q.size>0&&q.size<=6);
