@@ -23,6 +23,47 @@ function advance(start: string, every: number, unit: string) {
   return Number.isFinite(date.getTime()) && date.getUTCFullYear() <= 9999 ? iso(date) : "";
 }
 
+const units = [
+  ["days","يوم","أيام"],["weeks","أسبوع","أسابيع"],
+  ["months","شهر","أشهر"],["years","سنة","سنوات"]
+] as const;
+
+export function periodBetween(base:string, end:string, preferred:string) {
+  const start=new Date(base+"T00:00:00Z"), finish=new Date(end+"T00:00:00Z");
+  const days=(finish.getTime()-start.getTime())/86400000;
+  if(!Number.isFinite(days))return {every:"",unit:"days"};
+  const months=(finish.getUTCFullYear()-start.getUTCFullYear())*12+finish.getUTCMonth()-start.getUTCMonth();
+  const values:Record<string,number>={years:months/12,months,weeks:days/7,days};
+  for(const unit of [preferred,"years","months","weeks"]){
+    const n=values[unit];
+    if(Number.isInteger(n)&&n>0&&advance(base,n,unit)===end)return {every:String(n),unit};
+  }
+  return {every:String(days),unit:"days"};
+}
+
+function PeriodField({every,unit,change}:{every:string;unit:string;change:(every:string,unit:string)=>void}){
+  const n=Number(every);
+  const name=units.find(u=>u[0]===unit)??units[2];
+  return <div role="group" aria-label="فترة الاستحقاق" className="min-w-0">
+    <span>فترة الاستحقاق</span>
+    <div dir="rtl" className="mt-1 flex h-11 items-center gap-1 rounded-lg border border-slate-200 bg-white px-2 focus-within:border-blue-600 focus-within:ring-1 focus-within:ring-blue-600">
+      <input aria-label="عدد وحدات فترة الاستحقاق" type="text" inputMode="numeric" dir="ltr"
+        className="min-w-0 border-0 bg-transparent p-0 text-right outline-none focus:ring-0" style={{width:Math.max(1,every.length)+0.5+"ch"}}
+        value={every} onFocus={e=>e.currentTarget.select()} onChange={e=>{
+          const v=e.target.value.replace(/[٠-٩۰-۹]/g,d=>String(d.charCodeAt(0)&15));
+          if(/^\d{0,7}$/.test(v))change(v,unit);
+        }}/>
+      <div className="relative flex min-w-0 flex-1 items-center justify-between">
+        <span aria-hidden="true">{n%100>=3&&n%100<=10?name[2]:name[1]}</span>
+        <svg aria-hidden="true" width="14" height="14" viewBox="0 0 16 16" fill="none"><path d="M3 6l5 5 5-5" stroke="currentColor" strokeWidth="1.7"/></svg>
+        <select aria-label="وحدة فترة الاستحقاق" className="absolute inset-0 h-full w-full cursor-pointer opacity-0" value={unit} onChange={e=>change(e.target.value==="days"?every:Number(every)===0?"1":every,e.target.value)}>
+          {units.map(([id,label])=><option key={id} value={id}>{label}</option>)}
+        </select>
+      </div>
+    </div>
+  </div>;
+}
+
 export function buildInstallmentPlan(steps: Step[], mode: Mode | "stages", start: string, balance: number) {
   const rows: { amount: number; dueDate: string }[] = [];
   let previous = start;
@@ -30,7 +71,7 @@ export function buildInstallmentPlan(steps: Step[], mode: Mode | "stages", start
     const count = mode === "flexible" ? 1 : Number(item.count);
     const every = Number(item.every);
     if (!Number.isInteger(count) || count < 1 || rows.length + count > 60 ||
-        !Number.isInteger(every) || every < 1 || every > 3650) return [];
+        !item.every || !Number.isInteger(every) || every < 0 || (every===0 && mode!=="flexible")) return [];
     const first = item.date || advance(previous, every, item.unit);
     const unit = balance % 100 === 0 && balance >= count * 100 ? 100 : 1;
     const share = Math.floor(balance / (count * unit)) * unit;
@@ -62,10 +103,14 @@ export function InstallmentPlanEditor({ agreement, payments, invoiceTotal, disco
   const matching = savedRows?.length === open.length && savedRows?.every((row, i) =>
     row.amount === open[i].remaining && row.dueDate === open[i].dueDate) ? saved : undefined;
   const [down, setDown] = useState(String(agreement?.downPayment ?? 0));
-  const [start, setStart] = useState(matching?.start ?? today);
+  const initialUnit=agreement?.frequency==="weekly"?"weeks":"months";
+  const firstStep=matching?.mode==="simple"?matching.steps[0]:undefined;
+  const firstDate=firstStep?.date||open[0]?.dueDate;
+  const origin=firstDate?advance(firstDate,-Number(firstStep?.every||1),firstStep?.unit||initialUnit):today;
+  const [start,setStart]=useState(firstStep?.date?origin:matching?.start??origin);
   const [mode, setMode] = useState<Mode>(matching?.mode ?? (open.length ? "flexible" : "simple"));
   const [plans, setPlans] = useState<Record<Mode, Step[]>>({
-    simple: [{ ...step(open.length || 3), date: open[0]?.dueDate ?? today, unit: agreement?.frequency === "weekly" ? "weeks" : "months" }],
+    simple: [{ ...step(open.length || 3), date: open[0]?.dueDate ?? "", unit: agreement?.frequency === "weekly" ? "weeks" : "months" }],
     flexible: open.length ? open.map(row => ({ ...step(), amount: String(row.remaining), date: row.dueDate })) : [step(), step()],
     ...(matching ? { [matching.mode]: matching.steps } : {}),
   });
@@ -78,7 +123,7 @@ export function InstallmentPlanEditor({ agreement, payments, invoiceTotal, disco
   const balance = financed - paid;
   const rows = buildInstallmentPlan(steps, mode, start, balance);
   const difference = balance - rows.reduce((sum, row) => sum + cents(row.amount), 0);
-  const invalidDate = rows.some((row, i) => !row.dueDate || (i > 0 && row.dueDate < rows[i - 1].dueDate));
+  const invalidDate = !start || rows.some((row, i) => !row.dueDate || (i===0 && row.dueDate<start) || (i > 0 && row.dueDate < rows[i - 1].dueDate));
   const invalidAmount = rows.some(row => row.amount <= 0 || cents(row.amount) / 100 !== row.amount);
   const error = balance <= 0 || Number(down) < 0 || cents(Number(down)) / 100 !== Number(down) ? "تحقق من الرصيد والدفعة المقدمة"
     : !rows.length || (!agreement && rows.length < 2) ? "تحقق من المدة وعدد الأقساط (حتى 60 قسطاً)"
@@ -93,7 +138,7 @@ export function InstallmentPlanEditor({ agreement, payments, invoiceTotal, disco
     const next: Agreement = {
       id: agreement?.id ?? "plan-" + id, createdAt: agreement?.createdAt ?? new Date().toISOString(),
       invoiceTotal, discountAmount, netTotal: net / 100, financedAmount: financed / 100, downPayment: Number(down),
-      planSettings: { mode, start, steps },
+      planSettings: { mode, start, steps:steps.map((s,i)=>s.date&&mode==="flexible"?{...s,...periodBetween(i?rows[i-1].dueDate:start,s.date,s.unit)}:s) },
       installments, installmentCount: rows.length, firstDueDate: rows[0].dueDate, frequency,
     };
     if (!paid) return onApply(next, payments);
@@ -118,24 +163,28 @@ export function InstallmentPlanEditor({ agreement, payments, invoiceTotal, disco
         className={`flex-1 rounded-lg py-2 font-bold ${mode === key ? "bg-indigo-700 text-white" : "text-slate-700"}`}
         onClick={() => setMode(key)}>{modes[key]}</button>)}
     </div>
-    {mode !== "simple" && <label className="block">بداية حساب المدة الأولى<input className={field} type="date" value={start} onChange={e => setStart(e.target.value)} /></label>}
+    <label className="block">تاريخ بداية الحساب<input className={field} type="date" value={start} onChange={e => {setStart(e.target.value);if(mode==="simple")update(0,{date:""})}} /></label>
     {steps.map((item, i) => {
       const offset = mode === "flexible" ? i : steps.slice(0, i).reduce((sum, part) => sum + Number(part.count), 0);
+      const base=i?rows[i-1]?.dueDate:start;
+      const period=item.date&&base&&mode==="flexible"?periodBetween(base,item.date,item.unit):item;
       return <div key={i} className="space-y-2 rounded-xl bg-slate-50 p-3">
         {mode !== "simple" && <div className="flex justify-between font-bold">
           <span>القسط {retained + i + 1}</span>
           {steps.length > 1 && <button type="button" className="text-rose-700" onClick={() => replace(steps.filter((_, j) => i !== j))}>حذف</button>}
         </div>}
-        <div className="grid grid-cols-[minmax(5rem,1fr)_minmax(2.5rem,0.5fr)_minmax(4rem,0.8fr)_minmax(8.5rem,1.4fr)] gap-1 overflow-x-auto whitespace-nowrap text-xs sm:gap-2 sm:text-base [&>label]:min-w-0 [&_input]:block [&_select]:block [&_input]:h-11 [&_select]:h-11 [&_input]:px-1 [&_select]:px-1">
+        <div className="grid grid-cols-2 gap-2 text-xs sm:grid-cols-[1fr_1.1fr_1.4fr] sm:text-base [&>label]:min-w-0 [&>label>input]:h-11 [&>label>input]:px-1">
           {mode !== "flexible" && <label>عدد الأقساط<input className={field} type="number" min="1" max="60" value={item.count} onChange={e => update(i, { count: e.target.value })} /></label>}
           {mode !== "simple" && <label>مبلغ القسط<input className={field} type="number" min="0" value={item.amount} onChange={e => update(i, { amount: e.target.value })} /></label>}
-          <label>{mode === "flexible" ? "بعد" : "كل"}<input className={field} type="number" min="1" value={item.every}
-            onChange={e => update(i, { every: e.target.value, ...(mode !== "simple" && { date: "" }) })} /></label>
-          <label>المدة<select className={field} value={item.unit} onChange={e => update(i, { unit: e.target.value, ...(mode !== "simple" && { date: "" }) })}>
-            <option value="days">يوم</option><option value="weeks">أسبوع</option><option value="months">شهر</option><option value="years">سنة</option>
-          </select></label>
-          <label>{mode === "flexible" ? "تاريخ الاستحقاق" : "أول استحقاق"}
-            <input className={field} type="date" value={item.date || rows[offset]?.dueDate || ""} onChange={e => update(i, { date: e.target.value })} />
+          <PeriodField every={period.every} unit={period.unit} change={(every,unit)=>update(i,{every,unit,date:""})}/>
+          <label className="col-span-2 sm:col-span-1">{mode === "flexible" ? "تاريخ الاستحقاق" : "تاريخ أول استحقاق"}
+            <input className={field} type="date" min={mode==="simple"?advance(base,1,"days"):base} value={item.date || rows[offset]?.dueDate || ""} onChange={e=>{
+              const date=e.target.value;
+              if(!date||!base||date<base)return;
+              const gap=periodBetween(base,date,period.unit);
+              if(mode==="simple"&&gap.every==="0")return;
+              update(i,{...gap,date:""});
+            }}/>
           </label>
         </div>
       </div>;
