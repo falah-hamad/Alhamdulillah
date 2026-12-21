@@ -5681,7 +5681,7 @@ onReceiptDate={date=>setAccountingInvoicePaymentDraft(d=>({...d,date}))}
                                     {!installmentPreview.blocked && displayedInstallmentAgreement !== accountingInvoiceExtrasDraft.installmentAgreement && (
                                       <p role="status" className="text-sm font-bold text-indigo-800">معاينة مؤقتة للأقساط بعد تعديل المجموع. احفظ التغييرات لتثبيت الجدول وتفعيل التسديد.</p>
                                     )}
-                                    {displayedInstallmentAgreement && (
+                                    {displayedInstallmentAgreement && !isInstallmentAgreementFormOpen && (
                                       <AccountingInstallmentSchedule onHistory={showHistory}
                                         agreement={displayedInstallmentAgreement}
                                         payments={accountingInvoiceExtrasDraft.installmentPayments || []}

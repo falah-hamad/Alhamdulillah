@@ -83,6 +83,8 @@ export interface InstallmentPlanStep {
   every: string;
   unit: string;
   date: string;
+  amountAuto?: boolean;
+  dateAuto?: boolean;
 }
 
 export interface AccountingInvoiceInstallmentAgreement {
