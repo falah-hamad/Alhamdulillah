@@ -1,6 +1,6 @@
 import {areaOf,matches,zones,numberSpace} from "./zones";
 import type { SystemSettings } from "../types";
-import {dimensions,values,column,type Block,type Design,type Doc,type Cell,type DataTable} from "./model";
+import {sample,dimensions,values,column,type Block,type Design,type Doc,type Cell,type DataTable} from "./model";
 
 export type Box={b:Block;x:number;y:number;w:number;h:number;lines:string[];endPos?:number;endRow?:number;pos?:number;last?:number;lastCol?:number;head?:boolean;index?:number;row?:number};
 export type Paper={width:number;height:number;boxes:Box[];headEnd?:number;footStart?:number};
@@ -60,7 +60,71 @@ export function invoiceColumns(schema:Design["invoiceSchema"],doc:Doc):Doc{
 }
 type Measure=Pick<CanvasRenderingContext2D,"measureText"|"font">;
 type Limits=(n:number)=>{start:number;end:number};
-function flow(d:Design,doc:Doc,s:SystemSettings,ctx:Measure,limits?:Limits){
+type Followers=Map<string,Block[]>;
+
+// Table positions are measured in paper units, not screen pixels.
+export function tableEnds(pages:Paper[]){
+ const ends=new Map<string,{page:number;top:number;bottom:number}>();
+ pages.forEach((p,i)=>{
+  for(const q of p.boxes){
+   if(q.b.type!=="table"||areaOf(q.b)!==zones[1])continue;
+   const last=ends.get(q.b.id);
+   if(!last||last.page!==i+1)ends.set(q.b.id,{page:i+1,top:q.y,bottom:q.y+q.h});
+   else {last.bottom=Math.max(last.bottom,q.y+q.h);last.top=Math.min(last.top,q.y)}
+  }
+ });
+ return ends
+}
+export function attachBelow(b:Block,y:number,page:number,ends:ReturnType<typeof tableEnds>,legacy=false){
+ const near=[...ends].filter(([,r])=>r.page===page&&(y>=r.bottom-.01||legacy&&y>r.top+(r.bottom-r.top)*.55))
+  .sort((a,c)=>c[1].bottom-a[1].bottom)[0];
+ return near?{...b,tableAnchor:near[0],tableOffset:Math.max(1,y-near[1].bottom)}:b
+}
+function canFollow(b:Block){
+ return b.placement==="free"&&areaOf(b)===zones[1]&&b.type!=="table"&&b.type!=="break"&&b.tableAnchor!=="pinned"
+}
+export function layout(d:Design,doc:Doc,s:SystemSettings,ctx:Measure){
+ const anchors=new Set(d.blocks.filter(b=>b.type==="table"&&!b.hidden&&areaOf(b)===zones[1]).map(b=>b.id));
+ const pinned=d.blocks.filter(b=>b.tableAnchor==="pinned"&&b.placement==="free"&&tables.includes(b.type)&&areaOf(b)===zones[1]);
+ if(pinned.length){
+  const result=layout({...d,blocks:d.blocks.filter(b=>!pinned.includes(b))},doc,s,ctx);
+  for(const b of pinned){
+   const page=result.pages[b.page-1];if(!page)continue;
+   const measured=flow({...d,head:0,footer:0,pageNumbers:false,blocks:[{...b,placement:"flow"}]},doc,s,ctx);
+   for(const q of measured.pages[0].boxes)page.boxes.push({...q,y:q.y+b.y,b:{...q.b,placement:"free",y:b.y}});
+  }
+  return result
+ }
+ const candidates=d.blocks.filter(b=>canFollow(b)&&!b.hidden&&!(b.type==="totals"&&d.sections&&(d.summaryBottom||d.summaryMode==="الكل")));
+ if(!anchors.size||!candidates.length)return renderLayout(d,doc,s,ctx);
+ // Old templates only contain absolute coordinates from the studio's three-row example.
+ let ends:ReturnType<typeof tableEnds>=new Map();
+ if(candidates.some(b=>!b.tableAnchor)){
+   const reference={...d,blocks:d.blocks.filter(b=>!canFollow(b))};
+   try{ends=tableEnds(renderLayout(reference,sample(3),s,ctx).pages)}
+   catch{ends=tableEnds(renderLayout(reference,doc,s,ctx).pages)}
+ }
+ const followers:Followers=new Map(),moved=new Set<string>();
+ for(const b of candidates){
+  const item=b.tableAnchor?b:attachBelow(b,d.top+b.y,b.repeat==="محددة"?b.page:1,ends,true);
+  if(!anchors.has(item.tableAnchor))continue;
+  const group=followers.get(item.tableAnchor)||[];
+  group.push(item);followers.set(item.tableAnchor,group);moved.add(b.id)
+ }
+ // A narrow flowing summary can share the row with notes in the opposite column.
+ if(!d.summaryBottom&&d.summaryMode!=="الكل"&&followers.size===1&&anchors.size===1){
+   const items=[...followers.values()][0];
+   const totals=d.blocks.filter(b=>b.type==="totals"&&b.placement==="flow"&&areaOf(b)===zones[1]&&!b.hidden);
+   const inner=dimensions(d)[0]-d.left-d.right;
+   const t=totals[0];
+   if(totals.length===1&&items.every(b=>b.x+b.w*inner/100<=t.x+.01||t.x+t.w*inner/100<=b.x+.01)){
+     items.push({...t,tableOffset:Math.min(...items.map(b=>b.tableOffset))});
+     moved.add(t.id)
+   }
+ }
+ return renderLayout({...d,blocks:d.blocks.filter(b=>!moved.has(b.id))},doc,s,ctx,followers)
+}
+function flow(d:Design,doc:Doc,s:SystemSettings,ctx:Measure,limits?:Limits,followers?:Followers){
  doc=invoiceColumns(d.invoiceSchema,doc);
  const [width,height]=dimensions(d),inside=width-d.left-d.right;
  let top=d.top+d.head,bottom=height-d.bottom-Math.max(d.footer,d.pageNumbers?6:0);
@@ -209,8 +273,55 @@ function flow(d:Design,doc:Doc,s:SystemSettings,ctx:Measure,limits?:Limits){
    }
    y+=b.gap
  }
+ function afterTable(items:Block[]){
+   // Measure each element independently so side-by-side items retain their X and Y offsets.
+   const parts=items.filter(enabled).map(b=>{
+     const item={...b,placement:"flow",y:0};
+     const measured=flow({...d,auto:false,top:0,bottom:0,head:0,footer:0,pageNumbers:false,blocks:[item]},doc,s,ctx);
+     const boxes=measured.pages[0].boxes;
+     return {b,boxes,offset:Math.max(0,b.tableOffset),h:Math.max(0,...boxes.map(q=>q.y+q.h)),split:measured.pages.length>1}
+   }).filter(v=>v.boxes.length).sort((a,b)=>a.offset-b.offset);
+   // A wrapped caption pushes later content in its column, without moving a parallel column.
+   for(const [i,v] of parts.entries()){
+     if(!["text","field"].includes(v.b.type))continue;
+     const first=v.boxes[0];
+     for(const below of parts.slice(i+1)){
+       const other=below.boxes[0];
+       if(below.offset>=v.offset+v.b.h-.01&&first.x<other.x+other.w-.01&&other.x<first.x+first.w-.01)
+         below.offset=Math.max(below.offset,v.offset+v.h);
+     }
+   }
+   parts.sort((a,b)=>a.offset-b.offset);
+   let previous=0;
+   for(let i=0;i<parts.length;){
+     const first=parts[i],start=first.offset;
+     let end=start+first.h,j=i+1;
+     while(j<parts.length&&parts[j].offset<end-.001){
+       end=Math.max(end,parts[j].offset+parts[j].h);j++
+     }
+     const gap=Math.max(0,start-previous);
+     if(y+gap+end-start>bottom&&y>top)next();
+     if(y+gap+end-start<=bottom)y+=gap;
+     if(y+end-start>bottom||parts.slice(i,j).some(v=>v.split)){
+       for(const {b} of parts.slice(i,j))element({...b,placement:"flow"},false);
+     }else{
+       for(const {b,boxes,offset} of parts.slice(i,j)){
+         for(const q of boxes)page.boxes.push({...q,b:{...q.b,placement:b.placement,y:b.y},y:y+offset-start+q.y});
+       }
+       y+=end-start;
+     }
+     previous=end;i=j
+   }
+ }
  const active=d.blocks.filter(enabled);
- for(const b of active)if(b.placement==="flow"||(b.placement==="free"&&b.repeat!=="محددة")||tables.includes(b.type))element(b,false);
+ for(const b of active)if(b.placement==="flow"||(b.placement==="free"&&b.repeat!=="محددة")||tables.includes(b.type)){
+   element(b,false);
+   const attached=followers?.get(b.id);
+   if(attached){
+     if(page.boxes.some(q=>q.b.id===b.id))y-=b.gap;
+     afterTable(attached);y+=b.gap
+   }
+ }
  if(d.auto&&pages.length){
    const last=pages.at(-1)!;last.height=Math.min(height,Math.max(40,y+d.bottom+Math.max(d.footer,d.pageNumbers?6:0)));
  }
@@ -238,8 +349,8 @@ function flow(d:Design,doc:Doc,s:SystemSettings,ctx:Measure,limits?:Limits){
 }
 
 // Measure reusable bands independently. Their content never advances the item cursor.
-export function layout(d:Design,doc:Doc,s:SystemSettings,ctx:Measure){
- if(!d.sections)return flow(d,doc,s,ctx);
+function renderLayout(d:Design,doc:Doc,s:SystemSettings,ctx:Measure,followers?:Followers){
+ if(!d.sections)return flow(d,doc,s,ctx,undefined,followers);
  const [width,height]=dimensions(d);
  const warnings=new Set<string>();
  const numberRoom=numberSpace(d);
@@ -273,7 +384,7 @@ export function layout(d:Design,doc:Doc,s:SystemSettings,ctx:Measure){
  // Last-page-only bands are fitted once the number of item pages is known.
  const base=flow({...d,auto:false,head:0,footer:0,pageNumbers:false,blocks:body},doc,s,ctx,n=>({
   start:start(n,Infinity),end:end(n,Infinity)-(repeat?sumSpace:0)
- }));
+ }),followers);
  const pages=base.pages;
  base.warnings.forEach(w=>warnings.add(w));
  const used=(p:Paper)=>p.boxes.reduce((v,q)=>Math.max(v,q.y+q.h),p.headEnd??d.top);
@@ -282,7 +393,20 @@ export function layout(d:Design,doc:Doc,s:SystemSettings,ctx:Measure){
  if(used(last)+shift+sumSpace>end(n,n)+.001){
   const next=n+1;
   if(start(next,next)+sumSpace>end(next,next)||next>250)throw Error("الملخص والرأس والتذييل لا تتسع في صفحة واحدة");
-  pages.push({width,height,boxes:[],headEnd:start(next,next)})
+  const fresh:Paper={width,height,boxes:[],headEnd:start(next,next)};
+  // Keep the final row of linked elements together when a last-page footer needs room.
+  if(followers?.size){
+    const linked=new Set([...followers.values()].flat().map(b=>b.id));
+    const tail=last.boxes.filter(q=>linked.has(q.b.id));
+    if(tail.length){
+      const lo=Math.min(...tail.map(q=>q.y)),hi=Math.max(...tail.map(q=>q.y+q.h));
+      if(hi>=used(last)-.001&&start(next,next)+hi-lo+sumSpace<=end(next,next)){
+        last.boxes=last.boxes.filter(q=>!linked.has(q.b.id));
+        fresh.boxes=tail.map(q=>({...q,y:start(next,next)+q.y-lo}))
+      }
+    }
+  }
+  pages.push(fresh)
  }else if(shift){
   last.boxes.forEach(q=>q.y+=shift);last.headEnd=start(n,n)
  }

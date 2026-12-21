@@ -21,7 +21,7 @@ type Panel="zones"|"context"|"all"|"detail";
 import React,{useEffect,useRef,useState} from "react";
 import {Undo2,Redo2,Save,Eye,FileText,ImagePlus,Table2,Receipt,User,Type,Braces,QrCode,PenLine,EyeOff,Lock,Unlock,LayoutGrid,Plus,Palette,Layers,Search,ChevronUp,ChevronDown,Printer,X,Maximize2,Minimize2} from "lucide-react";
 import {block,column,dimensions,kinds,palettes,papers,parseDesign,preset,resize,sample,uid,values,type Block,type Design,type Doc,type ElementKind} from "./model";
-import {tables,source,invoiceColumns,type Paper} from "./layout";
+import {attachBelow,tableEnds,tables,source,invoiceColumns,type Paper} from "./layout";
 import {download,output,paint,plan,readImage,compactPictures,type Output} from "./paint";
 import {tabNames,tabs,type Tab} from "./tabs";
 import type {SystemSettings} from "../types";
@@ -108,7 +108,19 @@ export default function Studio({kind,settings,account,initial,documents,docId,cl
  function moveHistory(back=true){
   const a=back?undo:redo,b=back?redo:undo,v=a.current.pop();if(v){b.current.push(d);set(v);select(ids.filter(id=>v.blocks.some(x=>x.id===id)));mark(true)}
  }
- function patch(x:Partial<Design>){change({...d,...x})}
+ function patch(x:Partial<Design>){
+  if(!x.blocks||!paper){change({...d,...x});return}
+  const ends=tableEnds(result.pages),before=new Map<string,Block>(d.blocks.map(b=>[b.id,b] as const));
+  const blocks=x.blocks.map(b=>{
+    const old=before.get(b.id);
+    if(b.placement!=="free"||b.type==="table"||b.type==="break"||areaOf(b)!==zones[1]||b.tableAnchor==="pinned")return b;
+    if(old&&old.tableAnchor!==b.tableAnchor)return b;
+    if(old&&old.placement===b.placement&&old.y===b.y&&old.page===b.page)return b;
+    const moved={...b,page:pageNo+1,tableAnchor:"",tableOffset:0};
+    return attachBelow(moved,d.top+b.y,pageNo+1,ends)
+  });
+  change({...d,...x,blocks})
+ }
  function update(x:Partial<Block>,target=ids){
   patch({blocks:d.blocks.map((b:Block)=>target.includes(b.id)&&(!b.locked||"locked" in x||"hidden" in x)?{...b,...x}:b)})
  }
@@ -425,6 +437,16 @@ export default function Studio({kind,settings,account,initial,documents,docId,cl
     <option value="free">حر</option><option value="flow">متدفق</option><option value="fixed">ثابت</option>
     {!isTable&&<option value="footer">ثابت من الأسفل</option>}
    </select>}
+   {ids.length===1&&areaOf(selected)===zones[1]&&selected.type!=="table"&&selected.type!=="break"&&d.blocks.some(b=>b.type==="table")&&<>
+    {button("التحرك مع الجدول",()=>{
+     const ends=tableEnds(result.pages);
+     const near=attachBelow(selected,box.y,pageNo+1,ends);
+     const id=near.tableAnchor&&ends.has(near.tableAnchor)?near.tableAnchor:[...ends.keys()].pop();
+     if(!id){status("أضف بنداً للجدول أولاً");return}
+     update({placement:"free",tableAnchor:id,tableOffset:near===selected?2:near.tableOffset,y:box.y-d.top,page:pageNo+1,repeat:"محددة"})
+    },!!selected.tableAnchor&&selected.tableAnchor!=="pinned")}
+    {button("تثبيت في الصفحة",()=>update({placement:"free",tableAnchor:"pinned",y:box.y-d.top,page:pageNo+1,repeat:"محددة"}),selected.tableAnchor==="pinned")}
+   </>}
    {toggle("محاذاة ذكية",smart,setSmart)}{toggle("التصاق بالشبكة",snap,grid)}
   </>)}
  </>;
