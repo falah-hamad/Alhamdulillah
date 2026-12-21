@@ -3015,16 +3015,20 @@ ${folderCustomers
   }));
   const sources=[...(paperOnly?[]:verticalGroups),...sheetGroups.filter(g=>g.records.length||currentAccountingCategories.length)];
   const sourceKey=ledgerDisplayMode==="accounting"?"s:"+activeAccountingCategoryId:"v:"+activeVerticalCategoryId;
-  const activeGroup=sources.find(g=>g.id===sourceKey)?.name.trim()||sources[0]?.name.trim();
-  const groups=Array.from(new Set(sources.map(g=>g.name.trim()))).map(name=>{
-    const members=sources.filter(g=>g.name.trim()===name);
+  const groupKey=(source:typeof sources[number])=>paperOnly?source.id:source.name.trim();
+  const activeSource=sources.find(g=>g.id===sourceKey)??sources[0];
+  const activeGroup=activeSource?groupKey(activeSource):"";
+  const groups=Array.from(new Set(sources.map(groupKey))).map(id=>{
+    const members=sources.filter(g=>groupKey(g)===id);
+    const name=members[0].name.trim();
     const records=members.flatMap(g=>g.records.map(r=>({...r,source:g})));
     const seen=new Map<string,number>();
-    return {id:name,name,members,records:records.map(r=>{
+    return {id,name,members,records:records.map(r=>{
       const n=(seen.get(r.label)||0)+1;seen.set(r.label,n);
       return {...r,label:n===1?r.label:r.label+" ("+n+")"}
     })}
   });
+  const categoryRecords=groups.find(g=>g.id===activeGroup)?.records??[];
   const activeRecord=ledgerDisplayMode==="accounting"?(activeAccountingSheet?"s:"+activeAccountingSheet.id:""):(currentInvoice?"v:"+currentInvoice.id:"");
   function chooseRecord(g:typeof sources[number],id?:string){
     if(!canSwitch())return;
@@ -5159,11 +5163,10 @@ ${folderCustomers
                         <select aria-label="الفاتورة" className="min-w-0 flex-[1.4] rounded-lg border bg-white p-2 font-bold" value={activeRecord}
                           onChange={e=>{
                             if(e.target.value==="new"){newRecord();return}
-                            const group=groups.find(g=>g.records.some(r=>r.key===e.target.value));
-                            const record=group?.records.find(r=>r.key===e.target.value);if(record)chooseRecord(record.source,record.id)
+                            const record=categoryRecords.find(r=>r.key===e.target.value);if(record)chooseRecord(record.source,record.id)
                           }}>
-                          {!activeRecord&&<option value="">اختر فاتورة</option>}
-                          {groups.map(g=><optgroup key={g.id} label={g.name}>{g.records.map(r=><option key={r.key} value={r.key}>{r.label}</option>)}</optgroup>)}
+                          {!activeRecord&&<option value="" disabled>{categoryRecords.length?"اختر فاتورة":"لا توجد فواتير في هذا التصنيف"}</option>}
+                          {categoryRecords.map(r=><option key={r.key} value={r.key}>{r.label}</option>)}
                           <option value="new">＋ إنشاء فاتورة جديدة</option>
                         </select>
                         <button type="button" aria-label="إدارة التصنيفات والفواتير" className="rounded-lg border bg-white px-3 text-xl font-bold"
