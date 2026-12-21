@@ -1,3 +1,4 @@
+import PageReader from "./PageReader";
 import {InvoiceFontPicker,useInvoiceFonts} from "./InvoiceFontPicker";
 import {zones,areaOf,enableZones,matches,numberSpace,repeats,type Zone} from "./zones";
 import {ZoneGuides,zoneBounds} from "./ZoneGuides";
@@ -463,7 +464,7 @@ export default function Studio({kind,settings,account,initial,documents,docId,cl
   }
  }
  const area=useRef<HTMLDivElement>(null),pinch=useRef(0);
- useEffect(()=>{area.current?.scrollTo?.(0,0)},[pageNo,docKey]);
+ useEffect(()=>{if(result.pages.length===1)area.current?.scrollTo?.(0,0)},[docKey]);
  function touch(e:React.TouchEvent){if(e.touches.length!==2){pinch.current=0;return}
   const [a,b]=Array.from(e.touches) as Touch[],dist=Math.hypot(a.clientX-b.clientX,a.clientY-b.clientY);
   if(pinch.current)scale(limit(zoom*dist/pinch.current,25,300));pinch.current=dist
@@ -1018,8 +1019,10 @@ export default function Studio({kind,settings,account,initial,documents,docId,cl
   </div>:<span dir="ltr">{width} × {paper?.height.toFixed(1)} mm</span>}
  <button aria-label="تبديل ملء الشاشة" onClick={()=>maximize(!full)}>{full?<Minimize2/>:<Maximize2/>}</button>
  </div>
- <div className="ps-viewport" style={{paddingInline:"max(30px,3vw)"}} onClick={e=>{if(e.currentTarget===e.target)dismiss()}} ref={area} onTouchMove={touch} onTouchEnd={()=>pinch.current=0}>
- {paper&&<div onPointerUpCapture={e=>{
+ <PageReader studio area={area} count={result.pages.length} index={pageNo} change={flip} zoom={zoom} touch={touch} endTouch={()=>pinch.current=0} dismiss={dismiss}>
+ {(i,near)=>i!==pageNo?<div className="ps-paper" style={{width:zoom+"%",maxWidth:Math.max(290,width*3.9)*zoom/100,aspectRatio:width+"/"+result.pages[i].height}}>
+   {near&&<Sheet d={displayed} page={result.pages[i]} settings={settings} index={i} count={result.pages.length}/>}
+ </div>:paper&&<div onPointerUpCapture={e=>{
   if(e.pointerType!=="touch"||preview||!e.isPrimary||(e.target as Element).closest("input,textarea,button:not(.ps-hit)"))return;
   const prev=lastTap.current;
   lastTap.current={at:e.timeStamp,x:e.clientX,y:e.clientY};
@@ -1080,9 +1083,8 @@ export default function Studio({kind,settings,account,initial,documents,docId,cl
  {guides.map((v,i)=><i key={i} className="ps-snap" style={i?{top:v*100/paper.height+"%",height:1,width:"100%",left:0}:{left:v*100/width+"%",width:1,height:"100%",top:0}}/>)}
  </>}
  </div>}
- </div>
- <footer className="ps-strip">{!preview&&<button aria-label="طي أو فتح الأدوات" onClick={()=>{setMode("");expand(!open)}}>{open?<ChevronDown/>:<ChevronUp/>}</button>}{button("السابق",()=>flip(pageNo-1),false,!pageNo)}<span>{pageNo+1} / {result.pages.length}</span>
- {button("التالي",()=>flip(pageNo+1),false,pageNo+1>=result.pages.length)}
+ </PageReader>
+ <footer className="ps-strip">{!preview&&<button aria-label="طي أو فتح الأدوات" onClick={()=>{setMode("");expand(!open)}}>{open?<ChevronDown/>:<ChevronUp/>}</button>}
  {button("−",()=>scale(limit(zoom-15,25,300)))}{button(Math.round(zoom)+"%",()=>scale(100))}{button("+",()=>scale(limit(zoom+15,25,300)))}
  {preview&&button("العودة للتحرير",()=>view(false))}</footer>
  </main>

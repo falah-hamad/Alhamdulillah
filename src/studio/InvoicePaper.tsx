@@ -1,3 +1,4 @@
+import PageReader from "./PageReader";
 import {useInvoiceFonts} from "./InvoiceFontPicker";
 import React,{useState,useRef,useLayoutEffect} from "react";
 import {Sheet} from "./Studio";
@@ -67,17 +68,13 @@ export default function InvoicePaper({design,doc,settings,editing,rows,selected,
    </select>}
    {selected>=0&&rows[selected]&&<button type="button" className={button} onClick={()=>open(selected,"details")}>تحرير البند</button>}
  </div>}
- {pages.length>1&&<div className="flex items-center justify-center gap-3 no-print">
-   <button type="button" className={button} disabled={!index} onClick={()=>{focusCell(null);setPage(index-1)}}>السابق</button>
-   <bdi>{index+1} / {pages.length}</bdi>
-   <button type="button" className={button} disabled={index===pages.length-1} onClick={()=>{focusCell(null);setPage(index+1)}}>التالي</button>
- </div>}
  {problem&&<p role="alert">{problem}</p>}
  {result?.warnings.map(w=><p key={w} role="alert">{w}</p>)}
- {p&&<div className="relative mx-auto w-full" style={{aspectRatio:p.width+"/"+p.height,maxWidth:900}}>
-   <Sheet d={design} settings={settings} page={p} index={index} count={pages.length} inspect={editing?undefined:inspect}/>
-   {cell&&<div className="absolute z-20 flex no-print" style={{left:Math.min(68,cell.x/p.width*100)+"%",top:cell.y/p.height*100+"%",width:Math.max(32,cell.w/p.width*100)+"%",minHeight:38,height:cell.h/p.height*100+"%"}}>{editor}</div>}
-   {editing&&p.boxes.map((b,n)=>{
+ <PageReader count={pages.length} index={index} change={n=>{focusCell(null);setPage(n)}}>
+ {(i,near)=>{const p=pages[i];return <div className="relative mx-auto w-full" style={{aspectRatio:p.width+"/"+p.height,maxWidth:900}}>
+   {near&&<Sheet d={design} settings={settings} page={p} index={i} count={pages.length} inspect={editing?undefined:inspect}/>}
+   {i===index&&cell&&<div className="absolute z-20 flex no-print" style={{left:Math.min(68,cell.x/p.width*100)+"%",top:cell.y/p.height*100+"%",width:Math.max(32,cell.w/p.width*100)+"%",minHeight:38,height:cell.h/p.height*100+"%"}}>{editor}</div>}
+   {editing&&i===index&&p.boxes.map((b,n)=>{
      if(b.b.type!=="table"||b.head||b.row==null||b.index==null||!rows[b.row])return null;
      const i=b.row,j=b.index;
      const f=fieldFor(j,source(b.b,colDoc).headers[j])??"details";
@@ -88,7 +85,8 @@ export default function InvoicePaper({design,doc,settings,editing,rows,selected,
       onPointerUp={()=>release?.()} onPointerCancel={()=>release?.()} onPointerLeave={()=>release?.()}
       onClick={()=>{if(!multi||pressed.current)editing?open(i,f):inspect?.(i)}}/>;
    })}
- </div>}
+ </div>}}
+ </PageReader>
  {editing&&!multi&&active>=0&&focus&&<div className="sticky bottom-1 z-30 space-y-2 rounded-xl border border-blue-200 bg-blue-50 p-2 shadow-lg no-print">
    <div className="flex flex-wrap gap-1">{fields.map(k=><button key={k} type="button" className="rounded-lg px-2 py-1 text-xs font-bold" style={{background:k===field?"#1e40af":"white",color:k===field?"white":"#172554"}} onClick={()=>open(active,k)}>{labels[k]}</button>)}</div>
    <div className="flex items-center gap-2"><b>{active+1}</b>
