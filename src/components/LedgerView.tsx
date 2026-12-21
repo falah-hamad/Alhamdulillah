@@ -1355,8 +1355,11 @@ ${folderCustomers
     setAccountingInvoicePaymentDraft(newPaymentDraft());
   };
   const openPaymentForm = (installmentId = "", remaining?: number) => {
-    resetPaymentForm();
-    setAccountingInvoicePaymentDraft(current => ({ ...current, installmentId, amount: remaining?.toString() ?? "" }));
+    setPaymentError("");
+    setAccountingInvoicePaymentDraft(current => ({
+      ...newPaymentDraft(), installmentId, amount: remaining?.toString() ?? "",
+      method: accountingInvoiceExtrasDraft.paymentMethod||"", date: current.date||newPaymentDraft().date
+    }));
     paymentDialog.current?.showModal();
     requestAnimationFrame(() => {
       const field = paymentDialog.current?.querySelector("input");
@@ -5651,20 +5654,12 @@ cashDate={accountingInvoiceExtrasDraft.cashDate}
 method={accountingInvoiceExtrasDraft.paymentMethod}
 onCashDate={v=>updateAccountingInvoiceExtrasDraft("cashDate",v)}
 onMethod={v=>updateAccountingInvoiceExtrasDraft("paymentMethod",v)}
-paymentOptions={<div className="grid gap-3 sm:grid-cols-3">                                  <label className="space-y-1 text-sm font-semibold text-slate-700">طريقة الدفع<select disabled={cashSale} value={cashSale ? "نقداً" : accountingInvoiceExtrasDraft.paymentMethod || ""} onChange={e => updateAccountingInvoiceExtrasDraft("paymentMethod", e.target.value)} className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2.5 font-normal"><option value="">اختر طريقة الدفع</option><option>نقداً</option><option>تحويل</option><option>بطاقة</option><option>آجل</option></select></label>
+paymentOptions={<div className="grid gap-3 sm:grid-cols-2">                                  <label className="space-y-1 text-sm font-semibold text-slate-700">طريقة الدفع<select disabled={cashSale} value={cashSale ? "نقداً" : accountingInvoiceExtrasDraft.paymentMethod || ""} onChange={e => updateAccountingInvoiceExtrasDraft("paymentMethod", e.target.value)} className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2.5 font-normal"><option value="">اختر طريقة الدفع</option><option>نقداً</option><option>تحويل</option><option>بطاقة</option><option>آجل</option></select></label>
                                   <label className="space-y-1 text-sm font-semibold text-slate-700">حالة الدفع<select disabled={cashSale} value={cashSale ? (cashWarning ? "غير مدفوعة" : "مدفوعة") : accountingInvoiceExtrasDraft.paymentStatus || ""} onChange={e => updateAccountingInvoiceExtrasDraft("paymentStatus", e.target.value)} className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2.5 font-normal"><option value="">اختر الحالة</option><option>مدفوعة</option><option>مدفوعة جزئياً</option><option>غير مدفوعة</option></select></label>
-                                  <label className="space-y-1 text-sm font-semibold text-slate-700">تاريخ الاستحقاق<input type="date" disabled={cashSale} value={cashSale ? "" : accountingInvoiceExtrasDraft.dueDate || ""} onChange={e => updateAccountingInvoiceExtrasDraft("dueDate", e.target.value)} className="w-full rounded-xl border border-slate-200 px-3 py-2.5 font-normal" /></label></div>}
-
-
-
-
-
-
-
-
-
-
-
+                                  </div>}
+dueOptions={<label className="space-y-1 text-sm font-semibold text-slate-700">تاريخ الاستحقاق<input type="date" disabled={cashSale} value={cashSale ? "" : accountingInvoiceExtrasDraft.dueDate || ""} onChange={e => updateAccountingInvoiceExtrasDraft("dueDate", e.target.value)} className="w-full rounded-xl border border-slate-200 px-3 py-2.5 font-normal" /></label>}
+receiptDate={accountingInvoicePaymentDraft.date}
+onReceiptDate={date=>setAccountingInvoicePaymentDraft(d=>({...d,date}))}
                                     agreement={displayedInstallmentAgreement}
                                     payments={accountingInvoiceExtrasDraft.installmentPayments || []}
                                     total={paymentInvoiceTotal} discount={paymentDiscount} referenceTotal={referenceTotal}

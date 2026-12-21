@@ -2,7 +2,7 @@ import { Printer, Download } from "lucide-react";
 import { printElement, exportElementToPDF } from "../utils/printUtils";
 import { ReceiptLedger } from "./ReceiptLedger";
 import { money } from "../lib/receiptHistory";
-import { useRef, useState, type ReactNode } from "react";
+import { useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import type {
   AccountingInvoiceInstallmentAgreement as Agreement,
   AccountingInvoicePaymentEntry as Payment,
@@ -61,6 +61,7 @@ type Props = {
   disabled: boolean;
   onEdit: (open: boolean) => void;
   onPay: (id?:string,remaining?:number) => void;
+  dueOptions:ReactNode;receiptDate:string;onReceiptDate:(date:string)=>void;
   method?:string; cashDate?:string; paymentOptions?:ReactNode;
   onMethod:(v:string)=>void;onCashDate:(v:string)=>void;
   onUpdate: (payments: Payment[]) => void;
@@ -68,7 +69,7 @@ type Props = {
 };
 
 export function InvoiceSettlements({
-  title,priorCredit=0,method,cashDate,paymentOptions,onMethod,onCashDate,
+  title,dueOptions,receiptDate,onReceiptDate,priorCredit=0,method,cashDate,paymentOptions,onMethod,onCashDate,
   cash, cashWarning, saving, saveCash, freeMode,
   cancelled,
   onMode,
@@ -89,7 +90,7 @@ export function InvoiceSettlements({
   const fixed = (!!agreement && !freeMode) || editing;
   const [tab, setTab] = useState("");
   const [filter, setFilter] = useState("");
-  const active = !fixed && tab === "schedule" ? "" : tab;
+
   const recorded = settlementSummary(total, discount, payments, agreement);
   recorded.paid+=priorCredit;recorded.balance=(cents(recorded.balance)-cents(priorCredit))/100;
   const pending = cash && !cashWarning && recorded.balance !== 0;
@@ -98,12 +99,24 @@ export function InvoiceSettlements({
   const due=agreement?visibleInstallments(allocateInstallmentPayments(agreement,payments.filter(p=>!p.cancelledAt))).filter(r=>r.remaining>0):[];
   const next=due[0];
   const tabs = [
-    ...(fixed ? [["schedule","جدول الأقساط"]] : []),
+    ...(cash?[["full","تسديد كامل"]]:fixed?[["pay","تسديد قسط"],["schedule","جدول الأقساط"]]:[["add","إضافة تسديد"]]),
+    ["method","طريقة الدفع"],
+    ["date","تاريخ التسديد"],
+    ...(!cash?[["due","تاريخ الاستحقاق"]]:[]),
     ["history","سجل التسديدات"],
     ...(fixed?[["manage","إدارة التقسيط"]]:[]),
-    ...(!cash?[["options",fixed?"خيارات الدفع":"خيارات الدفع وتاريخ الاستحقاق"]]:[]),
     ["summary","ملخص الفاتورة"]
   ];
+  const active=tabs.some(([id])=>id===tab)?tab:tabs[0][0];
+  const strip=useRef<HTMLDivElement>(null);
+  useLayoutEffect(()=>{
+    const bar=strip.current;
+    const button=bar?.querySelector<HTMLElement>('[aria-selected="true"]');
+    if(!bar||!button)return;
+    const box=bar.getBoundingClientRect(),edge=button.getBoundingClientRect();
+    if(edge.left<box.left)bar.scrollLeft+=edge.left-box.left;
+    else if(edge.right>box.right)bar.scrollLeft+=edge.right-box.right;
+  },[active]);
   const paper = useRef<HTMLElement>(null);
   const [output, setOutput] = useState<"print" | "pdf" | null>(null);
   const [outputError, setOutputError] = useState("");
@@ -168,23 +181,42 @@ export function InvoiceSettlements({
           <button type="button" className="rounded-xl border px-4" onClick={()=>modeDialog.current?.close()}>إلغاء</button>
         </div>
       </dialog>
-      {cash ? cashWarning?<p role="alert">{cashWarning}</p>:pending?<div className="space-y-3 rounded-xl bg-blue-50 p-3">
+      <div ref={strip} role="tablist" aria-label="خيارات التسديد" dir="rtl"
+        className="flex w-full min-w-0 overflow-x-auto border-b border-slate-200 bg-white [scrollbar-width:none]">
+        {tabs.map(([id,label],index)=><button type="button" key={id} role="tab" aria-selected={active===id}
+          tabIndex={active===id?0:-1}
+          onKeyDown={e=>{
+            const i=e.key==="ArrowLeft"?(index+1)%tabs.length:e.key==="ArrowRight"?(index+tabs.length-1)%tabs.length:e.key==="Home"?0:e.key==="End"?tabs.length-1:-1;
+            if(i<0)return;
+            e.preventDefault();navigate(tabs[i][0]);
+            strip.current?.querySelectorAll("button")[i]?.focus();
+          }}
+          onClick={()=>navigate(id)}
+          className={"relative shrink-0 whitespace-nowrap border-b-[3px] px-3 py-3 font-bold "+(active===id?"border-blue-600 text-blue-700":"border-transparent text-slate-700")}>
+          {index>0&&<span aria-hidden="true" className="absolute right-0 top-1/4 h-1/2 border-r border-slate-200"/>}{label}
+        </button>)}
+      </div>
+      {active==="method"&&(cash?
+        <label className="flex items-center justify-between">طريقة الدفع<select disabled={!pending} className="w-1/2 rounded-lg border bg-white p-2" value={method||"نقداً"} onChange={e=>onMethod(e.target.value)}><option>نقداً</option><option>تحويل</option><option>بطاقة</option></select></label>:paymentOptions)}
+      {active==="date"&&<label className="flex items-center justify-between">تاريخ التسديد
+        <input type="date" className="min-w-0 rounded-lg border p-2" disabled={cash&&!pending}
+          value={cash?cashDate||payments.find(p=>p.directCash&&!p.cancelledAt)?.date||new Date().toLocaleDateString("sv-SE"):receiptDate}
+          onChange={e=>cash?onCashDate(e.target.value):onReceiptDate(e.target.value)}/>
+      </label>}
+      {active==="due"&&<div className="space-y-3">{dueOptions}
+        {fixed&&due.map(row=><div key={row.id} className="flex justify-between border-b py-2"><bdi>{row.dueDate}</bdi><bdi>{money(row.remaining)}</bdi></div>)}
+      </div>}
+      {active==="full"&&(cashWarning?<p role="alert">{cashWarning}</p>:pending?<div className="space-y-3 rounded-xl bg-blue-50 p-3">
         <p className="text-center font-bold">تسديد كامل المتبقي <bdi>{money(recorded.balance)}</bdi></p>
-        <label className="flex items-center justify-between">طريقة الدفع<select className="w-1/2 rounded-lg border bg-white p-2" value={method||"نقداً"} onChange={e=>onMethod(e.target.value)}><option>نقداً</option><option>تحويل</option><option>بطاقة</option></select></label>
-        <label className="flex items-center justify-between">تاريخ التسديد<input className="w-1/2 rounded-lg border p-2" type="date" value={cashDate||new Date().toLocaleDateString("sv-SE")} onChange={e=>onCashDate(e.target.value)}/></label>
+        <p className="flex justify-between"><span>{method||"نقداً"}</span><bdi>{cashDate||new Date().toLocaleDateString("sv-SE")}</bdi></p>
         <p>المتبقي بعد التسديد 0 د.ع</p>
         <button type="button" disabled={saving} className={main} onClick={saveCash}>تأكيد التسديد وحفظ الفاتورة</button>
-      </div>:<p className="text-emerald-700">تم تسديد كامل الفاتورة</p>
-      :fixed?next&&!editing&&<div className="space-y-3">
+      </div>:<p className="text-emerald-700">تم تسديد كامل الفاتورة</p>)}
+      {active==="pay"&&(editing?<button type="button" className={main} onClick={()=>navigate("schedule")}>أكمل إعداد جدول الأقساط</button>:next?<div className="space-y-3">
         <div className="flex flex-wrap justify-between gap-2 font-bold"><span>القسط القادم</span><bdi>{money(next.remaining)}</bdi><bdi>{next.dueDate}</bdi><span>الأقساط المتبقية {due.length}</span></div>
-        <button type="button" className={main} disabled={disabled||saving} onClick={()=>onPay(next.id,next.remaining)}>تسديد قسط</button>
-      </div>:<button type="button" className={main} disabled={disabled||saving||recorded.balance<=0} onClick={()=>onPay()}>＋ إضافة تسديد</button>}
-      <div className="divide-y rounded-xl border bg-white">
-        {tabs.map(([id,label])=><button key={id} type="button" aria-expanded={active===id}
-          className={"flex w-full items-center justify-between p-3 font-bold "+(active===id?"bg-blue-50 text-blue-700":"")}
-          onClick={()=>navigate(active===id?"":id)}>{label}<span aria-hidden="true">{active===id?"⌃":"‹"}</span></button>)}
-      </div>
-      {active==="options"&&paymentOptions}
+        <button type="button" className={main} disabled={disabled||saving} onClick={()=>onPay(next.id,next.remaining)}>تسديد القسط القادم</button>
+      </div>:<p>لا توجد أقساط مستحقة</p>)}
+      {active==="add"&&<button type="button" className={main} disabled={disabled||saving||recorded.balance<=0} onClick={()=>onPay()}>＋ إضافة تسديد</button>}
       {active==="manage"&&fixed&&<div className="space-y-2">
         <button type="button" className={main} onClick={()=>{onEdit(true);navigate("schedule")}}>تعديل الاتفاقية وإعادة الجدولة</button>
         <button type="button" className="w-full p-2 text-red-700" onClick={()=>requestMode("free")}>إلغاء التقسيط والتحويل إلى آجل</button>
