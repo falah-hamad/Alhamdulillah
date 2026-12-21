@@ -1,3 +1,4 @@
+import {paperAccount} from "../lib/invoicePaper";
 import {invoiceKey,invoiceName,storedSheets} from "../lib/unifiedInvoices";
 import LedgerColorPicker from "./LedgerColorPicker";
 import InvoicePaper from "../studio/InvoicePaper";
@@ -269,7 +270,7 @@ interface LedgerViewProps {
 export default function LedgerView({
   customers,
   products,
-  invoices,
+  invoices: rawInvoices,
   payments,
   settings,
   addInvoice,
@@ -278,7 +279,7 @@ export default function LedgerView({
   deleteInvoice,
   onOpenNewCustomerModal,
   addCustomer,
-  updateCustomer,
+  updateCustomer: saveCustomer,
   deleteCustomer,
   restoreCustomer,
   permanentDeleteCustomer,
@@ -320,6 +321,19 @@ export default function LedgerView({
 
   const selectedInvoiceId = propSelectedInvoiceId !== undefined ? propSelectedInvoiceId : localInvoiceId;
   const setSelectedInvoiceId = propSetSelectedInvoiceId !== undefined ? propSetSelectedInvoiceId : setLocalInvoiceId;
+
+  const paperOnly=accountEntityLabel!=="المورد";
+  const baseCustomer=customers.find(c=>c.id===selectedCustomerId&&!c.isDeleted);
+  const projection=React.useMemo(()=>paperOnly&&baseCustomer?paperAccount(baseCustomer,rawInvoices):null,[paperOnly,baseCustomer,rawInvoices]);
+  const invoices=React.useMemo(()=>projection?rawInvoices.filter(i=>i.customerId!==selectedCustomerId):rawInvoices,[projection,rawInvoices,selectedCustomerId]);
+  const updateCustomer=saveCustomer&& (async (next:Customer)=>{
+    if(!projection||next.id!==selectedCustomerId||!baseCustomer||next.accountingSheets===baseCustomer.accountingSheets)return saveCustomer(next);
+    const {changed,removed,saved}=projection.split(next);
+    if(removed.length&&(removed.length!==1||accountingManagerDialog?.kind!=="deleteSheet"||projection.originals.get(activeAccountingSheetId)?.id!==removed[0]))throw new Error("تغيّرت بيانات الفاتورة. أعد فتحها.");
+    for(const i of changed)await updateInvoice(i);
+    await saveCustomer(saved);
+    for(const id of removed)deleteInvoice(id);
+  });
 
   // Active folder within the Debt Register (سجل الديون)
   const [activeFolderId, setActiveFolderId] = useState<string | null>(null);
@@ -597,7 +611,7 @@ export default function LedgerView({
   const [payNotes, setPayNotes] = useState("");
 
   // Mode: "vertical" (traditional ledger sheet matching user photo) or "formal" (classic A4 invoice)
-  const [ledgerDisplayMode, setLedgerDisplayMode] = useState<"vertical" | "formal" | "accounting">(initialLedgerMode);
+  const [ledgerDisplayMode, setLedgerDisplayMode] = useState<"vertical" | "formal" | "accounting">(paperOnly?"accounting":initialLedgerMode);
   const accountingListManagementEnabled = supplierAccountingLists || accountEntityLabel === "الزبون";
   const accountingEntityName = accountEntityLabel === "المورد" ? "المورد" : "الزبون";
   useEffect(() => {
@@ -1068,11 +1082,11 @@ ${folderCustomers
     });
   };
 
-  const selectedCustomer = customers.find((c) => c.id === selectedCustomerId && !c.isDeleted);
+  const selectedCustomer = projection?.customer||baseCustomer;
   const statementDefault=React.useMemo(()=>captureKind(settings,accountEntityLabel==="المورد"?"purchases":"sales"),[settings,accountEntityLabel]);
   const sheetDefault=statementDefault;
   const currentAccountingSheets = selectedCustomer ? (accountEntityLabel==="المورد"?getCustomerAccountingSheets(selectedCustomer):storedSheets(selectedCustomer)) : [];
-  const requestedSheet=selectedCustomer&&currentAccountingSheets.find(sheet=>invoiceKey(selectedCustomer.id,sheet.id)===explicitInvoiceId);
+  const requestedSheet=selectedCustomer&&currentAccountingSheets.find(sheet=>invoiceKey(selectedCustomer.id,sheet.id)===explicitInvoiceId||projection?.originals.get(sheet.id)?.id===explicitInvoiceId);
   const currentAccountingCategories = selectedCustomer ? getCustomerAccountingCategories(selectedCustomer) : [];
   const activeAccountingSheet = activeAccountingSheetId
     ? currentAccountingSheets.find(sheet => sheet.id === activeAccountingSheetId)
@@ -1095,6 +1109,7 @@ ${folderCustomers
   const supplierActionSheetId = supplierAccountingActionMenu?.startsWith("sheet:") ? supplierAccountingActionMenu.slice("sheet:".length) : "";
   const supplierActionCategory = currentAccountingCategories.find(category => category.id === supplierActionCategoryId);
   const supplierActionSheet = currentAccountingSheets.find(sheet => sheet.id === supplierActionSheetId);
+  const lastDraftSheet=useRef("");
   const accountingOriginalRowsRef = useRef<AccountingSheetRow[]>(activeAccountingSheet?.rows || []);
   let saveAccountingRows: () => Promise<boolean> = async () => true;
 
@@ -1138,6 +1153,8 @@ ${folderCustomers
 
   useLayoutEffect(() => {
     if (!selectedCustomer || !activeAccountingSheetId) return;
+    if(accountingRowsDirty&&lastDraftSheet.current===activeAccountingSheetId)return;
+    lastDraftSheet.current=activeAccountingSheetId;
     const chosen = currentAccountingSheets.find(sheet => sheet.id === activeAccountingSheetId);
     if (!chosen) return;
     accountingOriginalRowsRef.current = chosen.rows;
@@ -1157,7 +1174,7 @@ ${folderCustomers
   useEffect(() => {
     // Move each pre-feature customer's existing default account records into
     // one default category, without replacing or duplicating their records.
-    if (!selectedCustomer || !updateCustomer || isCloudSyncing) return;
+    if (paperOnly || !selectedCustomer || !updateCustomer || isCloudSyncing) return;
     const customerId = selectedCustomer.id;
     if (legacyCategoryMigrationInFlightRef.current.has(customerId)) return;
 
@@ -1255,6 +1272,7 @@ ${folderCustomers
       activeAccountingSheetId: nextActiveId,
       accountingSheetRows: flattenAccountingSheets(materializedSheets),
     }));
+    try{localStorage.setItem(modeKey+":invoice",nextActiveId)}catch{}
     const nextActive = materializedSheets.find(sheet => sheet.id === nextActiveId);
     if (nextActive) {
       accountingOriginalRowsRef.current = nextActive.rows;
@@ -1588,6 +1606,12 @@ ${folderCustomers
   const chooseAccountingSheet = async (sheetId: string) => {
     if (!sheetId) return;
     const nextSheet = currentAccountingSheets.find(sheet => sheet.id === sheetId);
+    if(paperOnly&&nextSheet){
+      if(!canSwitch())return;
+      setActiveAccountingSheetId(nextSheet.id);setActiveAccountingCategoryId(nextSheet.categoryId||"");
+      try{localStorage.setItem(modeKey+":invoice",nextSheet.id)}catch{}
+      setAccountingSheetMenuOpen(false);return
+    }
     await persistAccountingCollections(currentAccountingSheets, currentAccountingCategories, sheetId, nextSheet?.categoryId || currentAccountingCategories[0]?.id || `accounting-category-${selectedCustomer?.id || "default"}-default`);
     setAccountingSheetMenuOpen(false);
   };
@@ -1967,7 +1991,7 @@ ${folderCustomers
   // no statements intentionally stays empty so its create action can be shown.
   useLayoutEffect(() => {
     if (selectedCustomerId && selectedCustomer) {
-      if(requestedSheet)return;
+      if(paperOnly||requestedSheet)return;
       const custInvs = invoices.filter((inv) => inv.customerId === selectedCustomerId && !inv.isDeleted);
       // Resolve the explicit invoice before the category filter can clear it on mount.
       const requested = explicitInvoiceId && custInvs.find(inv=>inv.id===explicitInvoiceId);
@@ -2089,11 +2113,11 @@ ${folderCustomers
 
   // Customer summaries come from the two debt ledgers; payment view-models are only for receipt display.
   const getCustomerStats = (custId: string) => {
-    const custInvoices = invoices.filter((inv) => !inv.isDeleted && inv.customerId === custId);
+    const custInvoices = rawInvoices.filter((inv) => !inv.isDeleted && inv.customerId === custId);
     const customer = customers.find((entry) => entry.id === custId);
     const custPayments = payments.filter((payment) => payment.customerId === custId);
     const totals = customer
-      ? getCustomerLedgerTotals(customer, invoices)
+      ? getCustomerLedgerTotals(customer, rawInvoices)
       : { sales: 0, paid: 0, remaining: 0, capital: 0, quantity: 0 };
 
     return {
@@ -2955,6 +2979,14 @@ ${folderCustomers
       try{localStorage.setItem(modeKey,"accounting");localStorage.setItem(modeKey+":invoice",requestedSheet.id)}catch{}
       setLedgerDisplayMode("accounting");return
     }
+    if(paperOnly){
+      setLedgerDisplayMode("accounting");
+      let savedId="";
+      try{savedId=localStorage.getItem(modeKey+":invoice")||""}catch{}
+      const target=currentAccountingSheets.find(s=>s.id===savedId)||currentAccountingSheets.find(s=>projection?.originals.get(s.id)?.id===selectedInvoiceId)||currentAccountingSheets.find(s=>s.id===selectedCustomer?.activeAccountingSheetId)||currentAccountingSheets[0];
+      if(target){setActiveAccountingSheetId(target.id);setActiveAccountingCategoryId(target.categoryId||"")}
+      return
+    }
     if(explicitInvoiceId){try{localStorage.setItem(modeKey,"vertical")}catch{}setLedgerDisplayMode("vertical");return}
     const useEmbedded=currentAccountingSheets.length>0&&(!currentVerticalStatements.length||last==="accounting"||(!last&&initialLedgerMode==="accounting"));
     if(useEmbedded){
@@ -2981,7 +3013,7 @@ ${folderCustomers
     id:"s:"+c.id,category:c.id,mode:"accounting" as const,name:c.name,
     records:currentAccountingSheets.filter(a=>(availableCategories.some(x=>x.id===a.categoryId)?a.categoryId:availableCategories[0].id)===c.id).map(a=>({id:a.id,key:"s:"+a.id,label:invoiceName(a.name,"فاتورة")}))
   }));
-  const sources=[...verticalGroups,...sheetGroups.filter(g=>g.records.length||currentAccountingCategories.length)];
+  const sources=[...(paperOnly?[]:verticalGroups),...sheetGroups.filter(g=>g.records.length||currentAccountingCategories.length)];
   const sourceKey=ledgerDisplayMode==="accounting"?"s:"+activeAccountingCategoryId:"v:"+activeVerticalCategoryId;
   const activeGroup=sources.find(g=>g.id===sourceKey)?.name.trim()||sources[0]?.name.trim();
   const groups=Array.from(new Set(sources.map(g=>g.name.trim()))).map(name=>{
@@ -3006,20 +3038,10 @@ ${folderCustomers
       // Opening an invoice only changes local selection. Persist rows on explicit edits.
     }
   }
-  async function newRecord(){
+  function newRecord(){
     if(!canSwitch())return;
-    const category=verticalGroups.find(g=>g.name.trim()===activeGroup);
-    let target=category?.category||defaultVerticalCategoryId;
-    if(!category&&ledgerDisplayMode==="accounting"){
-      if(accountEntityLabel==="المورد"){createAccountingSheet();return}
-      if(!selectedCustomer||!activeGroup||!updateCustomer)return;
-      target="vertical-category-"+selectedCustomer.id+"-"+Date.now();
-      try{
-        await persistVerticalCategories([...currentVerticalCategories,{id:target,ownerAccountId:selectedCustomer.id,name:activeGroup}]);
-      }catch{showToast("تعذر حفظ تصنيف الفاتورة");return}
-    }
-    try{localStorage.setItem(modeKey,"vertical")}catch{}
-    setLedgerDisplayMode("vertical");createVerticalStatement(target);
+    if(paperOnly||ledgerDisplayMode==="accounting"){createAccountingSheet();return}
+    createVerticalStatement(activeVerticalCategoryId);
   }
   const selectedCartProducts = Object.entries(productCartQuantities)
     .filter(([, quantity]) => (Number(quantity) || 0) > 0)
@@ -5145,7 +5167,7 @@ ${folderCustomers
                           <option value="new">＋ إنشاء فاتورة جديدة</option>
                         </select>
                         <button type="button" aria-label="إدارة التصنيفات والفواتير" className="rounded-lg border bg-white px-3 text-xl font-bold"
-                          onClick={()=>{if(!canSwitch())return;if(accountEntityLabel==="المورد"&&ledgerDisplayMode==="accounting"){setSupplierAccountingActionMenu(null);setSupplierAccountingManagerOpen(true)}
+                          onClick={()=>{if(!canSwitch())return;if(ledgerDisplayMode==="accounting"){setSupplierAccountingActionMenu(null);setSupplierAccountingManagerOpen(true)}
                           else{setSupplierAccountingActionMenu(null);setVerticalCategoryDraft("");setVerticalCategoryEditingId(null);setVerticalCategoryFormOpen(false);setVerticalLedgerManagerOpen(true)}}}>⋮</button>
                       </div>
                       <div className="flex flex-wrap items-center gap-2 text-xs font-bold text-blue-900">

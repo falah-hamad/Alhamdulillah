@@ -1,5 +1,5 @@
 import {getCustomerAccountingSheets} from "./accountingSheets";
-import { customerSources, isStatementKey, statementKey } from "./sheetReferences";
+import { statementPaid, sheetTotals, customerSources, isStatementKey, statementKey } from "./sheetReferences";
 import type { AccountingSheetPayment, AccountingSheetRow, Customer, Invoice, InvoiceItem, Payment } from "../types";
 
 export interface LedgerTotals {
@@ -18,8 +18,8 @@ const amount = (value: unknown): number => {
 export function getInvoiceLedgerTotals(invoice: Invoice): LedgerTotals {
   const items: InvoiceItem[] = Array.isArray(invoice.items) ? invoice.items : [];
   const saleItems = items.filter(item => !item.sheetReference && !item.isSeparator && !item.isPaymentRow && !item.isRemainingRow);
-  const sales = saleItems.reduce((sum, item) => sum + amount(item.total || item.unitPrice), 0);
-  const paid = items.filter(item => item.isSeparator || item.isPaymentRow).reduce((sum, item) =>
+  const sales = invoice.invoiceExtras ? sheetTotals(saleItems.map(r=>({...r,unit:r.unit||"",total:r.total||r.unitPrice})),invoice.invoiceExtras).netTotal : saleItems.reduce((sum, item) => sum + amount(item.total || item.unitPrice), 0);
+  const paid = invoice.invoiceExtras ? statementPaid(invoice) : items.filter(item => item.isSeparator || item.isPaymentRow).reduce((sum, item) =>
     sum + amount(item.isSeparator ? item.paidAmount : item.total || item.unitPrice), 0);
   return {
     sales,

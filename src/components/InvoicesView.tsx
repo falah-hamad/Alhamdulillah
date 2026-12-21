@@ -1,3 +1,4 @@
+import {invoicePaper} from "../lib/invoicePaper";
 import { isInvoiceKind, resolveInvoiceView, invoicePrintSettings } from "../studio/invoiceDesign";
 import Preview from "../studio/Preview";
 import {output} from "../studio/paint";
@@ -130,7 +131,7 @@ export default function InvoicesView({
   const catalog=React.useMemo(()=>unifiedInvoices(customers||[],invoices),[customers,invoices]);
   function invoiceDocument(inv:Invoice){
     const saved=catalog.entries.get(inv.id);
-    if(!saved)return sale(inv,customers?.find(c=>c.id===inv.customerId),products);
+    if(!saved){const customer=customers?.find(c=>c.id===inv.customerId);return customer&&!inv.pos?sheetDoc(customer,invoicePaper(inv)):sale(inv,customer,products)}
     return sheetDoc(saved.customer,saved.sheet);
   }
   const safeInvoices = React.useMemo(()=>catalog.all.map(inv=>({

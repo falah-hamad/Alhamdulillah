@@ -31,3 +31,32 @@ test("linked balances count once",()=>{
  const {amounts}=unifiedInvoices([{...c,accountingSheets:[linked]}],[inv]);
  assert.equal([...amounts.values()].reduce((n,t)=>n+t.remaining,0),270);
 });
+
+import {paperAccount,invoicePaper,writePaper} from "../src/lib/invoicePaper";
+import {getCustomerLedgerTotals} from "../src/lib/debtLedgerSources";
+test("editing an old invoice uses the same paper without duplicating inventory or payments",()=>{
+ const original={...inv,invoiceNumber:"INV1",date:"2026-12-01",items:[{id:"sale",quantity:2,productId:"lamp",unitPrice:100,total:100},{id:"paid",isSeparator:true,paidAmount:20,paidDate:"2026-12-01"}]};
+ const view=paperAccount(c,[original]);
+ const account=view.customer;
+ const paper=account.accountingSheets[1];
+ assert.equal(paper.rows[0].unitPrice,50);
+ assert.equal(view.split(account).changed.length,0);
+ const updated={...paper,rows:[{...paper.rows[0],details:"مروحة"}]};
+ const {saved,changed,removed}=view.split({...account,accountingSheets:[account.accountingSheets[0],updated]});
+ assert.deepEqual(removed,[]);
+ assert.equal(changed.length,1);
+ assert.equal(changed[0].id,original.id);
+ assert.equal(changed[0].items[0].productId,"lamp");
+ assert.equal(changed[0].items[1].paidDate,"2026-12-01");
+ assert.equal(saved.accountingSheets.length,1);
+ assert.equal(saved.accountingSheetRows.length,1);
+ assert.equal(getCustomerLedgerTotals(saved,changed).remaining,getCustomerLedgerTotals(c,[original]).remaining);
+ assert.equal(invoicePaper(changed[0]).rows[0].details,"مروحة");
+});
+test("discount and receipt on converted invoice survive reopening",()=>{
+ const s=invoicePaper(inv);
+ const next=writePaper(inv,{...s,invoiceExtras:{discountMode:"amount",discountValue:10,installmentPayments:[{id:"p",amount:25,date:"2026-12-01"}]}});
+ assert.equal(next.remainingAmount,65);
+ assert.equal(invoicePaper(next).invoiceExtras?.installmentPayments?.length,1);
+ assert.equal(getCustomerLedgerTotals({id:"c"} as any,[next]).remaining,65);
+});

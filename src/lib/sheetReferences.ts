@@ -96,7 +96,7 @@ export function statementSources(customer: Customer, statements: Invoice[]): Sou
     .filter((s) => s.customerId === customer.id && !s.isDeleted)
     .map((s, index) => ({
       id: statementKey(s.id),
-      statementPaid: statementPaid(s),
+      statementPaid: statementPaid(s),invoiceExtras:s.invoiceExtras,
       name: s.displayName || `فاتورة ${index + 1}`,
       createdAt: s.createdAt,
       categoryId: categories.find((c) => c.id === s.verticalCategoryId)?.id ?? categories[0]?.id,
@@ -117,6 +117,7 @@ export function statementCategories(customer: Customer) {
 export const inSummary = (row: Line) => row.sheetReference?.placement === "summary";
 const money = (value = 0) => Math.max(0, Math.round((Number(value) || 0) * 100)) / 100;
 export function statementPaid(statement: Invoice) {
+  if(statement.invoiceExtras)return sourcePaid({id:statement.id,name:"",rows:[],createdAt:statement.createdAt,invoiceExtras:statement.invoiceExtras});
   const payments = (statement.items || []).filter((r) => r.isSeparator || r.isPaymentRow);
   return payments.length
     ? payments.reduce((n, r) => n + money(r.isSeparator ? r.paidAmount : r.total || r.unitPrice), 0)
@@ -159,6 +160,7 @@ export function customerSources(customer: Customer, invoices: Invoice[], exclude
   let legacy = (customer.accountingSheetPayments || []).reduce((sum, p) => sum + money(p.amount), 0);
   paid += legacy;
   for (const s of sheets) {
+    if(isStatementKey(s.id))continue;
     if (!legacy) break;
     const balance = local.get(s.id)!;
     const take = Math.min(balance, legacy);
@@ -190,6 +192,7 @@ export function customerSources(customer: Customer, invoices: Invoice[], exclude
     if (extra) walk(s, extra, true, new Set());
   }
   for (const s of sheets) {
+    if(isStatementKey(s.id))continue;
     if (!legacy) break;
     const appliedHere=walk(s,legacy,true,new Set());
     allocated.set(s.id,money((allocated.get(s.id)||0)+appliedHere));

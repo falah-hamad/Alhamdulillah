@@ -45,7 +45,7 @@ export function SheetPicker({
     ...statementCategories(customer).map((c) => ({ ...c, type: "statement" })),
   ];
   const kind = (id: string) => (isStatementKey(id) ? "statement" : "sheet");
-  const categoryKey = (id: string, categoryId?: string) => categories.find(c=>c.id===categoryId&&c.type===kind(id))?.name;
+  const categoryKey = (id: string, categoryId?: string) => categories.find(c=>c.id===categoryId&&(c.type===kind(id)||!statements.length))?.name;
   const [placement, setPlacement] = useState<"summary" | "items">("items");
 
   const sources = () => {

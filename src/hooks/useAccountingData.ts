@@ -722,18 +722,19 @@ export function useAccountingData() {
     const accountingCategory: AccountingSheetCategory = {
       id: `accounting-category-${id}-default`, ownerAccountId: id, name: "تصنيف 1",
     };
-    const verticalCategory: AccountingSheetCategory = {
-      id: `vertical-category-${id}-default`, ownerAccountId: id, name: "تصنيف 1",
-    };
     const initialSheet: AccountingSheet = {
-      id: `accounting-sheet-${id}-default`, ownerAccountId: id, name: "القائمة الحسابية 1",
+      id: `accounting-sheet-${id}-default`, ownerAccountId: id, name: "فاتورة 1",
       categoryId: accountingCategory.id, rows: [], createdAt,
     };
     const accountingCategories = customer.accountingSheetCategories?.length ? customer.accountingSheetCategories : [accountingCategory];
-    const verticalCategories = customer.verticalLedgerCategories?.length ? customer.verticalLedgerCategories : [verticalCategory];
     const accountingSheets = customer.accountingSheets?.length
-      ? customer.accountingSheets
-      : [{ ...initialSheet, categoryId: accountingCategories[0]?.id || accountingCategory.id }];
+      ? [...customer.accountingSheets]
+      : [{ ...initialSheet, categoryId: accountingCategories[0]?.id || accountingCategory.id,rows:customer.accountingSheetRows||[] }];
+    if(customer.openingBalance&&!customer.posWalkIn&&!accountingSheets.some(s=>s.rows.some(r=>r.id==="opening-"+id))){
+      const amount=customer.openingBalance;
+      const opening={id:"opening-"+id,openingBalance:true,details:"رصيد افتتاحي",quantity:0,unit:"",unitPrice:amount,total:amount,createdAt};
+      accountingSheets[0]={...accountingSheets[0],rows:[opening,...accountingSheets[0].rows]};
+    }
     const newCustomer: Customer = {
       ...customer,
       id,
@@ -741,7 +742,6 @@ export function useAccountingData() {
       userId: currentUser?.uid,
       accountingSheets,
       accountingSheetCategories: accountingCategories,
-      verticalLedgerCategories: verticalCategories,
       activeAccountingSheetId: customer.activeAccountingSheetId || accountingSheets[0]?.id,
       accountingSheetRows: accountingSheets.flatMap(sheet => Array.isArray(sheet.rows) ? sheet.rows : []),
     };
@@ -766,22 +766,6 @@ export function useAccountingData() {
         )
         .catch((e) => console.warn("Customer save/notification failed; no notification was sent:", e));
     }
-    // Every new customer starts with one categorized vertical account statement.
-    // Keep the invoice as the same statement record used by the debt register.
-    const initialVerticalCategory = verticalCategories[0] || verticalCategory;
-    if (!customer.posWalkIn) addInvoice({
-      invoiceNumber: `INV-${Date.now().toString().slice(-6)}`,
-      displayName: "كشف الحساب 1",
-      verticalCategoryId: initialVerticalCategory.id,
-      date: createdAt.slice(0, 10),
-      customerId: newCustomer.id,
-      customerName: newCustomer.name,
-      customerPhone: newCustomer.phone,
-      customerAddress: newCustomer.address || "",
-      items: customer.openingBalance ? [{id:"opening-"+id,openingBalance:true,details:"رصيد افتتاحي",quantity:0,unitPrice:customer.openingBalance,total:customer.openingBalance}] : [],
-      grandTotal: customer.openingBalance||0, paidAmount: 0, remainingAmount: customer.openingBalance||0,
-      notes: "", employeeName: "المحاسب", signature: "",
-    });
     return newCustomer;
   };
 

@@ -332,6 +332,7 @@ export interface InvoiceInstallment {
 }
 
 export interface Invoice {
+  invoiceExtras?: AccountingInvoiceExtras;
   /** Sales-invoice design captured at issue time. Older invoices are never backfilled. */
   printSnapshot?: import("./studio/invoiceDesign").InvoicePrintSnapshot | null;
   pos?: import("./lib/pos").Ticket;
