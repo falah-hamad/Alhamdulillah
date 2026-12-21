@@ -5170,7 +5170,7 @@ ${folderCustomers
                           {index>0&&<span aria-hidden="true" className="absolute right-0 top-1/4 h-1/2 border-r border-slate-200"/>}{label}</button>)}
                       </nav>}
                     {/* View Mode Switcher */}
-                    <div className="space-y-2 no-print" dir="rtl">
+                    {(showInvoice||ledgerDisplayMode!=="accounting"||!activeAccountingSheet)&&<div className="space-y-2 no-print" dir="rtl">
                       <div className="flex gap-1.5 rounded-xl border border-blue-100 bg-blue-50 p-2">
                         <select aria-label="التصنيف" className="min-w-0 flex-1 rounded-lg border bg-white p-2 font-bold" value={activeGroup}
                           onChange={e=>{const group=groups.find(g=>g.id===e.target.value);if(group)chooseRecord(group.records[0]?.source||group.members[0],group.records[0]?.id)}}>
@@ -5196,7 +5196,7 @@ ${folderCustomers
                         <button type="button" className="rounded-lg border bg-white p-2" onClick={()=>ledgerDisplayMode==="accounting"?setIsAccountingChangeLogOpen(true):window.dispatchEvent(new Event("vertical-ledger-open-history"))}>السجل</button>
                         <span className="truncate">{(ledgerDisplayMode==="accounting"?sheetPrint:statementPrint)?.name||"ماستر"}</span>
                       </div>
-                    </div>
+                    </div>}
                     {verticalLedgerPicker && selectedCustomer && (
                       <AccountPickerDropdown anchor={verticalLedgerPicker === "category" ? verticalCategoryButtonRef.current : verticalStatementButtonRef.current}
                         label={verticalLedgerPicker === "category" ? "اختر تصنيف الفاتورة" : "اختر الفاتورة"} onClose={() => setVerticalLedgerPicker(null)}>
@@ -5459,11 +5459,11 @@ ${folderCustomers
                       <div className="mx-auto w-full max-w-5xl space-y-2" dir="rtl">
                         <div className="no-print space-y-2">
                           {/* نفس شريط وضع الورقة في سجل الحساب العمودي */}
-{(showInvoice||accountingSheetMode==="edit"||accountingExtrasDirty)&&<div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-slate-200/90 bg-white/95 p-2 shadow-sm" dir="rtl">
-{showInvoice&&<div className="flex flex-wrap items-center gap-1.5">
+{showInvoice&&<div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-slate-200/90 bg-white/95 p-2 shadow-sm" dir="rtl">
+<div className="flex flex-wrap items-center gap-1.5">
                               <button type="button" id="accounting-mode-view" onClick={() => { if (accountingRowsDirty) { showToast("لديك تغييرات غير محفوظة؛ اختر حفظ التغييرات أو إلغاء."); return; } setAccountingSheetMode("view"); exitAccountingSelectionMode(); }} aria-pressed={accountingSheetMode === "view"} className={`inline-flex items-center gap-1.5 rounded-lg border px-3 py-2 text-xs font-bold ${accountingSheetMode === "view" ? "border-blue-600 bg-blue-600 text-white" : "border-slate-200 bg-white text-slate-700 hover:bg-slate-50"}`}><Eye className="h-4 w-4"/> عرض</button>
                               <button type="button" id="accounting-mode-edit" onClick={() => { setAccountingSheetMode("edit"); }} aria-pressed={accountingSheetMode === "edit"} className={`inline-flex items-center gap-1.5 rounded-lg border px-3 py-2 text-xs font-bold ${accountingSheetMode === "edit" ? "border-blue-600 bg-blue-600 text-white" : "border-slate-200 bg-white text-slate-700 hover:bg-slate-50"}`}><Pencil className="h-4 w-4"/> تعديل</button>
-</div>}
+</div>
                             {(accountingSheetMode === "edit" || accountingExtrasDirty) && <div className="flex flex-wrap items-center gap-2">
                               <button type="button" id="accounting-save-changes" onClick={() => { void saveAccountingInvoiceExtras().catch((error) => { console.error("Failed to save accounting sheet:", error); showToast("تعذر حفظ الفاتورة."); }); }} disabled={(!accountingRowsDirty && !accountingExtrasDirty) || isSavingAccountingInvoiceExtras || isUploadingAccountingInvoiceAttachment} className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-600 px-3 py-2 text-xs font-bold text-white disabled:cursor-not-allowed disabled:opacity-50"><Check className="h-4 w-4"/> حفظ التغييرات</button>
                               <button type="button" id="accounting-cancel-changes" disabled={isSavingAccountingInvoiceExtras || isUploadingAccountingInvoiceAttachment} onClick={() => { setAccountingInvoiceExtrasDraft(savedAccountingExtras); setIsInstallmentAgreementFormOpen(false); setAccountingInvoicePaymentDraft(current => ({ ...current, installmentId: "", amount: "", notes: "" })); cancelAccountingRows(); }} className="inline-flex items-center gap-1.5 rounded-lg border border-rose-200 bg-white px-3 py-2 text-xs font-bold text-rose-700 hover:bg-rose-50"><X className="h-4 w-4"/> إلغاء التغييرات</button>

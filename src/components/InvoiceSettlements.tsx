@@ -248,7 +248,7 @@ export function InvoiceSettlements({
           disabled={disabled || editing || saving || pending}
         />
       )}
-      {!cash && <p className="text-xs text-slate-600">لتثبيت التغييرات اضغط «حفظ التغييرات» أعلى الفاتورة.</p>}
+      {!cash && <p className="text-xs text-slate-600">لتثبيت التغييرات، افتح تبويب «الفاتورة» واضغط «حفظ التغييرات».</p>}
     </section>
   );
 }
