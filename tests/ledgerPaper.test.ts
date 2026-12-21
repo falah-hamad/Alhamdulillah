@@ -4,7 +4,7 @@ import {buildSync} from "esbuild";
 import {createRequire} from "node:module";
 import React from "react";
 import {renderToStaticMarkup} from "react-dom/server";
-import {preset,sample,block} from "../src/studio/model";
+import {preset,sample,block,column} from "../src/studio/model";
 
 test("ledger renders without a focused cell in view, edit and multi-select",()=>{
  const bundle=buildSync({entryPoints:["src/studio/InvoicePaper.tsx"],bundle:true,write:false,
@@ -22,6 +22,17 @@ test("ledger renders without a focused cell in view, edit and multi-select",()=>
      assert.doesNotMatch(html,/<input/);
      assert.doesNotMatch(html,/التنقل بين الصفحات/);
    }
+   const compact=preset("sales"),table=block("table");
+   compact.blocks=[table];
+   table.only="التسلسل";
+   table.columns=Object.fromEntries([2,3,1,4,0].map((order,i)=>[i,{...column(),order,hidden:i===1||i===3}]));
+   const markup=renderToStaticMarkup(React.createElement(mod.exports.default,{
+     design:compact,doc:sample(),settings:{currency:"د.ع"},rows:[{id:"1"}],selected:0,editing:true
+   }));
+   assert.match(markup,/aria-label="التسلسل 1"/);
+   assert.match(markup,/aria-label="سعر المفرد 1"/);
+   assert.equal(markup.match(/aria-label="التفاصيل 1"/g)?.length,1);
+   assert.doesNotMatch(markup,/aria-label="الكمية 1"/);
    const design=preset("sales");
    design.blocks.push(block("break"),block("text","ورقة ثانية"));
    const pages=renderToStaticMarkup(React.createElement(mod.exports.default,{

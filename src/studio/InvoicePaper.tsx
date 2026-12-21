@@ -3,7 +3,7 @@ import {useInvoiceFonts} from "./InvoiceFontPicker";
 import React,{useState,useRef,useLayoutEffect} from "react";
 import {Sheet} from "./Studio";
 import {plan} from "./paint";
-import {invoiceColumns,source} from "./layout";
+import {invoiceColumns,source,fontSize,pads,type Box} from "./layout";
 import type {Design,Doc} from "./model";
 import type {SystemSettings} from "../types";
 
@@ -19,7 +19,7 @@ export default function InvoicePaper({design,doc,settings,editing,rows,selected,
 }){
  useInvoiceFonts(design);
  const [page,setPage]=useState(0);
- const [focus,focusCell]=useState<{id:string;field:Field}|null>(null);
+ const [focus,focusCell]=useState<{id:string;field:Field;table?:string}|null>(null);
  const [draft,setDraft]=useState("");
  const pressed=useRef(false);
  const input=useRef<HTMLInputElement>(null);
@@ -29,15 +29,15 @@ export default function InvoicePaper({design,doc,settings,editing,rows,selected,
  let result:ReturnType<typeof plan>|undefined,problem="";
  try{result=plan(design,doc,settings)}catch(e){problem=String(e)}
  const pages=result?.pages||[],index=Math.min(page,Math.max(0,pages.length-1)),p=pages[index];
- function open(i:number,field:Field){
+ function open(i:number,field:Field,table?:string){
    const row=rows[i];if(!row)return;
    select(i);
    if(multi){focusCell(null);return}
    if(row.sheetReference||row.isDiscountRow){focusCell(null);inspect?.(i);return}
-   if(field==="total"&&!allowAmount)field="unitPrice";
-   focusCell({id:row.id,field});
+   if(field==="total"&&!allowAmount){focusCell(null);return}
+   focusCell({id:row.id,field,table});
    setDraft(String((field==="unitPrice"?row.singleUnitPrice??row.unitPrice:row[field])??""));
-   const dest=pages.findIndex(q=>q.boxes.some(b=>b.b.type==="table"&&b.row===i));
+   const dest=pages.findIndex(q=>q.boxes.some(b=>b.b.type==="table"&&(!table||table===b.b.id)&&b.row===i));
    if(dest>=0)setPage(dest);
  }
  useLayoutEffect(()=>{
@@ -46,18 +46,60 @@ export default function InvoicePaper({design,doc,settings,editing,rows,selected,
    oldIds.current=new Set(rows.map(r=>r.id));
    if(editing&&idx>=0)open(idx,"details");
  },[editing,rows.map(r=>r.id).join("|")]);
- useLayoutEffect(()=>{if(focus){input.current?.focus();input.current?.select()}},[focus,page]);
+
  const button="rounded-lg border bg-white px-3 py-2 text-sm font-bold text-blue-900";
  const field=focus?.field??"details";
  const numeric=field!=="details"&&field!=="unit";
  const fields:Field[]=allowAmount?["details","quantity","unit","unitPrice","total"]:["details","quantity","unit","unitPrice"];
- const cell=editing&&!multi&&focus ? p?.boxes.find(b=>b.b.type==="table"&&!b.head&&b.row===active&&b.index!=null&&fieldFor(b.index,source(b.b,colDoc).headers[b.index])===field) : undefined;
- function fieldFor(j:number,label:string):Field|undefined{
-  return j===0?"details":j===1?"quantity":j===colDoc.headers.length-1?"total":j===colDoc.headers.length-2?"unitPrice":label==="الوحدة"?"unit":undefined
+ // Column indices refer to the underlying document even after reordering or hiding columns.
+ function fieldFor(box:Box):Field|undefined{
+   const j=box.index;
+   if(j==null)return;
+   if(j===0)return "details";
+   if(j===1)return "quantity";
+   if(j===colDoc.headers.length-1)return allowAmount?"total":undefined;
+   if(j===colDoc.headers.length-2)return "unitPrice";
+   if(source(box.b,colDoc).headers[j]==="الوحدة")return "unit";
  }
- const editor=editing && !multi && focus && <input style={{fontFamily:cell?.b.font||design.font}} ref={input} aria-label={labels[field]} inputMode={numeric?"decimal":"text"} value={draft} className="min-w-0 flex-1 rounded-lg border bg-white p-2 text-base" dir={numeric?"ltr":"rtl"}
+ const cell=editing&&!multi&&focus&&active>=0 ? p?.boxes.find(b=>
+   b.b.type==="table"&&(!focus.table||b.b.id===focus.table)&&!b.head&&b.row===active&&fieldFor(b)===field
+ ) : undefined;
+ useLayoutEffect(()=>{
+   const el=input.current;
+   if(!el||!focus)return;
+   el.focus();el.select();
+ },[focus,page,!!cell]);
+ const paperWidth=p?.width;
+ useLayoutEffect(()=>{
+   const el=input.current,paper=el?.parentElement;
+   if(!el||!paper||!cell||!paperWidth)return;
+   const resize=()=>el.style.setProperty("--paper-mm",paper.getBoundingClientRect().width/paperWidth+"px");
+   resize();
+   if(typeof ResizeObserver==="undefined")return;
+   const observer=new ResizeObserver(resize);
+   observer.observe(paper);
+   return ()=>observer.disconnect()
+ },[!!cell,paperWidth,page,focus]);
+ function rect(box:Box,pageWidth:number,pageHeight:number){
+   return {left:box.x/pageWidth*100+"%",top:box.y/pageHeight*100+"%",width:box.w/pageWidth*100+"%",height:box.h/pageHeight*100+"%"}
+ }
+ function inlineStyle(box:Box):React.CSSProperties{
+   const b=box.b,[left,right,top,bottom]=pads(b);
+   const mm=(v:number)=>"calc(var(--paper-mm) * "+v+")";
+   const space=Math.max(0,box.h-fontSize(b)*b.spacing-top-bottom);
+   return {...rect(box,p.width,p.height),position:"absolute",zIndex:20,boxSizing:"border-box",
+     minWidth:0,minHeight:0,margin:0,border:0,borderRadius:0,outline:"none",appearance:"none",
+     paddingLeft:mm(left),paddingRight:mm(right),paddingTop:mm(top+(b.vertical==="bottom"?space:0)),
+     paddingBottom:mm(bottom+(b.vertical==="top"?space:0)),overflow:"hidden",
+     fontFamily:(b.font||design.font)+", Noto Sans Arabic, sans-serif",fontSize:mm(fontSize(b)),
+     fontWeight:b.bold?700:400,fontStyle:b.italic?"italic":"normal",lineHeight:"normal",
+     letterSpacing:mm(b.tracking||0),textAlign:b.align==="left"?"left":b.align==="center"?"center":"right",
+     color:b.color||"#17283a",backgroundColor:b.bg&&b.bg!=="transparent"?b.bg:"#fff",
+     boxShadow:"inset 0 0 0 1px #2563eb"}
+ }
+ const editor=editing && !multi && focus && active>=0 && <input style={cell?inlineStyle(cell):{fontFamily:design.font}} ref={input} aria-label={labels[field]} inputMode={numeric?"decimal":"text"} value={draft} className={cell?"no-print":"min-w-0 flex-1 rounded-lg border bg-white p-2 text-base"} dir={numeric?"ltr":"rtl"}
       onChange={e=>{const v=numeric?clean(e.target.value):e.target.value;if(numeric&&(!/^\d*\.?\d*$/.test(v)||!Number.isFinite(Number(v||0))))return;setDraft(v);change(active,field,v)}}
-      onKeyDown={e=>{if(e.key==="Enter"){e.preventDefault();const next=fields[fields.indexOf(field)+1];if(next)open(active,next);else focusCell(null)}}}/>;
+      onKeyDown={e=>{if(e.key==="Enter"){e.preventDefault();const next=fields[fields.indexOf(field)+1];if(next)open(active,next,focus.table);else focusCell(null)}}}/>;
  return <div dir="rtl" className="space-y-2 rounded-xl bg-white p-2 shadow-sm">
  {editing&&<div className="flex flex-wrap items-center gap-2 no-print">
    <button type="button" disabled={multi} className={button} onClick={add}>＋ بند</button>
@@ -73,22 +115,22 @@ export default function InvoicePaper({design,doc,settings,editing,rows,selected,
  <PageReader count={pages.length} index={index} change={n=>{focusCell(null);setPage(n)}}>
  {(i,near)=>{const p=pages[i];return <div className="relative mx-auto w-full" style={{aspectRatio:p.width+"/"+p.height,maxWidth:900}}>
    {near&&<Sheet d={design} settings={settings} page={p} index={i} count={pages.length} inspect={editing?undefined:inspect}/>}
-   {i===index&&cell&&<div className="absolute z-20 flex no-print" style={{left:Math.min(68,cell.x/p.width*100)+"%",top:cell.y/p.height*100+"%",width:Math.max(32,cell.w/p.width*100)+"%",minHeight:38,height:cell.h/p.height*100+"%"}}>{editor}</div>}
+   {i===index&&cell&&editor}
    {editing&&i===index&&p.boxes.map((b,n)=>{
      if(b.b.type!=="table"||b.head||b.row==null||b.index==null||!rows[b.row])return null;
-     const i=b.row,j=b.index;
-     const f=fieldFor(j,source(b.b,colDoc).headers[j])??"details";
-     return <button key={n} type="button" aria-label={labels[f]+" "+(i+1)} className="absolute no-print"
-      style={{left:b.x/p.width*100+"%",top:b.y/p.height*100+"%",width:b.w/p.width*100+"%",height:b.h/p.height*100+"%",
-        background:editing&&(multi?checked?.includes(rows[i].id):i===selected)?"#2563eb16":"transparent",boxShadow:editing&&i===active&&f===field?"inset 0 0 0 2px #2563eb":undefined}}
+     const i=b.row,f=fieldFor(b);
+     const label=f?labels[f]:source(b.b,colDoc).headers[b.index];
+     return <button key={n} type="button" aria-label={label+" "+(i+1)} className="absolute no-print"
+      style={{...rect(b,p.width,p.height),padding:0,minWidth:0,minHeight:0,border:0,
+        background:(multi?checked?.includes(rows[i].id):i===selected)?"#2563eb16":"transparent"}}
       onPointerDown={e=>{pressed.current=!!multi;if(editing&&!multi&&e.button===0)hold?.(rows[i].id)}}
       onPointerUp={()=>release?.()} onPointerCancel={()=>release?.()} onPointerLeave={()=>release?.()}
-      onClick={()=>{if(!multi||pressed.current)editing?open(i,f):inspect?.(i)}}/>;
+      onClick={()=>{if(multi&&!pressed.current)return;if(f)open(i,f,b.b.id);else{focusCell(null);select(i)}}}/>;
    })}
  </div>}}
  </PageReader>
  {editing&&!multi&&active>=0&&focus&&<div className="sticky bottom-1 z-30 space-y-2 rounded-xl border border-blue-200 bg-blue-50 p-2 shadow-lg no-print">
-   <div className="flex flex-wrap gap-1">{fields.map(k=><button key={k} type="button" className="rounded-lg px-2 py-1 text-xs font-bold" style={{background:k===field?"#1e40af":"white",color:k===field?"white":"#172554"}} onClick={()=>open(active,k)}>{labels[k]}</button>)}</div>
+   <div className="flex flex-wrap gap-1">{fields.map(k=><button key={k} type="button" className="rounded-lg px-2 py-1 text-xs font-bold" style={{background:k===field?"#1e40af":"white",color:k===field?"white":"#172554"}} onClick={()=>open(active,k,focus.table)}>{labels[k]}</button>)}</div>
    <div className="flex items-center gap-2"><b>{active+1}</b>
     {!cell&&editor}
     <button className={button} type="button" onClick={()=>focusCell(null)}>تم</button>
