@@ -101,6 +101,8 @@ export interface AccountingInvoiceInstallmentAgreement {
 }
 
 export interface AccountingInvoiceExtras {
+  cashDate?: string;
+  closedPlans?: AccountingInvoiceInstallmentAgreement[];
   status?: "draft" | "saved";
   updatedAt?: string;
   paymentMethod?: string;

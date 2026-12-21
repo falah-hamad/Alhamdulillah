@@ -11,7 +11,7 @@ import {approveCredit} from "../lib/clientAccounts";
 import {customerSources} from "../lib/sheetReferences";
 import { SheetPicker, SheetName, ReferenceNotice, ReferenceSummaryRow } from "./SheetPicker";
 import { inSummary,sheetLineAmount,sheetTotals } from "../lib/sheetReferences";
-import { recordReceiptChanges, cashBlockReason, settleCash, leaveCash } from "../lib/receiptHistory";
+import { recordReceiptChanges, cashBlockReason, settleCash, changeSaleMode } from "../lib/receiptHistory";
 import { InvoiceSettlements, invoiceSummaryRows, settlementSummary } from "./InvoiceSettlements";
 import { InstallmentPlanEditor } from "./InstallmentPlanEditor";
 import { AccountingInstallmentSchedule, pinPayments, allocateInstallmentPayments, changeInstallmentBalance, visibleInstallments } from "./AccountingInstallmentSchedule";
@@ -377,7 +377,11 @@ export default function LedgerView({
   const [accountingRowsDirty, setAccountingRowsDirty] = useState(false);
   const [editingAccountingRowId, setEditingAccountingRowId] = useState<string | null>(null);
   const [accountingSheetMode, setAccountingSheetMode] = useState<"view" | "edit">("view");
-  const [accountingInvoiceExtraTab, setAccountingInvoiceExtraTab] = useState<"payment" | "return" | "delivery" | "representative" | "installments" | "reminder" | "discount" | "notes" | "attachments">("payment");
+  const invoiceTabs=[["invoice","الفاتورة"],["installments","تسديد"],["return","الترجيع"],["delivery","التوصيل والتسليم"],["representative","المندوب"],["reminder","تذكير"],["discount","الخصم"],["notes","الملاحظات والشروط"],["attachments","المرفقات"]] as const;
+  const [accountingInvoiceExtraTab,setAccountingInvoiceExtraTab]=useState<typeof invoiceTabs[number][0]>("invoice");
+  const showInvoice=accountingInvoiceExtraTab==="invoice";
+  const tabBar=useRef<HTMLElement>(null);
+  useLayoutEffect(()=>{setAccountingInvoiceExtraTab("invoice");if(tabBar.current)tabBar.current.scrollLeft=0},[selectedCustomerId,activeAccountingSheetId]);
   const [accountingInvoiceExtrasDraft, setAccountingInvoiceExtrasDraft] = useState<AccountingInvoiceExtras>({ installmentPayments: [], attachments: [], discountMode: "amount", discountValue: 0 });
   const [savedAccountingExtras, setSavedAccountingExtras] = useState(accountingInvoiceExtrasDraft);
   const accountingExtrasDirty = JSON.stringify(accountingInvoiceExtrasDraft) !== JSON.stringify(savedAccountingExtras);
@@ -1299,7 +1303,10 @@ ${folderCustomers
   const cashSale = accountEntityLabel !== "المورد" && accountingInvoiceExtrasDraft.settlementMode === "cash";
   const { total: paymentInvoiceTotal, discountAmount: paymentDiscount, itemTotal, referenceTotal, netTotal: paymentNet } =
     sheetTotals(accountingDraftRows, accountingInvoiceExtrasDraft);
-  const cashWarning = cashBlockReason(accountingInvoiceExtrasDraft, paymentNet);
+  const priorCredit=useMemo(()=>paperOnly&&selectedCustomer?.accountingSheetPayments?.length&&activeAccountingSheet
+    ?customerSources(selectedCustomer,[]).allocated.get(activeAccountingSheet.id)||0:0,[paperOnly,selectedCustomer,activeAccountingSheetId]);
+  const cashNet=Math.round((paymentNet-priorCredit)*100)/100;
+  const cashWarning = cashBlockReason(accountingInvoiceExtrasDraft, cashNet);
   const savingSheet = useRef(false);
   function checkSheetCredit(customer:Customer,accountingSheets:AccountingSheet[]){
     const increase=customerSources({...customer,accountingSheets},invoices).remaining-customerSources(customer,invoices).remaining;
@@ -1307,6 +1314,7 @@ ${folderCustomers
   }
   const saveAccountingInvoiceExtras = async () => {
     if (savingSheet.current) return false;
+    if(cashSale&&!cashWarning&&cashPending&&!window.confirm("تأكيد تسجيل المتبقي "+recordedSummary.balance.toLocaleString("en-US")+" د.ع وحفظ الفاتورة؟"))return false;
     if (cashSale && cashWarning) {
       showToast(cashWarning);
       return false;
@@ -1321,7 +1329,7 @@ ${folderCustomers
     try {
       if (accountingRowsDirty) return await saveAccountingRows();
       const at = new Date().toISOString();
-      const details = cashSale ? settleCash(accountingInvoiceExtrasDraft, paymentNet, at, auth.currentUser?.displayName || "") : accountingInvoiceExtrasDraft;
+      const details = cashSale ? settleCash(accountingInvoiceExtrasDraft, cashNet, at, auth.currentUser?.displayName || "") : accountingInvoiceExtrasDraft;
       const updatedExtras: AccountingInvoiceExtras = { ...details, status: "saved", updatedAt: at };
       const sheets = currentAccountingSheets.map(sheet => sheet.id === activeAccountingSheet.id ? { ...sheet, printSnapshot:sheet.printSnapshot===undefined?sheetDefault:sheet.printSnapshot, invoiceExtras: updatedExtras } : sheet);
       if(!checkSheetCredit(selectedCustomer,sheets))return false;
@@ -1357,10 +1365,11 @@ ${folderCustomers
     });
   };
   const changeReceipts = (updated: AccountingInvoicePaymentEntry[]) => {
-    setAccountingInvoiceExtrasDraft(current => recordReceiptChanges(current, updated, new Date().toISOString()));
+    setAccountingInvoiceExtrasDraft(current => recordReceiptChanges(current.settlementMode==="cash"?changeSaleMode(current,"free",new Date().toISOString()):current, updated, new Date().toISOString()));
   };
   const recordedSummary = settlementSummary(paymentInvoiceTotal, paymentDiscount,
     accountingInvoiceExtrasDraft.installmentPayments || [], displayedInstallmentAgreement);
+  recordedSummary.paid+=priorCredit;recordedSummary.balance=Math.round((recordedSummary.balance-priorCredit)*100)/100;
   const cashPending = cashSale && !cashWarning && recordedSummary.balance !== 0;
   const paymentSummary = cashPending ? { ...recordedSummary, paid: paymentNet, balance: 0 } : recordedSummary;
   const addAccountingInvoiceInstallment = () => {
@@ -1405,7 +1414,7 @@ ${folderCustomers
     return <InstallmentPlanEditor
       agreement={displayedInstallmentAgreement}
       payments={accountingInvoiceExtrasDraft.installmentPayments || []}
-      invoiceTotal={paymentInvoiceTotal} discountAmount={paymentDiscount}
+      invoiceTotal={paymentInvoiceTotal} discountAmount={paymentDiscount+priorCredit}
       onClose={() => setIsInstallmentAgreementFormOpen(false)}
       onApply={(installmentAgreement, installmentPayments) => {
         setAccountingInvoiceExtrasDraft(current => ({ ...current, settlementMode: "scheduled", installmentAgreement, installmentPayments }));
@@ -1765,7 +1774,7 @@ ${folderCustomers
       return isPurchase && !wasPurchase ? { ...row, createdAt: previous ? savedAt : (row.createdAt || savedAt) } : row;
     });
     let extras = accountingExtrasDirty ? accountingInvoiceExtrasDraft : activeAccountingSheet?.invoiceExtras;
-    if (cashSale) extras = settleCash(accountingInvoiceExtrasDraft, paymentNet, savedAt, auth.currentUser?.displayName || "");
+    if (cashSale) extras = settleCash(accountingInvoiceExtrasDraft, cashNet, savedAt, auth.currentUser?.displayName || "");
     const preview = previewAccountingInstallmentIncrease(nextRows, extras);
     if (preview.blocked) {
       showToast("تعذّر توزيع الرصيد على الأقساط المفتوحة. جهّز جدولاً جديداً أو سجّل الشراء بفاتورة مستقلة.");
@@ -5152,7 +5161,14 @@ ${folderCustomers
                 </div>
               ) : (
                 selectedCustomer && (
-                  <div className="space-y-4">
+                  <div className="space-y-4 min-w-0">
+                    {ledgerDisplayMode==="accounting"&&activeAccountingSheet&&
+                      <nav dir="rtl" ref={tabBar} aria-label="أقسام الفاتورة" className="no-print sticky top-0 z-30 flex w-full min-w-0 overflow-x-auto border-b bg-white text-sm font-bold [scrollbar-width:none]">
+                        {invoiceTabs.map(([id,label],index)=><button type="button" key={id} aria-pressed={id===accountingInvoiceExtraTab}
+                          onClick={e=>{setAccountingInvoiceExtraTab(id);e.currentTarget.scrollIntoView({block:"nearest",inline:"nearest"})}}
+                          className={"relative shrink-0 border-b-[3px] px-3 py-3 "+(accountingInvoiceExtraTab===id?"border-blue-600 text-blue-700":"border-transparent text-slate-700")}>
+                          {index>0&&<span aria-hidden="true" className="absolute right-0 top-1/4 h-1/2 border-r border-slate-200"/>}{label}</button>)}
+                      </nav>}
                     {/* View Mode Switcher */}
                     <div className="space-y-2 no-print" dir="rtl">
                       <div className="flex gap-1.5 rounded-xl border border-blue-100 bg-blue-50 p-2">
@@ -5443,17 +5459,17 @@ ${folderCustomers
                       <div className="mx-auto w-full max-w-5xl space-y-2" dir="rtl">
                         <div className="no-print space-y-2">
                           {/* نفس شريط وضع الورقة في سجل الحساب العمودي */}
-                          <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-slate-200/90 bg-white/95 p-2 shadow-sm" dir="rtl">
-                            <div className="flex flex-wrap items-center gap-1.5">
+{(showInvoice||accountingSheetMode==="edit"||accountingExtrasDirty)&&<div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-slate-200/90 bg-white/95 p-2 shadow-sm" dir="rtl">
+{showInvoice&&<div className="flex flex-wrap items-center gap-1.5">
                               <button type="button" id="accounting-mode-view" onClick={() => { if (accountingRowsDirty) { showToast("لديك تغييرات غير محفوظة؛ اختر حفظ التغييرات أو إلغاء."); return; } setAccountingSheetMode("view"); exitAccountingSelectionMode(); }} aria-pressed={accountingSheetMode === "view"} className={`inline-flex items-center gap-1.5 rounded-lg border px-3 py-2 text-xs font-bold ${accountingSheetMode === "view" ? "border-blue-600 bg-blue-600 text-white" : "border-slate-200 bg-white text-slate-700 hover:bg-slate-50"}`}><Eye className="h-4 w-4"/> عرض</button>
                               <button type="button" id="accounting-mode-edit" onClick={() => { setAccountingSheetMode("edit"); }} aria-pressed={accountingSheetMode === "edit"} className={`inline-flex items-center gap-1.5 rounded-lg border px-3 py-2 text-xs font-bold ${accountingSheetMode === "edit" ? "border-blue-600 bg-blue-600 text-white" : "border-slate-200 bg-white text-slate-700 hover:bg-slate-50"}`}><Pencil className="h-4 w-4"/> تعديل</button>
-                            </div>
+</div>}
                             {(accountingSheetMode === "edit" || accountingExtrasDirty) && <div className="flex flex-wrap items-center gap-2">
                               <button type="button" id="accounting-save-changes" onClick={() => { void saveAccountingInvoiceExtras().catch((error) => { console.error("Failed to save accounting sheet:", error); showToast("تعذر حفظ الفاتورة."); }); }} disabled={(!accountingRowsDirty && !accountingExtrasDirty) || isSavingAccountingInvoiceExtras || isUploadingAccountingInvoiceAttachment} className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-600 px-3 py-2 text-xs font-bold text-white disabled:cursor-not-allowed disabled:opacity-50"><Check className="h-4 w-4"/> حفظ التغييرات</button>
                               <button type="button" id="accounting-cancel-changes" disabled={isSavingAccountingInvoiceExtras || isUploadingAccountingInvoiceAttachment} onClick={() => { setAccountingInvoiceExtrasDraft(savedAccountingExtras); setIsInstallmentAgreementFormOpen(false); setAccountingInvoicePaymentDraft(current => ({ ...current, installmentId: "", amount: "", notes: "" })); cancelAccountingRows(); }} className="inline-flex items-center gap-1.5 rounded-lg border border-rose-200 bg-white px-3 py-2 text-xs font-bold text-rose-700 hover:bg-rose-50"><X className="h-4 w-4"/> إلغاء التغييرات</button>
                             </div>}
-                          </div>
-                          {accountingSheetMode === "edit" && <div className="rounded-xl border border-slate-200 bg-white p-2 shadow-sm space-y-2">
+</div>}
+<div hidden={!showInvoice} className="space-y-2">                          {accountingSheetMode === "edit" && <div className="rounded-xl border border-slate-200 bg-white p-2 shadow-sm space-y-2">
                             <div className="flex flex-wrap items-center gap-1.5" role="tablist" aria-label="أدوات الفاتورة">
                               <button type="button" role="tab" aria-selected={accountingToolbarTab === "font"} onClick={() => setAccountingToolbarTab("font")} className={`rounded-lg border px-3 py-1.5 text-xs font-bold ${accountingToolbarTab === "font" ? "border-blue-600 bg-blue-600 text-white" : "border-slate-200 bg-white text-slate-700"}`}><Type className="inline h-3.5 w-3.5 me-1"/>تنسيق الخط</button>
                               <button type="button" disabled={restrictItemTools} role="tab" aria-selected={accountingToolbarTab === "add"} onClick={() => setAccountingToolbarTab("add")} className={`rounded-lg border px-3 py-1.5 text-xs font-bold disabled:cursor-not-allowed disabled:opacity-30 ${accountingToolbarTab === "add" ? "border-blue-600 bg-blue-600 text-white" : "border-slate-200 bg-white text-slate-700"}`}><Plus className="inline h-3.5 w-3.5 me-1"/>إضافة</button>
@@ -5512,7 +5528,7 @@ ${folderCustomers
                             <div className="flex flex-wrap gap-1.5">{[["أبيض صافي","#ffffff"],["ورقي","#faf6ef"],["عاجي","#fdfbf7"],["رمادي","#f8fafc"],["أخضر","#f2f8f2"],["أصفر","#fef9e7"],["أزرق","#f0f7ff"]].map(([label,color]) => <button key={color} type="button" title={label} aria-label={label} onClick={() => {setAccountingBgColor(color); try {localStorage.setItem("accounting_sheet_bg_color",color);} catch {}}} aria-pressed={accountingBgColor.toLowerCase() === color} className={`h-7 rounded-lg border border-black/10 ${color === "#ffffff" ? "w-auto px-3 text-[11px] font-bold text-slate-900" : "w-7"} ${accountingBgColor.toLowerCase() === color ? "ring-2 ring-blue-600 ring-offset-1" : ""}`} style={{backgroundColor:color}}>{color === "#ffffff" ? label : null}</button>)}</div>
                           </div>}
                           </div>}
-                        </div>
+</div></div>
                         {(() => {
                           const rows = accountingDraftRows;
                           const invoiceTotal = rows.reduce((sum, row) => sum + (row.isSeparator ? 0 : (Number(row.quantity) || 0) * (Number(row.unitPrice) || 0)), 0);
@@ -5570,7 +5586,7 @@ ${folderCustomers
                             .accounting-paper[data-accounting-font] .invoice-summary-label{font-weight:${accountingFontBold ? 800 : 400}}
                             .accounting-paper[data-accounting-font] .invoice-summary-label > :is(input,span){font:inherit!important}
                             .accounting-paper[data-accounting-font] .iraqi-ledger-input{font-size:${accountingFontSize}px!important;min-height:28px;padding:3px 2px}.accounting-paper[data-accounting-font] .iraqi-supplier-summary{font-family:"Almarai","Cairo",Tahoma,sans-serif!important;font-size:${accountingFontSize}px!important;line-height:1.45;font-weight:700}.accounting-paper[data-accounting-font] .accounting-cell[data-row-font-size="true"]{font-size:var(--row-font-size)!important}.accounting-paper[data-accounting-font] .accounting-cell[data-row-font-color="true"]{color:var(--row-font-color)!important}.accounting-paper[data-accounting-font] .accounting-cell[data-row-font-bold="true"]{font-weight:var(--row-font-weight)!important}.accounting-paper[data-accounting-font] .accounting-cell[data-row-font-italic="true"]{font-style:var(--row-font-style)!important}.accounting-paper[data-accounting-font] .accounting-cell[data-row-font-decoration="true"]{text-decoration:var(--row-text-decoration)!important}.accounting-paper[data-accounting-font] .accounting-cell[data-row-font-size="true"] .iraqi-ledger-input{font-size:var(--row-font-size)!important}.accounting-paper[data-accounting-font] .accounting-cell[data-row-font-color="true"] .iraqi-ledger-input{color:var(--row-font-color)!important}.accounting-paper[data-accounting-font] .accounting-cell[data-row-font-bold="true"] .iraqi-ledger-input{font-weight:var(--row-font-weight)!important}.accounting-paper[data-accounting-font] .accounting-cell[data-row-font-italic="true"] .iraqi-ledger-input{font-style:var(--row-font-style)!important}.accounting-paper[data-accounting-font] .accounting-cell[data-row-font-decoration="true"] .iraqi-ledger-input{text-decoration:var(--row-text-decoration)!important}.accounting-paper[data-accounting-font] .iraqi-ledger-footer{font-family:"Almarai","Cairo",Tahoma,sans-serif;font-size:${accountingFontSize}px!important;line-height:1.6}.accounting-paper[data-accounting-font] .iraqi-invoice-subheader{font-size:${accountingFontSize}px!important}.accounting-paper[data-accounting-font] .iraqi-invoice-field{font-size:${accountingFontSize}px!important}.accounting-paper[data-accounting-font] .iraqi-ledger-legal{font-family:"Almarai","Cairo",Tahoma,sans-serif;font-weight:800}.accounting-paper[data-accounting-font] .iraqi-ledger-signature{font-family:"Cairo","Almarai",Tahoma,sans-serif;font-weight:700;letter-spacing:.1px}.iraqi-invoice-header{display:grid;grid-template-columns:minmax(76px,18%) minmax(0,1fr) minmax(76px,19%);min-height:150px;border:1.5px solid #C84B31;border-radius:10px;overflow:hidden;background:linear-gradient(105deg,#fff 0%,#EBF4FA 78%);direction:rtl}.iraqi-invoice-company{font-family:'Cairo','Almarai',Tahoma,sans-serif}.iraqi-invoice-name{font-family:'Reem Kufi','Cairo',Tahoma,sans-serif;text-shadow:-1px -1px 0 #fff,1px 1px 1px rgba(255,255,255,.9),0 2px 2px rgba(10,54,126,.12)}.iraqi-invoice-info{font-family:'Cairo','Almarai',Tahoma,sans-serif}.iraqi-invoice-art{position:relative;overflow:hidden;background:linear-gradient(135deg,#0A367E,#1C65A5);clip-path:ellipse(105% 95% at 0% 50%);border-right:5px solid #5BA6D8}.iraqi-invoice-art:before{content:'';position:absolute;inset:-15% -15% 0 15%;background:linear-gradient(135deg,#F9A826 0 23%,transparent 23% 40%,#F27438 40% 62%,transparent 62%);opacity:.95;transform:rotate(-8deg)}.iraqi-invoice-art:after{content:'';position:absolute;width:110px;height:110px;border:2px solid rgba(255,255,255,.6);border-radius:50%;left:-35px;top:22px}.iraqi-invoice-ornament{position:relative;overflow:hidden;background:linear-gradient(135deg,#F9A826,#F27438);clip-path:polygon(0 0,100% 0,100% 100%,18% 100%,0 78%)}.iraqi-invoice-ornament:before{content:'';position:absolute;inset:0;background:linear-gradient(135deg,transparent 0 24%,rgba(255,255,255,.36) 24% 35%,transparent 35% 49%,rgba(200,75,49,.28) 49% 66%,transparent 66%);clip-path:polygon(0 0,100% 0,100% 100%,0 74%)}.iraqi-invoice-subheader{font-family:'Cairo','Almarai',Tahoma,sans-serif}.iraqi-invoice-field{min-width:0;width:100%;background:transparent;border:0;border-bottom:1px dotted #9E2A2B;border-radius:0;padding:3px 5px;color:#172033;outline:none}.iraqi-invoice-field:focus{background:rgba(235,244,250,.8);border-bottom:2px solid #0A367E}.iraqi-invoice-field:disabled{opacity:1;color:#172033;-webkit-text-fill-color:#172033}.accounting-paper[data-accounting-font] .iraqi-supplier-name{font-size:20px!important;line-height:1.2!important;font-weight:900!important}@media(min-width:640px){.accounting-paper[data-accounting-font] .iraqi-supplier-name{font-size:24px!important}}.accounting-paper[data-accounting-font] .iraqi-supplier-phone{width:16ch!important;max-width:52vw!important;flex:none!important}.iraqi-invoice-date{font-family:'Cairo','Almarai',Tahoma,sans-serif}.iraqi-invoice-number{font-family:'Courier Prime','Times New Roman',serif;letter-spacing:1px}@media(max-width:420px){.iraqi-invoice-header{grid-template-columns:58px minmax(0,1fr) 58px;min-height:116px}.iraqi-invoice-header .iraqi-invoice-name{font-size:clamp(15px,4.8vw,22px)!important}.iraqi-invoice-header .iraqi-invoice-specialty{font-size:10px!important}.iraqi-invoice-header .iraqi-invoice-contact{font-size:9px!important;gap:4px!important}.iraqi-invoice-header .iraqi-invoice-art svg{width:34px;height:34px}.iraqi-invoice-subheader{font-size:11px}.iraqi-invoice-subheader .iraqi-invoice-field{font-size:11px;padding:3px 2px}}@media print{.iraqi-invoice-header{min-height:120px;print-color-adjust:exact;-webkit-print-color-adjust:exact}.iraqi-invoice-art,.iraqi-invoice-ornament{print-color-adjust:exact;-webkit-print-color-adjust:exact}.iraqi-invoice-field{color:#111!important}}`}</style>
-                            <ReferenceNotice customer={selectedCustomer} rows={rows} statements={currentVerticalStatements} target={activeAccountingSheet.id} currency={settings.currency}/>
+<div hidden={!showInvoice} className="print:!block">                            <ReferenceNotice customer={selectedCustomer} rows={rows} statements={currentVerticalStatements} target={activeAccountingSheet.id} currency={settings.currency}/>
                             <InvoicePaper key={activeAccountingSheet.id} design={printDesign("sheets")}
                               settings={sheetSettings} doc={activeSheetDoc()}
                               multi={accountingSelectionMode} checked={accountingSelectedRowIds} hold={startAccountingRowLongPress} release={clearAccountingRowLongPress}
@@ -5580,29 +5596,33 @@ ${folderCustomers
                                 if(accountingSelectionMode)toggleAccountingSelectedRow(entry.row.id)}}
                               change={(i,field,value)=>{if(field!=="total"&&itemMap[i]&&!accountingSelectionMode)changeCell(itemMap[i].index,field,value)}}
                               add={()=>insertAccountingRow("below")}/>
-
-                            <section dir="rtl" className="mt-4 overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
-                              <header className="border-b border-slate-100 px-4 py-4 sm:px-5">
-                                <div className="flex flex-wrap items-center justify-between gap-2">
-                                  <div><h3 className="text-lg font-bold text-slate-900">تفاصيل الفاتورة</h3><p className="mt-1 text-xs text-slate-500">خيارات الفاتورة محفوظة مع هذه الفاتورة.</p></div>
-                                  <span className="rounded-full bg-slate-50 px-3 py-1 text-xs font-semibold text-slate-500">{accountingInvoiceExtrasDraft.status === "draft" ? "مسودة" : "تفاصيل الفاتورة"}</span>
-                                </div>
-                                <nav className="mt-4 flex gap-2 overflow-x-auto pb-1"><button type="button" onClick={() => setAccountingInvoiceExtraTab("payment")} className={accountingInvoiceExtraTab === "payment" ? "shrink-0 rounded-lg bg-slate-900 px-3 py-2 text-sm font-bold text-white shadow" : "shrink-0 rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm font-semibold text-slate-600"}>الدفع</button>
-<button type="button" onClick={() => setAccountingInvoiceExtraTab("return")} className={accountingInvoiceExtraTab === "return" ? "shrink-0 rounded-lg bg-slate-900 px-3 py-2 text-sm font-bold text-white shadow" : "shrink-0 rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm font-semibold text-slate-600"}>الترجيع</button>
-<button type="button" onClick={() => setAccountingInvoiceExtraTab("delivery")} className={accountingInvoiceExtraTab === "delivery" ? "shrink-0 rounded-lg bg-slate-900 px-3 py-2 text-sm font-bold text-white shadow" : "shrink-0 rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm font-semibold text-slate-600"}>التوصيل والتسليم</button>
-<button type="button" onClick={() => setAccountingInvoiceExtraTab("representative")} className={accountingInvoiceExtraTab === "representative" ? "shrink-0 rounded-lg bg-slate-900 px-3 py-2 text-sm font-bold text-white shadow" : "shrink-0 rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm font-semibold text-slate-600"}>المندوب</button>
-<button type="button" onClick={() => setAccountingInvoiceExtraTab("installments")} className={accountingInvoiceExtraTab === "installments" ? "shrink-0 rounded-lg bg-slate-900 px-3 py-2 text-sm font-bold text-white shadow" : "shrink-0 rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm font-semibold text-slate-600"}>التسديدات</button>
-<button type="button" onClick={() => setAccountingInvoiceExtraTab("reminder")} className={accountingInvoiceExtraTab === "reminder" ? "shrink-0 rounded-lg bg-slate-900 px-3 py-2 text-sm font-bold text-white shadow" : "shrink-0 rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm font-semibold text-slate-600"}>تذكير</button>
-<button type="button" onClick={() => setAccountingInvoiceExtraTab("discount")} className={accountingInvoiceExtraTab === "discount" ? "shrink-0 rounded-lg bg-slate-900 px-3 py-2 text-sm font-bold text-white shadow" : "shrink-0 rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm font-semibold text-slate-600"}>الخصم</button>
-<button type="button" onClick={() => setAccountingInvoiceExtraTab("notes")} className={accountingInvoiceExtraTab === "notes" ? "shrink-0 rounded-lg bg-slate-900 px-3 py-2 text-sm font-bold text-white shadow" : "shrink-0 rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm font-semibold text-slate-600"}>الملاحظات والشروط</button>
-<button type="button" onClick={() => setAccountingInvoiceExtraTab("attachments")} className={accountingInvoiceExtraTab === "attachments" ? "shrink-0 rounded-lg bg-slate-900 px-3 py-2 text-sm font-bold text-white shadow" : "shrink-0 rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm font-semibold text-slate-600"}>المرفقات</button></nav>
-                              </header>
-                              <div className="space-y-4 p-4 sm:p-5">
-                                {accountingInvoiceExtraTab === "payment" && <div className="grid gap-3 sm:grid-cols-3">
-                                  <label className="space-y-1 text-sm font-semibold text-slate-700">طريقة الدفع<select disabled={cashSale} value={cashSale ? "نقداً" : accountingInvoiceExtrasDraft.paymentMethod || ""} onChange={e => updateAccountingInvoiceExtrasDraft("paymentMethod", e.target.value)} className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2.5 font-normal"><option value="">اختر طريقة الدفع</option><option>نقداً</option><option>تحويل</option><option>بطاقة</option><option>آجل</option></select></label>
+</div>
+<section hidden={showInvoice} dir="rtl" className="no-print rounded-xl border border-slate-200 bg-white">
+<div className="space-y-4 p-3">
+{accountingInvoiceExtraTab==="installments"&&accountEntityLabel==="المورد"&&<div className="grid gap-3">                                  <label className="space-y-1 text-sm font-semibold text-slate-700">طريقة الدفع<select disabled={cashSale} value={cashSale ? "نقداً" : accountingInvoiceExtrasDraft.paymentMethod || ""} onChange={e => updateAccountingInvoiceExtrasDraft("paymentMethod", e.target.value)} className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2.5 font-normal"><option value="">اختر طريقة الدفع</option><option>نقداً</option><option>تحويل</option><option>بطاقة</option><option>آجل</option></select></label>
                                   <label className="space-y-1 text-sm font-semibold text-slate-700">حالة الدفع<select disabled={cashSale} value={cashSale ? (cashWarning ? "غير مدفوعة" : "مدفوعة") : accountingInvoiceExtrasDraft.paymentStatus || ""} onChange={e => updateAccountingInvoiceExtrasDraft("paymentStatus", e.target.value)} className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2.5 font-normal"><option value="">اختر الحالة</option><option>مدفوعة</option><option>مدفوعة جزئياً</option><option>غير مدفوعة</option></select></label>
-                                  <label className="space-y-1 text-sm font-semibold text-slate-700">تاريخ الاستحقاق<input type="date" disabled={cashSale} value={cashSale ? "" : accountingInvoiceExtrasDraft.dueDate || ""} onChange={e => updateAccountingInvoiceExtrasDraft("dueDate", e.target.value)} className="w-full rounded-xl border border-slate-200 px-3 py-2.5 font-normal" /></label>
-                                </div>}
+                                  <label className="space-y-1 text-sm font-semibold text-slate-700">تاريخ الاستحقاق<input type="date" disabled={cashSale} value={cashSale ? "" : accountingInvoiceExtrasDraft.dueDate || ""} onChange={e => updateAccountingInvoiceExtrasDraft("dueDate", e.target.value)} className="w-full rounded-xl border border-slate-200 px-3 py-2.5 font-normal" /></label></div>}
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
                                 {accountingInvoiceExtraTab === "return" && <div className="grid gap-3 sm:grid-cols-3">
                                   <label className="space-y-1 text-sm font-semibold text-slate-700">حالة الترجيع<select value={accountingInvoiceExtrasDraft.returnStatus || ""} onChange={e => updateAccountingInvoiceExtrasDraft("returnStatus", e.target.value)} className="w-full rounded-xl border border-slate-200 px-3 py-2.5 font-normal"><option value="">لا يوجد ترجيع</option><option>طلب ترجيع</option><option>تم الترجيع</option><option>ترجيع جزئي</option></select></label>
                                   <label className="space-y-1 text-sm font-semibold text-slate-700">طريقة إعادة المبلغ<select value={accountingInvoiceExtrasDraft.refundMethod || ""} onChange={e => updateAccountingInvoiceExtrasDraft("refundMethod", e.target.value)} className="w-full rounded-xl border border-slate-200 px-3 py-2.5 font-normal"><option value="">اختر الطريقة</option><option>رصيد للعميل</option><option>استرداد نقدي</option><option>عكس على الحساب</option></select></label>
@@ -5618,31 +5638,38 @@ ${folderCustomers
                                   <label className="space-y-1 text-sm font-semibold text-slate-700">اسم المندوب<input value={accountingInvoiceExtrasDraft.representativeName || ""} onChange={e => updateAccountingInvoiceExtrasDraft("representativeName", e.target.value)} className="w-full rounded-xl border border-slate-200 px-3 py-2.5 font-normal" placeholder="اسم مندوب التوصيل أو البيع" /></label>
                                   <label className="space-y-1 text-sm font-semibold text-slate-700">عمولة المندوب<input type="number" min="0" value={accountingInvoiceExtrasDraft.representativeCommission ?? ""} onChange={e => updateAccountingInvoiceExtrasDraft("representativeCommission", e.target.value === "" ? undefined : Number(e.target.value))} className="w-full rounded-xl border border-slate-200 px-3 py-2.5 font-normal" placeholder="0" /></label>
                                 </div>}
-                                {accountingInvoiceExtraTab === "installments" && <div key={activeAccountingSheet?.id} className="space-y-3">
+                                <div hidden={accountingInvoiceExtraTab!=="installments"} key={activeAccountingSheet?.id} className="space-y-3">
                                   {accountEntityLabel !== "المورد" && <InvoiceSettlements
                                     title={[settings.companyName,selectedCustomer.name,activeAccountingSheet?.name].filter(Boolean).join(" · ")}
-                                    cash={cashSale} cashWarning={cashWarning}
+                                    cash={cashSale} cashWarning={cashWarning} priorCredit={priorCredit}
                                     saving={isSavingAccountingInvoiceExtras || isUploadingAccountingInvoiceAttachment}
                                     saveCash={() => { void saveAccountingInvoiceExtras(); }}
                                     freeMode={accountingInvoiceExtrasDraft.settlementMode === "free"}
                                     cancelled={accountingInvoiceExtrasDraft.cancelledPayments || []}
-                                    onMode={mode => {
-                                      const now = new Date().toISOString();
-                                      setAccountingInvoiceExtrasDraft(current => {
-                                        if (current.settlementMode === "cash" && mode !== "cash") {
-                                          if (!current.installmentPayments?.some(p => p.directCash)) {
-                                            return { ...current, settlementMode: mode };
-                                          }
-                                          return leaveCash(current, now);
-                                        }
-                                        return { ...current, settlementMode: mode };
-                                      });
-                                    }}
+onMode={mode=>setAccountingInvoiceExtrasDraft(current=>changeSaleMode(current,mode,new Date().toISOString()))}
+cashDate={accountingInvoiceExtrasDraft.cashDate}
+method={accountingInvoiceExtrasDraft.paymentMethod}
+onCashDate={v=>updateAccountingInvoiceExtrasDraft("cashDate",v)}
+onMethod={v=>updateAccountingInvoiceExtrasDraft("paymentMethod",v)}
+paymentOptions={<div className="grid gap-3 sm:grid-cols-3">                                  <label className="space-y-1 text-sm font-semibold text-slate-700">طريقة الدفع<select disabled={cashSale} value={cashSale ? "نقداً" : accountingInvoiceExtrasDraft.paymentMethod || ""} onChange={e => updateAccountingInvoiceExtrasDraft("paymentMethod", e.target.value)} className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2.5 font-normal"><option value="">اختر طريقة الدفع</option><option>نقداً</option><option>تحويل</option><option>بطاقة</option><option>آجل</option></select></label>
+                                  <label className="space-y-1 text-sm font-semibold text-slate-700">حالة الدفع<select disabled={cashSale} value={cashSale ? (cashWarning ? "غير مدفوعة" : "مدفوعة") : accountingInvoiceExtrasDraft.paymentStatus || ""} onChange={e => updateAccountingInvoiceExtrasDraft("paymentStatus", e.target.value)} className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2.5 font-normal"><option value="">اختر الحالة</option><option>مدفوعة</option><option>مدفوعة جزئياً</option><option>غير مدفوعة</option></select></label>
+                                  <label className="space-y-1 text-sm font-semibold text-slate-700">تاريخ الاستحقاق<input type="date" disabled={cashSale} value={cashSale ? "" : accountingInvoiceExtrasDraft.dueDate || ""} onChange={e => updateAccountingInvoiceExtrasDraft("dueDate", e.target.value)} className="w-full rounded-xl border border-slate-200 px-3 py-2.5 font-normal" /></label></div>}
+
+
+
+
+
+
+
+
+
+
+
                                     agreement={displayedInstallmentAgreement}
                                     payments={accountingInvoiceExtrasDraft.installmentPayments || []}
                                     total={paymentInvoiceTotal} discount={paymentDiscount} referenceTotal={referenceTotal}
                                     editing={isInstallmentAgreementFormOpen} disabled={!adjustmentAvailable}
-                                    onEdit={setIsInstallmentAgreementFormOpen} onPay={() => openPaymentForm()}
+                                    onEdit={setIsInstallmentAgreementFormOpen} onPay={openPaymentForm}
                                     onUpdate={changeReceipts}>
                                     {showHistory => <>
                                     {displayedInstallmentAgreement && !isInstallmentAgreementFormOpen && (
@@ -5729,7 +5756,7 @@ ${folderCustomers
 
                                   {accountEntityLabel === "المورد" && ((accountingInvoiceExtrasDraft.installmentPayments || []).length === 0 ? <p className="rounded-xl bg-slate-50 p-3 text-sm text-slate-500">لا توجد تسديدات مضافة لهذه الفاتورة.</p> : <div className="divide-y rounded-xl border border-slate-200">{(accountingInvoiceExtrasDraft.installmentPayments || []).map(item => <div key={item.id} className="flex flex-wrap items-center justify-between gap-2 p-3 text-sm"><span>{item.date} · {item.method || "بدون تحديد"}</span><strong>{item.amount.toLocaleString("en-US")} د.ع</strong><button type="button" onClick={() => updateAccountingInvoiceExtrasDraft("installmentPayments", (accountingInvoiceExtrasDraft.installmentPayments || []).filter(row => row.id !== item.id))} className="text-rose-600">حذف</button>{item.notes && <span className="w-full text-slate-500">{item.notes}</span>}</div>)}</div>)}
                                   </div>
-                                </div>}
+                                </div>
                                 {accountingInvoiceExtraTab === "reminder" && <div className="grid gap-3 sm:grid-cols-2">
                                   <label className="space-y-1 text-sm font-semibold text-slate-700">موعد التذكير<input type="datetime-local" value={accountingInvoiceExtrasDraft.reminderDate || ""} onChange={e => updateAccountingInvoiceExtrasDraft("reminderDate", e.target.value)} className="w-full rounded-xl border border-slate-200 px-3 py-2.5 font-normal" /></label>
                                   <label className="space-y-1 text-sm font-semibold text-slate-700">ملاحظة التذكير<input value={accountingInvoiceExtrasDraft.reminderNote || ""} onChange={e => updateAccountingInvoiceExtrasDraft("reminderNote", e.target.value)} className="w-full rounded-xl border border-slate-200 px-3 py-2.5 font-normal" placeholder="سبب أو نص التذكير" /></label>

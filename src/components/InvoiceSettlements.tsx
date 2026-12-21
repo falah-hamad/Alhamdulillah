@@ -44,6 +44,7 @@ export function invoiceSummaryRows(total: number, discount: number, summary: Ret
 
 type Props = {
   title: string;
+  priorCredit?:number;
   cash: boolean;
   cashWarning: string;
   saving: boolean;
@@ -59,13 +60,15 @@ type Props = {
   editing: boolean;
   disabled: boolean;
   onEdit: (open: boolean) => void;
-  onPay: () => void;
+  onPay: (id?:string,remaining?:number) => void;
+  method?:string; cashDate?:string; paymentOptions?:ReactNode;
+  onMethod:(v:string)=>void;onCashDate:(v:string)=>void;
   onUpdate: (payments: Payment[]) => void;
   children: (history: (id: string) => void) => ReactNode;
 };
 
 export function InvoiceSettlements({
-  title,
+  title,priorCredit=0,method,cashDate,paymentOptions,onMethod,onCashDate,
   cash, cashWarning, saving, saveCash, freeMode,
   cancelled,
   onMode,
@@ -82,19 +85,24 @@ export function InvoiceSettlements({
   children,
 }: Props) {
   const modeDialog = useRef<HTMLDialogElement>(null);
-  const [target, setTarget] = useState<"free" | "scheduled">("free");
+  const [target, setTarget] = useState<"cash" | "free" | "scheduled">("free");
   const fixed = (!!agreement && !freeMode) || editing;
-  const [tab, setTab] = useState(cash ? "summary" : "schedule");
+  const [tab, setTab] = useState("");
   const [filter, setFilter] = useState("");
-  const active = !fixed && tab === "schedule" ? "history" : tab;
+  const active = !fixed && tab === "schedule" ? "" : tab;
   const recorded = settlementSummary(total, discount, payments, agreement);
+  recorded.paid+=priorCredit;recorded.balance=(cents(recorded.balance)-cents(priorCredit))/100;
   const pending = cash && !cashWarning && recorded.balance !== 0;
   const summary = pending ? { ...recorded, paid: recorded.net, balance: 0 } : recorded;
   const saleLabel = cash ? "البيع النقدي" : fixed ? "البيع بالتقسيط" : "البيع الآجل";
+  const due=agreement?visibleInstallments(allocateInstallmentPayments(agreement,payments.filter(p=>!p.cancelledAt))).filter(r=>r.remaining>0):[];
+  const next=due[0];
   const tabs = [
-    ...(fixed ? [["schedule", "جدول الأقساط"]] : []),
-    ["history", "سجل التسديدات"],
-    ["summary", "ملخص الفاتورة"],
+    ...(fixed ? [["schedule","جدول الأقساط"]] : []),
+    ["history","سجل التسديدات"],
+    ...(fixed?[["manage","إدارة التقسيط"]]:[]),
+    ...(!cash?[["options",fixed?"خيارات الدفع":"خيارات الدفع وتاريخ الاستحقاق"]]:[]),
+    ["summary","ملخص الفاتورة"]
   ];
   const paper = useRef<HTMLElement>(null);
   const [output, setOutput] = useState<"print" | "pdf" | null>(null);
@@ -123,105 +131,64 @@ export function InvoiceSettlements({
     setTab(next);
     setFilter(id);
   }
-  function switchMode(mode: "free" | "scheduled") {
-    const schedule = mode === "scheduled";
-    onMode(schedule && agreement ? "scheduled" : "free");
-    onEdit(schedule && !agreement);
-    navigate(schedule ? "schedule" : "history");
+  const mode=cash?"cash":fixed?"scheduled":"free";
+  const labels={cash:"البيع النقدي",free:"البيع الآجل",scheduled:"البيع بالتقسيط"};
+  const main="w-full rounded-xl bg-blue-600 p-3 text-base font-bold text-white disabled:opacity-50";
+  function requestMode(value:typeof target){
+    setTarget(value);
+    modeDialog.current?.showModal();
   }
-  const style = (current: boolean) =>
-    "rounded-lg px-1 py-2 font-bold " +
-    (current ? "bg-indigo-700 text-white shadow-sm" : "text-slate-700 hover:bg-white");
   return (
-    <section
-      dir="rtl"
-      className="min-w-0 space-y-3 rounded-2xl border border-indigo-200 bg-indigo-50/60 p-2 sm:p-4"
-    >
-      <h4 className="font-extrabold text-indigo-950">نوع البيع</h4>
-      <div className="grid grid-cols-3 gap-1 rounded-xl bg-slate-100 p-1 text-sm">
-        {(["cash", "free", "scheduled"] as const).map((mode, i) => {
-          const selected = mode === "cash" ? cash : mode === "scheduled" ? fixed : !cash && !fixed;
-          return <button key={mode} type="button" aria-pressed={selected}
-            disabled={saving || (mode === "cash" && !!cashWarning && !cash)}
-            className={"rounded-lg px-1 py-3 font-bold disabled:opacity-50 " + (selected
-              ? ["bg-emerald-700 text-white", "bg-blue-700 text-white", "bg-violet-700 text-white"][i]
-              : "bg-white text-slate-700")}
-            onClick={() => {
-              if (selected) return;
-              if (mode === "cash") {
-                onEdit(false);
-                onMode("cash");
-                navigate("summary");
-              } else if (agreement || (cash && payments.some(p => p.directCash))) {
-                setTarget(mode);
-                modeDialog.current?.showModal();
-              } else {
-                switchMode(mode);
-              }
-            }}>{["البيع النقدي", "البيع الآجل", "البيع بالتقسيط"][i]}</button>;
-        })}
+    <section dir="rtl" className="min-w-0 space-y-4 text-sm text-slate-900">
+      <div className="grid grid-cols-3 divide-x divide-x-reverse rounded-xl bg-slate-50 py-4 text-center font-bold">
+        {([["الإجمالي",recorded.net,"text-slate-900"],["المسدّد",recorded.paid,"text-emerald-700"],[recorded.balance<0?"زيادة":"المتبقي",Math.abs(recorded.balance),"text-red-600"]] as const).map(([label,n,color])=>
+        <div key={label} className="min-w-0 px-1">{label}<bdi className={"mt-1 block break-words text-xs sm:text-lg "+color}>{money(n)}</bdi></div>)}
       </div>
-      {cashWarning && <p role="status" className="text-xs text-amber-800">البيع النقدي غير متاح. {cashWarning}</p>}
-      {pending && <button type="button" disabled={saving} onClick={saveCash}
-        className="w-full rounded-xl bg-emerald-700 px-2 py-3 text-sm font-bold text-white disabled:opacity-60">
-        {saving ? "جارٍ الحفظ…" : <>حفظ الفاتورة وتسديد <bdi>{money(recorded.net)}</bdi> نقداً</>}
-      </button>}
-      <dialog
-        ref={modeDialog}
-        dir="rtl"
-        aria-label="تغيير طريقة التسديد"
-        className="m-auto w-[92vw] max-w-sm space-y-4 rounded-2xl p-5 text-start text-sm text-slate-800 shadow-xl backdrop:bg-slate-900/30"
-      >
-        <h4 className="text-base font-bold">الانتقال إلى {target === "free" ? "البيع الآجل" : "البيع بالتقسيط"}؟</h4>
-        <p>{cash
-          ? "عند الحفظ سيُلغى الوصل النقدي ويعود المبلغ مستحقاً. سيبقى الوصل في سجل التسديدات الملغاة."
-          : target === "free"
-            ? "يبقى جدول الأقساط محفوظاً. كل دفعة جديدة تغطّي أقدم قسط غير مكتمل أولاً. ستُغلق أي تعديلات لم تُطبّق على الجدول."
-            : "سيظهر جدولك السابق مع جميع الدفعات المسجلة."}</p>
-        <div className="flex gap-3">
-          <button
-            type="button"
-            className="rounded-lg bg-indigo-700 px-4 py-2 font-bold text-white"
-            onClick={() => {
-              modeDialog.current?.close();
-              switchMode(target);
-            }}
-          >
-            تأكيد الانتقال
-          </button>
-          <button
-            type="button"
-            className="rounded-lg border px-4 py-2"
-            onClick={() => modeDialog.current?.close()}
-          >
-            إلغاء
-          </button>
+      <label className="block font-bold">نوع البيع
+        <select aria-label="نوع البيع" value={mode} disabled={saving} onChange={e=>requestMode(e.target.value as typeof target)}
+          className="mt-2 w-full rounded-xl border border-slate-300 bg-white p-3 text-base">
+          {Object.entries(labels).map(([value,label])=><option key={value} value={value}>{label}</option>)}
+        </select>
+      </label>
+      <dialog ref={modeDialog} dir="rtl" aria-label="تغيير نوع البيع" className="m-auto w-[92vw] max-w-sm space-y-4 rounded-2xl p-5 text-start shadow-xl backdrop:bg-slate-900/30">
+        <h4 className="text-base font-bold">التحويل إلى {labels[target]}؟</h4>
+        <p>المسدّد محفوظ {money(recorded.paid)}. المتبقي {money(recorded.balance)}.</p>
+        {agreement&&target!=="scheduled"&&<p>سيُغلق الجدول وتبقى المقدمة والدفعات في السجل.</p>}
+        {editing&&<p>ستُلغى تعديلات الجدول غير المطبّقة.</p>}
+        {target==="cash"&&<p>{cashWarning||"عند الحفظ يُسجّل المتبقي فقط ويصبح الرصيد صفراً."}</p>}
+        {cash&&<p>للتراجع عن دفعة، اخترها من سجل التسديدات بعد التحويل.</p>}
+        {target==="scheduled"&&recorded.balance<=0&&<p>لا يوجد مبلغ للتقسيط. راجع سجل التسديدات أولاً.</p>}
+        <div className="flex gap-2">
+          <button type="button" className={main} disabled={(target==="cash"&&!!cashWarning)||(target==="scheduled"&&recorded.balance<=0)} onClick={()=>{
+            modeDialog.current?.close();
+            if(target!=="scheduled"||agreement)onMode(target);
+            onEdit(target==="scheduled"&&!agreement);
+            navigate(target==="scheduled"?"schedule":"");
+          }}>تأكيد الانتقال</button>
+          <button type="button" className="rounded-xl border px-4" onClick={()=>modeDialog.current?.close()}>إلغاء</button>
         </div>
       </dialog>
-      <p className="text-xs text-slate-600">
-        {cash
-          ? pending ? "عند الحفظ سيُسجّل كامل المبلغ نقداً في وصل واحد." : cashWarning ? "" : "تم تسديد كامل الفاتورة نقداً."
-          : agreement
-          ? fixed
-            ? "اختر القسط من الجدول أو سجّل دفعة عامة من السجل."
-            : "الجدول محفوظ. الدفعات الحرّة تغطّي أقدم الأقساط غير المكتملة أولاً."
-          : editing
-            ? "حدّد مبالغ الأقساط ومواعيدها ثم اضغط «تطبيق الجدول»."
-            : "سجّل أي دفعة على الفاتورة بدون مواعيد محددة."}
-      </p>
-      <div className="grid auto-cols-fr grid-flow-col rounded-xl bg-slate-100 p-1 text-xs sm:text-sm">
-        {tabs.map(([id, label]) => (
-          <button
-            type="button"
-            key={id}
-            aria-pressed={active === id}
-            className={style(active === id)}
-            onClick={() => navigate(id)}
-          >
-            {label}
-          </button>
-        ))}
+      {cash ? cashWarning?<p role="alert">{cashWarning}</p>:pending?<div className="space-y-3 rounded-xl bg-blue-50 p-3">
+        <p className="text-center font-bold">تسديد كامل المتبقي <bdi>{money(recorded.balance)}</bdi></p>
+        <label className="flex items-center justify-between">طريقة الدفع<select className="w-1/2 rounded-lg border bg-white p-2" value={method||"نقداً"} onChange={e=>onMethod(e.target.value)}><option>نقداً</option><option>تحويل</option><option>بطاقة</option></select></label>
+        <label className="flex items-center justify-between">تاريخ التسديد<input className="w-1/2 rounded-lg border p-2" type="date" value={cashDate||new Date().toLocaleDateString("sv-SE")} onChange={e=>onCashDate(e.target.value)}/></label>
+        <p>المتبقي بعد التسديد 0 د.ع</p>
+        <button type="button" disabled={saving} className={main} onClick={saveCash}>تأكيد التسديد وحفظ الفاتورة</button>
+      </div>:<p className="text-emerald-700">تم تسديد كامل الفاتورة</p>
+      :fixed?next&&!editing&&<div className="space-y-3">
+        <div className="flex flex-wrap justify-between gap-2 font-bold"><span>القسط القادم</span><bdi>{money(next.remaining)}</bdi><bdi>{next.dueDate}</bdi><span>الأقساط المتبقية {due.length}</span></div>
+        <button type="button" className={main} disabled={disabled||saving} onClick={()=>onPay(next.id,next.remaining)}>تسديد قسط</button>
+      </div>:<button type="button" className={main} disabled={disabled||saving||recorded.balance<=0} onClick={()=>onPay()}>＋ إضافة تسديد</button>}
+      <div className="divide-y rounded-xl border bg-white">
+        {tabs.map(([id,label])=><button key={id} type="button" aria-expanded={active===id}
+          className={"flex w-full items-center justify-between p-3 font-bold "+(active===id?"bg-blue-50 text-blue-700":"")}
+          onClick={()=>navigate(active===id?"":id)}>{label}<span aria-hidden="true">{active===id?"⌃":"‹"}</span></button>)}
       </div>
+      {active==="options"&&paymentOptions}
+      {active==="manage"&&fixed&&<div className="space-y-2">
+        <button type="button" className={main} onClick={()=>{onEdit(true);navigate("schedule")}}>تعديل الاتفاقية وإعادة الجدولة</button>
+        <button type="button" className="w-full p-2 text-red-700" onClick={()=>requestMode("free")}>إلغاء التقسيط والتحويل إلى آجل</button>
+      </div>}
       {fixed && (
         <div hidden={active !== "schedule"} className="space-y-3">
           {children((id) => navigate("history", id))}
@@ -276,9 +243,9 @@ export function InvoiceSettlements({
           filter={filter}
           clearFilter={() => navigate("history")}
           summary={recorded}
-          onPay={onPay}
+          onPay={()=>onPay()}
           onUpdate={onUpdate}
-          disabled={disabled || editing || cash}
+          disabled={disabled || editing || saving || pending}
         />
       )}
       {!cash && <p className="text-xs text-slate-600">لتثبيت التغييرات اضغط «حفظ التغييرات» أعلى الفاتورة.</p>}
