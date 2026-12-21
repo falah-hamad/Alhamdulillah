@@ -1,3 +1,4 @@
+import {invoiceName} from "../lib/unifiedInvoices";
 import InvoicePaper from "../studio/InvoicePaper";
 import {sale,preset} from "../studio/model";
 import {captureKind,invoicePrintSettings} from "../studio/invoiceDesign";
@@ -1567,14 +1568,14 @@ export default function VerticalLedgerSheet({
   // Print & PDF Export State
   const [isExportingPDF, setIsExportingPDF] = useState(false);
   const order=items.filter(i=>!i.isPaymentRow&&!i.isRemainingRow&&!i.isSeparator);
-  const activeDesign=React.useMemo(()=>captureKind(settings,"statement")??invoice.printSnapshot,[settings,invoice.printSnapshot]);
+  const activeDesign=React.useMemo(()=>captureKind(settings,isSupplierLedger?"purchases":"sales")??invoice.printSnapshot,[settings,invoice.printSnapshot,isSupplierLedger]);
   const paper=React.useMemo(()=>{
     const base=activeDesign?.design??preset("sales");
     try{if(localStorage.getItem("ledger_sheet_bg_color"))return {...base,background:sheetBgColor,gradient:""}}catch{}
     return base
   },[activeDesign,sheetBgColor]);
   const paperSettings=activeDesign?invoicePrintSettings(activeDesign,settings):settings;
-  const paperDoc={...sale({...invoice,items},customer,products,true),title:"كشف حساب",reference:invoice.displayName||invoice.invoiceNumber};
+  const paperDoc={...sale({...invoice,items},customer,products,true),title:isSupplierLedger?"فاتورة شراء":"فاتورة بيع",reference:invoiceName(invoice.displayName,invoice.invoiceNumber)};
   React.useLayoutEffect(()=>{
     onDirty?.(hasUnsavedChanges||pendingChangeLogs.length>0);
     return ()=>onDirty?.(false)
@@ -1778,7 +1779,7 @@ export default function VerticalLedgerSheet({
             {filteredLedgerRows.length ? <div className="overflow-x-auto"><table className="min-w-[760px] w-full border-collapse text-xs [&_th]:whitespace-nowrap [&_td]:whitespace-nowrap [&_th]:text-center [&_td]:text-center">
               <thead className="bg-blue-50"><tr><th className="border p-2">ت</th><th className="border p-2">نوع الحركة</th><th className="border p-2">المبلغ</th><th className="border p-2">التفاصيل والبيان</th><th className="border p-2">الطابع الزمني</th><th className="border p-2">البائع / المستلم</th></tr></thead>
               <tbody>{filteredLedgerRows.map(({ item, index }) => <tr key={item.id || index} className={index % 2 ? "bg-slate-50" : "bg-white"}>
-                <td className="border p-2">{index + 1}</td><td className="border p-2">{item.sheetReference ? (isStatementKey(item.sheetReference.id) ? "كشف حساب" : "قائمة حسابية") : item.isSeparator || item.isPaymentRow ? "تسديد" : "دين"}</td><td className="border p-2">{formatThousands(Number(item.isSeparator ? item.paidAmount : statementAmount(item)))}</td><td className="border p-2">{item.details || "—"}</td>
+                <td className="border p-2">{index + 1}</td><td className="border p-2">{item.sheetReference ? "فاتورة" : item.isSeparator || item.isPaymentRow ? "تسديد" : "دين"}</td><td className="border p-2">{formatThousands(Number(item.isSeparator ? item.paidAmount : statementAmount(item)))}</td><td className="border p-2">{item.details || "—"}</td>
                 <td className="border p-2">{item.isSeparator ? [item.paidDay, item.paidTime, item.paidDate].filter(Boolean).join(" — ") : item.createdAt || invoice.date || "غير مسجل"}</td><td className="border p-2">{item.sellerName || "غير مسجل"}</td>
               </tr>)}</tbody>
             </table></div> : <p className="text-center text-sm text-slate-500">ماكو صفوف تطابق شروط التصفية.</p>}

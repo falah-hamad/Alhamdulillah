@@ -3,7 +3,8 @@ import {words} from "./tabs";
 import type { Payment,Product,Invoice, Customer, AccountingSheet, SystemSettings } from "../types";
 import type { PrintableDocument, PrintKind } from "../lib/templatePrintData";
 import {getInvoiceLedgerTotals} from "../lib/debtLedgerSources";
-import {sheetTotals, sourcePaid, statementPaid,statementAmount} from "../lib/sheetReferences";
+import {invoiceName} from "../lib/unifiedInvoices";
+import {customerSources,sheetTotals, sourcePaid, statementPaid,statementAmount} from "../lib/sheetReferences";
 import {allocateInstallmentPayments} from "../components/AccountingInstallmentSchedule";
 
 export type Cell=string|number;
@@ -130,8 +131,10 @@ export function sale(i:Invoice,c?:Customer,products:Product[]|Map<string,Product
  plan:{headers:planHeaders,rows:(i.installments||[]).map((p,j)=>part(j+1,p.dueDate,p.amount,Math.max(0,p.amount-p.paidAmount)))}};
 }
 export function sheetDoc(c:Customer,s:AccountingSheet):Doc{
- const x=s.invoiceExtras,t=sheetTotals(s.rows,x),paid=sourcePaid(s),a=x?.installmentAgreement,ps=(x?.installmentPayments||[]).filter(p=>!p.cancelledAt);
- return {lineStyles:s.rows.filter(r=>!r.isSeparator),id:s.id,title:"قائمة حسابية",label:c.name+" · "+s.name,reference:s.name,party:c.name,date:s.createdAt,note:x?.notes,
+ const name=invoiceName(s.name,"فاتورة");
+ const historical=c.accountingSheetPayments?.length?customerSources(c,[]).allocated.get(s.id)||0:0;
+ const x=s.invoiceExtras,t=sheetTotals(s.rows,x),paid=sourcePaid(s)+historical,a=x?.installmentAgreement,ps=(x?.installmentPayments||[]).filter(p=>!p.cancelledAt);
+ return {lineStyles:s.rows.filter(r=>!r.isSeparator),id:s.id,title:"فاتورة بيع",label:c.name+" · "+name,reference:name,party:c.name,date:s.createdAt,note:x?.notes,
  headers:["البيان","الكمية","الوحدة","السعر","المبلغ"],rows:s.rows.filter(r=>!r.isSeparator).map(r=>[r.details,r.quantity,r.unit||"",r.unitPrice,r.sheetReference?.amount??r.total]),
  fields:{"الخصم":t.discountAmount,"قبل الخصم":t.total,"الصافي":t.netTotal,"هاتف العميل":c.phone,"عنوان العميل":c.address||"","الشروط":x?.terms||"","الاستحقاق":x?.dueDate||"","دفعة مقدمة":a?.downPayment||0},
  totals:[...(t.discountAmount||t.referenceTotal?[

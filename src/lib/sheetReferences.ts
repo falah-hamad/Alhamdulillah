@@ -78,7 +78,7 @@ export function referenceOptions(sheets: Source[], rows: Line[], target?: string
       const reason = ids.some((id) => used.has(id))
         ? "سبق إدراجه كلياً أو جزئياً"
         : ids.includes(target ?? "") || reachesTarget(sheet.id)
-          ? "يتضمن الكشف أو القائمة الحالية"
+          ? "يتضمن الفاتورة الحالية"
           : !(amount > 0)
             ? "لا يوجد متبقٍ للتسديد"
             : "";
@@ -97,7 +97,7 @@ export function statementSources(customer: Customer, statements: Invoice[]): Sou
     .map((s, index) => ({
       id: statementKey(s.id),
       statementPaid: statementPaid(s),
-      name: s.displayName || `كشف الحساب ${index + 1}`,
+      name: s.displayName || `فاتورة ${index + 1}`,
       createdAt: s.createdAt,
       categoryId: categories.find((c) => c.id === s.verticalCategoryId)?.id ?? categories[0]?.id,
       rows: (s.items || [])
@@ -155,6 +155,7 @@ export function customerSources(customer: Customer, invoices: Invoice[], exclude
     excess.set(s.id, money(-own));
   }
   // Historical customer-wide payments have no sheet ID. Apply them once in saved order.
+  const allocated=new Map<string,number>();
   let legacy = (customer.accountingSheetPayments || []).reduce((sum, p) => sum + money(p.amount), 0);
   paid += legacy;
   for (const s of sheets) {
@@ -162,6 +163,7 @@ export function customerSources(customer: Customer, invoices: Invoice[], exclude
     const balance = local.get(s.id)!;
     const take = Math.min(balance, legacy);
     local.set(s.id, money(balance - take));
+    allocated.set(s.id,take);
     legacy = money(legacy - take);
   }
   function walk(s: Source, budget: number, pay: boolean, seen: Set<string>): number {
@@ -189,8 +191,10 @@ export function customerSources(customer: Customer, invoices: Invoice[], exclude
   }
   for (const s of sheets) {
     if (!legacy) break;
-    legacy = money(legacy - walk(s, legacy, true, new Set()));
+    const appliedHere=walk(s,legacy,true,new Set());
+    allocated.set(s.id,money((allocated.get(s.id)||0)+appliedHere));
+    legacy=money(legacy-appliedHere);
   }
   for (const s of sources) s.balance = walk(s, Number.MAX_SAFE_INTEGER, false, new Set());
-  return { sources, ownBalances: local, paid: money(paid), remaining: money([...local.values()].reduce((n, x) => n + x, 0)) };
+  return { sources, allocated, unallocated:legacy, ownBalances: local, paid: money(paid), remaining: money([...local.values()].reduce((n, x) => n + x, 0)) };
 }

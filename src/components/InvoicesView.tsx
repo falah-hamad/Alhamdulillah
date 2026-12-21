@@ -1,7 +1,9 @@
 import { isInvoiceKind, resolveInvoiceView, invoicePrintSettings } from "../studio/invoiceDesign";
 import Preview from "../studio/Preview";
 import {output} from "../studio/paint";
-import {sale} from "../studio/model";
+import {unifiedInvoices} from "../lib/unifiedInvoices";
+import {sheetTotals} from "../lib/sheetReferences";
+import {sale,sheetDoc} from "../studio/model";
 import "./invoiceHub.css";
 import React, { useState } from "react";
 import {
@@ -113,7 +115,7 @@ export default function InvoicesView({
     if(!snapshot?.design){openPreview(inv.id);return}
     setIsPrinting(true);
     try{
-      await output(snapshot.design,sale(inv,customers?.find(c=>c.id===inv.customerId),products),invoicePrintSettings(snapshot,settings),"print")
+      await output(snapshot.design,invoiceDocument(inv),invoicePrintSettings(snapshot,settings),"print")
     }catch{
       openPreview(inv.id);
       alert("تعذرت الطباعة المباشرة. راجع المعاينة أو اختر حفظ PDF.")
@@ -125,12 +127,18 @@ export default function InvoicesView({
   const isFilteringActive = Boolean(customerQuery.trim() || dateFilter || hideEmpty || paymentStatus !== "all");
   const tabs = [["all","الكل"],["remaining","عليها رصيد"],["overdue","متأخرة"],["paid","مسدّدة"]] as const;
   const query = customerQuery.trim().toLowerCase();
-  const safeInvoices = React.useMemo(()=>invoices.map(inv=>({
+  const catalog=React.useMemo(()=>unifiedInvoices(customers||[],invoices),[customers,invoices]);
+  function invoiceDocument(inv:Invoice){
+    const saved=catalog.entries.get(inv.id);
+    if(!saved)return sale(inv,customers?.find(c=>c.id===inv.customerId),products);
+    return sheetDoc(saved.customer,saved.sheet);
+  }
+  const safeInvoices = React.useMemo(()=>catalog.all.map(inv=>({
     ...inv, items:Array.isArray(inv.items)?inv.items.filter(Boolean):[],
     installments:Array.isArray(inv.installments)?inv.installments.filter(Boolean):undefined
-  })),[invoices]);
+  })),[catalog]);
   const records = React.useMemo(()=>safeInvoices.map(inv=>{
-    const totals=getInvoiceLedgerTotals(inv);
+    const totals=catalog.amounts.get(inv.id)??getInvoiceLedgerTotals(inv);
     const doc={...inv, remainingAmount:totals.remaining};
     const overdue=isInvoiceOverdue(doc);
     const empty=!totals.sales && !totals.paid && !(inv.items||[]).some(item=>
@@ -139,7 +147,7 @@ export default function InvoicesView({
   }),[safeInvoices,new Date().toDateString()]);
   const matched=records.filter(({inv,empty})=>
     (!hideEmpty||!empty)&&(!dateFilter||inv.date.includes(dateFilter))&&
-    (!query||inv.customerName.toLowerCase().includes(query)||inv.invoiceNumber.toLowerCase().includes(query)));
+    (!query||inv.customerName.toLowerCase().includes(query)||inv.invoiceNumber.toLowerCase().includes(query)||inv.displayName?.toLowerCase().includes(query)));
   const counts={all:matched.length,paid:0,remaining:0,overdue:0};
   const visible=matched.filter(r=>{
     const flags={all:true,paid:!r.remaining&&!r.empty,remaining:r.remaining>0,overdue:r.overdue};
@@ -159,8 +167,9 @@ export default function InvoicesView({
   const {snapshot:printSnapshot,invalid} = React.useMemo(()=>designId?resolveInvoiceView(previewInvoice,settings,designId):automatic,[automatic,previewInvoice,settings,designId]);
   const design = printSnapshot?.design;
   const printSettings = printSnapshot ? invoicePrintSettings(printSnapshot, settings) : settings;
-  const previewTotals = previewInvoice ? getInvoiceLedgerTotals(previewInvoice) : null;
-  const previewDiscount = previewInvoice?.items
+  const savedSheet=previewInvoice&&catalog.entries.get(previewInvoice.id)?.sheet;
+  const previewTotals = previewInvoice ? (savedSheet?{sales:previewInvoice.grandTotal,paid:previewInvoice.paidAmount,remaining:previewInvoice.remainingAmount}:getInvoiceLedgerTotals(previewInvoice)) : null;
+  const previewDiscount = savedSheet?sheetTotals(savedSheet.rows,savedSheet.invoiceExtras).discountAmount:previewInvoice?.items
     .filter((item) => item.isDiscountRow)
     .reduce((sum, item) => sum + Math.abs(Number(item.total) || 0), 0) || 0;
   const today = new Date();
@@ -196,7 +205,7 @@ export default function InvoicesView({
     <div>
       <section className="invoice-hub no-print" dir="rtl">
         <header className="ih-title">
-          <h1>إدارة الفواتير <small aria-live="polite">{formatThousands(visible.length)}{isFilteringActive && " من " + formatThousands(invoices.length)}</small></h1>
+          <h1>إدارة الفواتير <small aria-live="polite">{formatThousands(visible.length)}{isFilteringActive && " من " + formatThousands(safeInvoices.length)}</small></h1>
           <button className="ih-create" onClick={onCreate}><Plus size={19}/> فاتورة جديدة</button>
         </header>
         <div className="ih-summary">
@@ -238,7 +247,7 @@ export default function InvoicesView({
             <button onClick={handleResetFilters}><RotateCcw size={15}/> مسح التصفية</button>
           </div>}
           {visible.length===0 ? <div className="ih-blank"><Search size={32}/>
-            {invoices.length ? "لا توجد فواتير مطابقة" : "لا توجد فواتير بعد"}
+            {safeInvoices.length ? "لا توجد فواتير مطابقة" : "لا توجد فواتير بعد"}
             {isFilteringActive && <button onClick={handleResetFilters}>عرض الكل</button>}
           </div> : <>
             <div className={"ih-register"+(visible.slice(first,first+30).some(r=>[r.sales,r.paid,r.remaining].some(v=>formatThousands(v).length>10))?" ih-big-values":"")}>
@@ -247,7 +256,7 @@ export default function InvoicesView({
             </div>
             {visible.slice(first,first+30).map(({inv,sales,paid,remaining,empty,overdue,days})=>{
               const status = empty ? "empty" : !remaining ? "paid" : overdue ? "late" : "open";
-              const label = empty ? "كشف فارغ" : !remaining ? "مسدّدة" : overdue ? "متأخرة" : paid>0 ? "جزئية" : "غير مسدّدة";
+              const label = empty ? "فاتورة فارغة" : !remaining ? "مسدّدة" : overdue ? "متأخرة" : paid>0 ? "جزئية" : "غير مسدّدة";
               const open=expanded===inv.id;
               return <article className={"ih-row"+(open?" ih-expanded":"")} key={inv.id}>
                 <button type="button" className="ih-line ih-toggle" aria-expanded={open}
@@ -294,7 +303,7 @@ export default function InvoicesView({
               <button onClick={()=>actionsRef.current?.close()} aria-label="إغلاق"><X size={19}/></button></header>
             <button onClick={()=>{actionsRef.current?.close();openPreview(actionInvoice.id)}}><Printer size={18}/> معاينة وطباعة الوصل</button>
             <button onClick={()=>{actionsRef.current?.close();onSelectInvoiceForLedger(actionInvoice.customerId,actionInvoice.id)}}><BookOpen size={18}/> فتح الدفتر</button>
-            <button className="ih-remove" onClick={()=>{actionsRef.current?.close();handleDelete(actionInvoice.id,actionInvoice.invoiceNumber)}}><Trash2 size={18}/> حذف الفاتورة</button>
+            {!catalog.entries.has(actionInvoice.id)&&<button className="ih-remove" onClick={()=>{actionsRef.current?.close();handleDelete(actionInvoice.id,actionInvoice.invoiceNumber)}}><Trash2 size={18}/> حذف الفاتورة</button>}
           </>}
         </dialog>
       </section>
@@ -333,7 +342,7 @@ export default function InvoicesView({
                       ? "bg-emerald-600 text-white"
                       : "bg-indigo-50 hover:bg-indigo-100 text-indigo-700"
                   }`}
-                  title="نسخ نص القائمة مع فواصل الحساب لمشاركتها"
+                  title="نسخ نص الفاتورة مع فواصل الحساب لمشاركتها"
                 >
                   {copiedInvoiceId === previewInvoice.id ? (
                     <>
@@ -343,7 +352,7 @@ export default function InvoicesView({
                   ) : (
                     <>
                       <Copy className="w-3.5 h-3.5" />
-                      <span>نسخ نص القائمة</span>
+                      <span>نسخ نص الفاتورة</span>
                     </>
                   )}
                 </button>
@@ -354,7 +363,7 @@ export default function InvoicesView({
                     if (isPrinting) return;
                     setIsPrinting(true);
                     try {
-                      if(design)await output(design,sale(previewInvoice,customers?.find(c=>c.id===previewInvoice.customerId),products),printSettings,"print");else await printElement("invoice-receipt-voucher", {
+                      if(design)await output(design,invoiceDocument(previewInvoice),printSettings,"print");else await printElement("invoice-receipt-voucher", {
                         title: `وصل_فاتورة_${previewInvoice.invoiceNumber}_${previewInvoice.customerName}`,
                       });
                     } catch (error) {
@@ -377,7 +386,7 @@ export default function InvoicesView({
                   onClick={async () => {
                     setIsExportingPDF(true);
                     try {
-                      if(design)await output(design,sale(previewInvoice,customers?.find(c=>c.id===previewInvoice.customerId),products),printSettings,"pdf");else await exportElementToPDF("invoice-receipt-voucher", {
+                      if(design)await output(design,invoiceDocument(previewInvoice),printSettings,"pdf");else await exportElementToPDF("invoice-receipt-voucher", {
                         filename: `وصل_فاتورة_${previewInvoice.invoiceNumber}_${previewInvoice.customerName}`,
                       });
                     } catch (err) {
@@ -412,7 +421,7 @@ export default function InvoicesView({
             {(failed||invalid)&&<p role="alert" className="p-3 no-print">تعذّر عرض القالب. فتحنا الوصل الأصلي بدون تغيير بيانات الفاتورة.</p>}
             {(!!designs.length || !!previewInvoice.printSnapshot)&&<label className="block p-3 no-print">قالب الطباعة <select className="rounded-lg border p-2" value={designId} onChange={e=>{setFailed(false);chooseDesign(e.target.value)}}><option value="">تلقائي · {automatic.snapshot?.name||"الوصل الأصلي"}</option>{previewInvoice.printSnapshot && <option value="saved">تصميم الإصدار · {previewInvoice.printSnapshot.name}</option>}<option value="builtin">الوصل الأصلي</option>{designs.map(x=><option key={x.id} value={x.id}>{x.name}</option>)}</select></label>}
             <div className="p-6 max-h-[75vh] overflow-y-auto">
-              {design?<InvoiceGuard onFailure={()=>{setFailed(true);chooseDesign("builtin")}}><InvoiceContent>{()=> <Preview throwOnError design={design} doc={sale(previewInvoice,customers?.find(c=>c.id===previewInvoice.customerId),products)} settings={printSettings}/>}</InvoiceContent></InvoiceGuard>:<div
+              {design?<InvoiceGuard onFailure={()=>{setFailed(true);chooseDesign("builtin")}}><InvoiceContent>{()=> <Preview throwOnError design={design} doc={invoiceDocument(previewInvoice)} settings={printSettings}/>}</InvoiceContent></InvoiceGuard>:<div
                 id="invoice-receipt-voucher"
                 className="invoice-receipt-voucher-printable bg-white border-2 border-slate-300 rounded-xl p-6 text-slate-800 space-y-5 relative"
               >
@@ -435,7 +444,7 @@ export default function InvoicesView({
 
                   <div className="text-left font-mono text-xs space-y-1">
                     <p className="font-bold text-slate-900 bg-blue-50 text-blue-800 px-2.5 py-1 rounded">
-                      وصل قائمة رقم: {previewInvoice.invoiceNumber}
+                      وصل فاتورة رقم: {previewInvoice.invoiceNumber}
                     </p>
                     <p className="text-slate-500 text-[11px]">
                       التاريخ: {previewInvoice.date}

@@ -1,0 +1,33 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import {invoiceName,invoiceKey,unifiedInvoices} from "../src/lib/unifiedInvoices";
+const rows=[{id:"r",quantity:1,unitPrice:200,total:200,details:"مصباح"}];
+const sheet={id:"old",name:"القائمة الحسابية 1",rows,invoiceExtras:{discountMode:"percentage",discountValue:10,installmentPayments:[{amount:30},{amount:15,cancelledAt:"2026-12-20"}]}};
+const c:any={id:"c",name:"فلاح",accountingSheets:[sheet],accountingSheetRows:rows,accountingSheetPayments:[{amount:10}]};
+const inv:any={id:"i",customerId:"c",items:[{total:100},{isPaymentRow:true,total:20}]};
+test("mixed invoices retain IDs and allocate legacy receipts once",()=>{
+ const before=JSON.stringify([c,inv]);
+ const {all,amounts}=unifiedInvoices([c],[inv]);
+ assert.equal(all.length,2);
+ assert.equal(all[0].id,"i");
+ assert.equal(all[1].displayName,"فاتورة 1");
+ assert.deepEqual(amounts.get(invoiceKey("c","old")),{sales:180,paid:40,remaining:140});
+ assert.equal(amounts.get("i")?.remaining,80);
+ assert.equal(JSON.stringify([c,inv]),before);
+});
+test("owner isolation and legacy fallback without empty defaults",()=>{
+ const result=unifiedInvoices([c,{...c,id:"b"},{id:"d",accountingSheetRows:rows},{id:"x"},{id:"y",accountingSheets:[{...sheet,ownerAccountId:"c"}]}] as any,[]);
+ assert.equal(result.entries.size,3);
+ assert.ok(result.entries.has(invoiceKey("b","old")));
+ assert.ok(result.entries.has(invoiceKey("d","legacy-accounting-d")));
+});
+test("generated labels only",()=>{
+ assert.equal(invoiceName("كشف الحساب 2",""),"فاتورة 2");
+ assert.equal(invoiceName("كشف حسابي",""),"فاتورة");
+ assert.equal(invoiceName("المعرض",""),"المعرض");
+});
+test("linked balances count once",()=>{
+ const linked={...sheet,invoiceExtras:{},rows:[...rows,{id:"ref",total:80,sheetReference:{sheetId:"statement:i",amount:80}}]};
+ const {amounts}=unifiedInvoices([{...c,accountingSheets:[linked]}],[inv]);
+ assert.equal([...amounts.values()].reduce((n,t)=>n+t.remaining,0),270);
+});

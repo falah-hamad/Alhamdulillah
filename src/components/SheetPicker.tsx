@@ -1,3 +1,4 @@
+import {invoiceName,storedSheets} from "../lib/unifiedInvoices";
 import { type ReactNode, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { ClipboardList, Search, X } from "lucide-react";
@@ -38,22 +39,25 @@ export function SheetPicker({
   const [category, setCategory] = useState("");
   const [chosen, setChosen] = useState<string[]>([]);
   const [open, setOpen] = useState(false);
-  const [type, setType] = useState("all");
+
   const categories = [
     ...getCustomerAccountingCategories(customer).map((c) => ({ ...c, type: "sheet" })),
     ...statementCategories(customer).map((c) => ({ ...c, type: "statement" })),
   ];
   const kind = (id: string) => (isStatementKey(id) ? "statement" : "sheet");
-  const categoryKey = (id: string, categoryId?: string) => kind(id) + ":" + categoryId;
+  const categoryKey = (id: string, categoryId?: string) => categories.find(c=>c.id===categoryId&&c.type===kind(id))?.name;
   const [placement, setPlacement] = useState<"summary" | "items">("items");
-  const vertical = target && isStatementKey(target);
-  const sources = () => customerSources(customer, statements).sources;
+
+  const sources = () => {
+    const saved=new Set(storedSheets(customer).map(s=>s.id));
+    return customerSources(customer,statements).sources.filter(s=>isStatementKey(s.id)||saved.has(s.id)).map(s=>({...s,name:invoiceName(s.name,"فاتورة")}))
+  };
   const options = open ? referenceOptions(sources(), rows, target) : [];
   const selected = chosen.flatMap((id) => options.filter((o) => o.sheet.id === id && !o.reason));
   const selectedIds = new Set(selected.flatMap((o) => o.ids));
   const shown = options.filter(
     ({ sheet }) =>
-      (type === "all" || type === kind(sheet.id)) &&
+
       (!category || categoryKey(sheet.id, sheet.categoryId) === category) &&
       sheet.name.toLocaleLowerCase().includes(query.trim().toLocaleLowerCase()),
   );
@@ -66,7 +70,7 @@ export function SheetPicker({
         onClick={() => {
           setChosen([]);
           setPlacement("items");
-          setType("all");
+
           setQuery("");
           setCategory("");
           setOpen(true);
@@ -74,19 +78,19 @@ export function SheetPicker({
         }}
       >
         <ClipboardList className="me-1 inline size-4" />
-        إدراج كشف أو قائمة
+        إدراج فاتورة
       </button>
       {createPortal(
         <dialog
           dir="rtl"
           ref={dialog}
           className={panel}
-          aria-label="إدراج كشف أو قائمة"
+          aria-label="إدراج فاتورة"
           onClose={() => setOpen(false)}
         >
           <div className="space-y-3 border-b bg-white p-4">
             <div className="flex items-center justify-between">
-              <strong>إدراج كشف أو قائمة · {customer.name}</strong>
+              <strong>إدراج فاتورة · {customer.name}</strong>
               <button type="button" aria-label="إغلاق" onClick={() => dialog.current?.close()}>
                 <X size={20} />
               </button>
@@ -95,32 +99,10 @@ export function SheetPicker({
               <Search size={17} />
               <input
                 className="min-w-0 flex-1 outline-none"
-                placeholder="ابحث باسم الكشف أو القائمة"
+                placeholder="ابحث باسم الفاتورة"
                 value={query}
                 onChange={(e) => setQuery(e.target.value)}
               />
-            </div>
-            <div className="flex gap-1 rounded-xl bg-slate-100 p-1 text-xs">
-              {[
-                ["all", "الكل"],
-                ["statement", "كشوف الحساب"],
-                ["sheet", "القوائم الحسابية"],
-              ].map(([id, label]) => (
-                <button
-                  key={id}
-                  type="button"
-                  aria-pressed={type === id}
-                  onClick={() => {
-                    setType(id);
-                    setCategory("");
-                  }}
-                  className={
-                    "flex-1 rounded-lg py-2 font-bold " + (type === id ? "bg-sky-700 text-white" : "")
-                  }
-                >
-                  {label}
-                </button>
-              ))}
             </div>
             <select
               aria-label="التصنيف"
@@ -129,13 +111,7 @@ export function SheetPicker({
               className="w-full rounded-xl border p-2"
             >
               <option value="">كل التصنيفات</option>
-              {categories
-                .filter((c) => type === "all" || type === c.type)
-                .map((c) => (
-                  <option key={c.type + ":" + c.id} value={c.type + ":" + c.id}>
-                    {c.name} · {c.type === "statement" ? "كشف" : "قائمة"}
-                  </option>
-                ))}
+              {Array.from(new Set(categories.map(c=>c.name))).map(name=><option key={name} value={name}>{name}</option>)}
             </select>
             <fieldset>
               <legend className="mb-1 font-bold">مكان الإدراج</legend>
@@ -154,13 +130,7 @@ export function SheetPicker({
                       checked={placement === place}
                       onChange={() => setPlacement(place)}
                     />
-                    {place === "items"
-                      ? vertical
-                        ? "ضمن بنود الكشف"
-                        : "ضمن بنود الفاتورة"
-                      : vertical
-                        ? "ضمن ملخص الكشف"
-                        : "ضمن ملخص الفاتورة"}
+                    {place==="items"?"ضمن بنود الفاتورة":"ضمن ملخص الفاتورة"}
                   </label>
                 ))}
               </div>
@@ -191,7 +161,7 @@ export function SheetPicker({
                   <span className="min-w-0 flex-1 break-words font-bold">
                     {sheet.name}
                     <small className="block font-normal text-slate-600">
-                      {isStatementKey(sheet.id) ? "كشف حساب" : "قائمة حسابية"} ·{" "}
+                      
                       {categories.find((c) => c.type === kind(sheet.id) && c.id === sheet.categoryId)?.name ||
                         "بدون تصنيف"}
                     </small>
@@ -275,7 +245,7 @@ export function SheetName({
           onClose={() => setOpen(false)}
         >
           <div className="mb-3 flex justify-between">
-            <strong>{source ? source.name : row.details}</strong>
+            <strong>{source ? invoiceName(source.name,"فاتورة") : row.details}</strong>
             <button type="button" aria-label="إغلاق" onClick={() => dialog.current?.close()}>
               <X size={20} />
             </button>
