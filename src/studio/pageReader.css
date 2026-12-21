@@ -1,0 +1,5 @@
+@media screen {
+  .invoice-page-divider {
+    border-top: 1px solid rgba(87, 115, 148, 0.32);
+  }
+}

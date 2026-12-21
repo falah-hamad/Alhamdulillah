@@ -1,3 +1,4 @@
+import "./pageReader.css";
 import React,{useLayoutEffect,useRef,useState} from "react";
 import {ArrowLeftRight,ArrowUpDown} from "lucide-react";
 
@@ -71,6 +72,7 @@ export default function PageReader({count,index,change,children,studio,area,zoom
    style={{direction:"rtl",display:x?"flex":"block",alignItems:"flex-start",minWidth:0,
     ...(multi?{overflow:"auto",padding:0,maxHeight:studio?undefined:"76vh",scrollSnapType:x?"x mandatory":"none",overflowAnchor:"none"}:studio?{paddingInline:"max(30px,3vw)",direction:"ltr"}:{})}}>
  {Array.from({length:count},(_,i)=><div key={i} data-paper-page={i+1}
+    className={!horizontal && i>0 ? "invoice-page-divider" : undefined}
     onClick={e=>{if(e.target===e.currentTarget)dismiss?.()}}
     style={{flex:"0 0 100%",minWidth:0,boxSizing:"border-box",scrollSnapAlign:x?"start":"none",
       padding:multi?(studio?"40px max(30px,3vw) 52px":"6px 3px"):0,
