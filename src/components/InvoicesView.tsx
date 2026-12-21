@@ -38,7 +38,9 @@ import { formatThousands } from "../utils/numberFormatting";
 import type {Customer as PrintCustomer,Product as PrintProduct} from "../types";
 function InvoiceContent({children}:{children:()=>React.ReactElement}){return children()}
 
-class InvoiceGuard extends React.Component<{children:React.ReactNode;onFailure:()=>void},{failed:boolean}> {
+type GuardProps = {children:React.ReactNode;onFailure:()=>void};
+class InvoiceGuard extends React.Component<GuardProps,{failed:boolean}> {
+  declare readonly props: GuardProps;
   state={failed:false};
   static getDerivedStateFromError(){return {failed:true}}
   componentDidCatch(){this.props.onFailure()}
