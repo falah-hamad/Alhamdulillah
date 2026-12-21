@@ -1,3 +1,4 @@
+import {printFonts} from "./invoiceFonts";
 import React from "react";
 import {renderToStaticMarkup} from "react-dom/server";
 import type {Design} from "./model";
@@ -25,5 +26,5 @@ export async function documentHtml(d:Design,pages:Paper[],ids:number[],copies:nu
  return '<!DOCTYPE html><html lang="ar"><head><meta charset="utf-8"><style>'+
   '@import url("https://fonts.googleapis.com/css2?family=Cairo:wght@400;700&family=Noto+Sans+Arabic:wght@400;700&display=swap");'+
   '@page{size:'+first.width+'mm '+first.height+'mm;margin:0}body{margin:0}section{position:relative;overflow:hidden;background-size:100% 100%;break-inside:avoid;break-after:page;print-color-adjust:exact;-webkit-print-color-adjust:exact}section:last-child{break-after:auto}'+
-  rules.join("")+'</style></head><body>'+sections.join("")+'</body></html>'
+  await printFonts(d)+rules.join("")+'</style></head><body>'+sections.join("")+'</body></html>'
 }

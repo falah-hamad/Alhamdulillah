@@ -53,3 +53,12 @@
 .ps-editor .ps-border-palette small{font-size:11px;color:#174a77}
 .ps-editor .ps-detail .ps-cluster:has(.ps-border-palette)>small{display:none}
 .ps-editor .ps-commands .ps-stroke-sample{display:block;width:40px;height:0;border-color:#334155}
+.invoice-font-dialog{margin:auto;padding:0;width:min(410px,94vw);border:0;border-radius:18px;background:white;color:#152b46;font:14px/1.6 "Noto Sans Arabic",sans-serif;box-shadow:0 16px 70px #07173445}
+.invoice-font-dialog::backdrop{background:#0c1e385c}
+.invoice-font-dialog>header{display:flex;align-items:center;justify-content:space-between;padding:12px 16px;background:#f3f7fd}
+.invoice-font-dialog>div{overflow:auto;max-height:65vh;overscroll-behavior:contain}
+.invoice-font-dialog button{border:0;background:white;color:inherit;cursor:pointer;padding:7px}
+.invoice-font-dialog>div button{width:100%;display:grid;grid-template-columns:1fr 1.3fr 19px;align-items:center;min-height:58px;text-align:right;border-bottom:1px solid #e3ebf5;padding-inline:14px}
+.invoice-font-dialog b{font-size:22px;line-height:1.9;font-weight:400}
+.invoice-font-dialog button[aria-pressed=true]{background:#e4efff;color:#114bb6}
+.invoice-font-dialog button:hover{background:#f0f7ff}

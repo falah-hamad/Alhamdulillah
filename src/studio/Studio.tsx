@@ -1,3 +1,4 @@
+import {InvoiceFontPicker,useInvoiceFonts} from "./InvoiceFontPicker";
 import {zones,areaOf,enableZones,matches,numberSpace,repeats,type Zone} from "./zones";
 import {ZoneGuides,zoneBounds} from "./ZoneGuides";
 import {DocumentText} from "./DocumentText";
@@ -18,7 +19,7 @@ import Toolbox,{Rail,icons} from "./Toolbox";
 type Panel="zones"|"context"|"all"|"detail";
 import React,{useEffect,useRef,useState} from "react";
 import {Undo2,Redo2,Save,Eye,FileText,ImagePlus,Table2,Receipt,User,Type,Braces,QrCode,PenLine,EyeOff,Lock,Unlock,LayoutGrid,Plus,Palette,Layers,Search,ChevronUp,ChevronDown,Printer,X,Maximize2,Minimize2} from "lucide-react";
-import {block,column,dimensions,fonts,kinds,palettes,papers,parseDesign,preset,resize,sample,uid,values,type Block,type Design,type Doc,type ElementKind} from "./model";
+import {block,column,dimensions,kinds,palettes,papers,parseDesign,preset,resize,sample,uid,values,type Block,type Design,type Doc,type ElementKind} from "./model";
 import {tables,source,invoiceColumns,type Paper} from "./layout";
 import {download,output,paint,plan,readImage,compactPictures,type Output} from "./paint";
 import {tabNames,tabs,type Tab} from "./tabs";
@@ -82,8 +83,7 @@ export default function Studio({kind,settings,account,initial,documents,docId,cl
  const [theme,setTheme]=useState(()=>localStorage.getItem(key+":theme"));
  const [writing,write]=useState("");
  const [textCode,code]=useState("");
- const [index,height]=useState(0);
- useEffect(()=>{document.fonts.ready.then(()=>height(1))},[]);
+ const index=useInvoiceFonts(d);
  const doc:Doc=React.useMemo(()=>documents.find(r=>r.id===docKey)||sample(docKey==="multi"?300:docKey==="long"?100:docKey==="one"?1:3),[documents,docKey]);
  const data=values(doc,settings);
  const selected:Block|undefined=d.blocks.find((b:Block)=>b.id===ids[0]);
@@ -190,7 +190,7 @@ export default function Studio({kind,settings,account,initial,documents,docId,cl
    {input("قبل",selected.prefix,prefix=>update({prefix}))}{input("بعد",selected.suffix,suffix=>update({suffix}))}
    {list("إدراج قيمة","",["",...Object.keys(data)],v=>v&&update({text:selected.type==="field"?v:selected.text+"{{"+v+"}}"}))}
  </>;
- const formatting=selected&&<>{list("الخط",selected.font,["",...fonts],font=>update({font}))}{bn("حجم الخط","size",4,100)}{bc("لون الخط","color")}{bp("عريض","bold")}{bp("مائل","italic")}{bp("تسطير","underline")}{bp("شطب","strike")}</>;
+ const formatting=selected&&<>{<InvoiceFontPicker title="نوع الخط" value={selected.font} change={font=>update({font})}/>}{bn("حجم الخط","size",4,100)}{bc("لون الخط","color")}{bp("عريض","bold")}{bp("مائل","italic")}{bp("تسطير","underline")}{bp("شطب","strike")}</>;
  const looks=<>{bc("الخلفية","bg")}{bc("الحدود","stroke")}{bn("السماكة","line",.05,5,.1)}{bn("الزوايا","radius")}{bn("الشفافية","opacity",0,1,.05)}{bp("ظل","shadow")}{selected?.shadow&&bc("لون الظل","shadowColor")}{button("شفاف",()=>update({bg:"",stroke:"",heading:false}))}</>;
  const align=selected&&<>{["يمين","وسط","يسار"].map((k,i)=>button(k,()=>update({align:["right","center","left"][i]})))}{list("الاتجاه",selected.dir,["rtl","ltr"],dir=>update({dir}))}<select value={selected.vertical} onChange={e=>update({vertical:e.target.value})}><option value="top">أعلى</option><option value="middle">وسط</option><option value="bottom">أسفل</option></select></>;
  const need=<>{button("اختيار عنصر من القائمة",()=>nav("الترتيب والطبقات"))}{button("إضافة عنصر جديد",()=>nav("إدراج"))}</>;
@@ -218,15 +218,21 @@ export default function Studio({kind,settings,account,initial,documents,docId,cl
       const before=source(a,invoiceColumns(d.invoiceSchema,doc)).headers,only=(v?[...active,k]:active.filter(n=>n!==k)).join("|");
       const after=source({...a,only},invoiceColumns(d.invoiceSchema,doc)).headers;
       const cols=Object.fromEntries(after.map((label,j)=>[j,a.columns[before.indexOf(label)]||column()]));
-      pickCol(Math.max(0,after.indexOf(k)));update({only,columns:cols})
+      const styles:Block["styles"]={};
+      for(const [key,v] of Object.entries(a.styles||{})){
+       if(key.startsWith("row:")){styles[key]=v;continue}
+       const parts=key.split(":"),index=after.indexOf(before[Number(parts.pop())]);
+       if(index>=0)styles[parts.join(":")+":"+index]=v
+      }
+      pickCol(Math.max(0,after.indexOf(k)));update({only,columns:cols,styles})
      })
    });
    const custom=a.type==="custom"&&<label>افصل الأعمدة بـ | والصفوف بسطر جديد<textarea value={a.text} onChange={e=>update({text:e.target.value})}/></label>;
    switch(sub){
-    case "الأعمدة":case "ربط البيانات":return <>{picker}{input("العنوان",columnData.label,v=>changeCol({label:v}))}{button("تحريك يمين",()=>moveColumn(-1),false,order.indexOf(idx)<=0)}{button("تحريك يسار",()=>moveColumn(1),false,order.indexOf(idx)>=order.length-1)}{extras}{num("العرض النسبي",columnData.width,v=>changeCol({width:v}),.1,30,.1)}{toggle("إخفاء",columnData.hidden,v=>changeCol({hidden:v}))}{custom}</>;
+    case "الأعمدة":case "ربط البيانات":return <>{picker}<InvoiceFontPicker title="خط العمود" value={a.styles?.["col:"+idx]?.font} change={font=>update({styles:{...a.styles,["col:"+idx]:{...cellStyle(),...a.styles?.["col:"+idx],font}}})}/>{input("العنوان",columnData.label,v=>changeCol({label:v}))}{button("تحريك يمين",()=>moveColumn(-1),false,order.indexOf(idx)<=0)}{button("تحريك يسار",()=>moveColumn(1),false,order.indexOf(idx)>=order.length-1)}{extras}{num("العرض النسبي",columnData.width,v=>changeCol({width:v}),.1,30,.1)}{toggle("إخفاء",columnData.hidden,v=>changeCol({hidden:v}))}{custom}</>;
     case "الصفوف":return <>{bn("الارتفاع","row",2)}{bn("أقل عدد","minimum",0,200,1)}{custom}</>;
     case "الخلايا":return <>{picker}{bn("الحشو","pad",0,12)}{list("محاذاة",columnData.align,["right","center","left"],align=>changeCol({align}))}{custom}{custom&&input("دمج (صف، عمود، عرض، ارتفاع)",a.merge,v=>update({merge:v}))}</>;
-    case "رأس الجدول":return <>{bp("إظهار الرأس","header")}{bc("لون الرأس","headColor")}{bc("نص الرأس","headTextColor")}{bn("الارتفاع","headerHeight",2)}{bp("تكرار","repeatHeader")}</>;
+    case "رأس الجدول":return <><InvoiceFontPicker title="خط العناوين" value={a.styles?.["row:-1"]?.font} change={font=>update({styles:{...a.styles,"row:-1":{...cellStyle(),...a.styles?.["row:-1"],font}}})}/>{bp("إظهار الرأس","header")}{bc("لون الرأس","headColor")}{bc("نص الرأس","headTextColor")}{bn("الارتفاع","headerHeight",2)}{bp("تكرار","repeatHeader")}</>;
     case "حدود الجدول":return borderPicker(a);
     case "ألوان الجدول":return <>{bp("صفوف متناوبة","stripes")}{bc("لون الصفوف","stripeColor")}{bc("الرأس","headColor")}{picker}{color("خلفية العمود",columnData.fill,fill=>changeCol({fill}))}</>;
     case "تمدد الجدول":return <>{bp("التفاف النص","wrap")}{bn("ارتفاع الصف","row",1)}{position}</>;
@@ -329,7 +335,7 @@ export default function Studio({kind,settings,account,initial,documents,docId,cl
   return <>{fields(["ملاحظات","الشروط"])}{(settings.documentTemplates?.terms||[]).map(x=>insert("text",x.name,x.body))}{insert("text","نص ثابت","شكراً لتعاملكم معنا")}{fieldEdit}</>
  }
  if(n===11)return <>{Object.entries(palettes).map(([k,v])=>button(k,()=>applyColor(v,k==="اقتصادي"),v===d.accent))}
- {dc("لون الهوية","accent")}{list("الخط العام",d.font,fonts,font=>patch({font}))}{dp("توفير الحبر","ink")}
+ {dc("لون الهوية","accent")}{<InvoiceFontPicker title="الخط العام" value={d.font} change={font=>patch({font})} inherit={false}/>}{dp("توفير الحبر","ink")}
  {button("توحيد الجداول",()=>patch({blocks:d.blocks.map((a:Block)=>tables.includes(a.type)?{...a,headColor:d.accent,stripes:true,rules:"أفقية"}:a)}))}
  {button("حفظ السمة محلياً",()=>{const v=JSON.stringify({font:d.font,accent:d.accent,frame:d.frame,background:d.background,ink:d.ink});if(local(":theme",v))setTheme(v)})}{theme&&button("تطبيق المحفوظة",()=>patch(JSON.parse(theme)))}</>;
  if(n===12){
@@ -546,7 +552,7 @@ export default function Studio({kind,settings,account,initial,documents,docId,cl
   })}
  </>);
  const typography=selected&&textOnly&&<>
-  {group("الخط",<>{list("نوع الخط",selected.font,["",...fonts],font=>update({font}))}{bn("الحجم","size",4,100,1)}
+  {group("الخط",<>{<InvoiceFontPicker title="نوع الخط" value={selected.font} change={font=>update({font})}/>}{bn("الحجم","size",4,100,1)}
     {button("تكبير",()=>update({size:Math.min(100,selected.size+1)}))}
     {button("تصغير",()=>update({size:Math.max(4,selected.size-1)}))}</>)}
   {group("الألوان",<>{bc("لون النص","color")}{bc("التمييز","highlight")}{button("مسح التمييز",()=>update({highlight:""}))}</>)}
@@ -599,7 +605,7 @@ export default function Studio({kind,settings,account,initial,documents,docId,cl
   r:["جدول","عمود"].includes(scope)?firstRow:row,t:["جدول","عمود"].includes(scope)?-2:cell?.endRow??row,
   c:["جدول","صف"].includes(scope)?0:pos,l:["جدول","صف"].includes(scope)?-2:cell?.endPos??pos};
  
- function scopeTools(a:Block,fillOnly=false){
+ function scopeTools(a:Block,fillOnly=false,fontOnly=false){
   const keys=selectionKeys(cells,region,scope);
   const target={...cellStyle(),...a.styles?.[keys[0]]};
   function edit(v:Partial<typeof target>){
@@ -607,9 +613,12 @@ export default function Studio({kind,settings,account,initial,documents,docId,cl
    for(const k of keys)styles[k]={...cellStyle(),...styles[k],...v};
    update({styles})
   }
+  const picker=<InvoiceFontPicker title={"خط "+scope} value={scope==="جدول"?a.font:target.font}
+   change={font=>scope==="جدول"?update({font}):edit({font})}/>;
+  if(fontOnly)return picker;
   if(fillOnly)return color("التعبئة",scope==="جدول"?a.bg:target.bg,bg=>scope==="جدول"?update({bg}):edit({bg}));
-  return scope==="جدول"?<>{bc("لون الخط","color")}{bc("الخلفية","bg")}{bn("الحجم","size",4,60)}{bp("عريض","bold")}</>:<>
-   {color("الخط",target.color,color=>edit({color}))}{color("الخلفية",target.bg,bg=>edit({bg}))}
+  return scope==="جدول"?<>{picker}{bc("لون الخط","color")}{bc("الخلفية","bg")}{bn("الحجم","size",4,60)}{bp("عريض","bold")}</>:<>
+   {picker}{color("الخط",target.color,color=>edit({color}))}{color("الخلفية",target.bg,bg=>edit({bg}))}
    {num("الحجم",target.size||a.size,size=>edit({size}),4,60)}
    {toggle("عريض",target.bold,bold=>edit({bold}))}
    {list("المحاذاة",target.align,["","right","left","center"],align=>edit({align}))}
@@ -775,7 +784,7 @@ export default function Studio({kind,settings,account,initial,documents,docId,cl
     case "التذييل والتواقيع":return seq(0,2,5,6);
     case "التصميم والسمات":return <>
       {group("السمات الجاهزة",Object.entries(palettes).map(([k,v])=><button key={k} className="ps-swatch" aria-pressed={v===d.accent} onClick={()=>applyColor(v,k==="اقتصادي")}><i style={{background:v}}/>{k}</button>))}
-      {group("الهوية التجارية",<>{color("لون الهوية",d.accent,v=>applyColor(v,d.ink),palettes["ماستر"])}{list("الخط العام",d.font,fonts,font=>patch({font}))}{dp("توفير الحبر","ink")}</>)}
+      {group("الهوية التجارية",<>{color("لون الهوية",d.accent,v=>applyColor(v,d.ink),palettes["ماستر"])}{<InvoiceFontPicker title="الخط العام" value={d.font} change={font=>patch({font})} inherit={false}/>}{dp("توفير الحبر","ink")}</>)}
       {group("أنماط الجداول",button("توحيد الجداول",()=>patch({blocks:d.blocks.map(a=>tables.includes(a.type)&&!a.locked?{...a,headColor:d.accent,stripes:true,rules:"أفقية"}:a)})))}
       {group("السمة",<>{button("حفظ السمة محلياً",()=>{const v=JSON.stringify({font:d.font,accent:d.accent,frame:d.frame,background:d.background,ink:d.ink});if(local(":theme",v))setTheme(v)})}{theme&&button("تطبيق المحفوظة",()=>patch(JSON.parse(theme)))}</>)}
      </>;
@@ -906,7 +915,7 @@ export default function Studio({kind,settings,account,initial,documents,docId,cl
   if(contextual&&selected){
    if(picked.some(a=>a.locked)){tools.push(direct("التحديد"),direct("التحرير"))}
    else if(activeTab==="تصميم الجدول"){
-    pack("تصميم · "+scope,<>{link("الأنماط")}{scopeTools(selected,true)}{link("الحدود")}</>);
+    pack("تصميم · "+scope,<>{scopeTools(selected,false,true)}{link("الأنماط")}{scopeTools(selected,true)}{link("الحدود")}</>);
     pack("رسم الحدود",<>
      {button("قلم",()=>setMode(mode==="رسم"?"":"رسم"),mode==="رسم")}
      {button("ممحاة",()=>setMode(mode==="مسح"?"":"مسح"),mode==="مسح")}
@@ -1038,7 +1047,7 @@ export default function Studio({kind,settings,account,initial,documents,docId,cl
  {paper.boxes.map(({b,x,y,w,h,index,pos:slot,row:line},i)=>{
    const a=d.blocks.find((a:Block)=>a.id===b.id);if(!a)return null;
    if(a.type==="text"&&writing===a.id&&ids.includes(a.id)&&!a.locked)return <textarea key={a.id} autoFocus aria-label="تحرير النص مباشرة" defaultValue={a.text} dir={a.dir==="ltr"?"ltr":"rtl"}
-    style={{position:"absolute",zIndex:8,top:y/paper.height*100+"%",left:x/width*100+"%",width:w/width*100+"%",height:h/paper.height*100+"%",minHeight:44,fontSize:16,color:"#17283a",background:"white",border:"2px solid #2563eb",userSelect:"text"}}
+    style={{position:"absolute",zIndex:8,top:y/paper.height*100+"%",left:x/width*100+"%",width:w/width*100+"%",height:h/paper.height*100+"%",minHeight:44,fontSize:16,fontFamily:a.font||d.font,color:"#17283a",background:"white",border:"2px solid #2563eb",userSelect:"text"}}
     onClick={e=>e.stopPropagation()} onBlur={e=>{if(e.currentTarget.value!==a.text)update({text:e.currentTarget.value},[a.id]);write("")}}
     onKeyDown={e=>{if(e.key==="Escape"){e.currentTarget.value=a.text;e.currentTarget.blur()}else if(e.key==="Enter"&&!e.shiftKey)e.currentTarget.blur()}}/>;
    const on=ids.includes(b.id)&&(!isTable||ids.length>1||!contextual);

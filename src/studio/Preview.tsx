@@ -1,9 +1,11 @@
+import {useInvoiceFonts} from "./InvoiceFontPicker";
 import React,{useState} from "react";
 import {Sheet} from "./Studio";
 import {plan} from "./paint";
 import type {Design,Doc} from "./model";
 import type {SystemSettings} from "../types";
 export default function Preview({design,doc,settings}:{design:Design;doc:Doc;settings:SystemSettings}){
+ useInvoiceFonts(design);
  const [page,set]=useState(0);
  try{
   const {pages,warnings}=plan(design,doc,settings),index=Math.min(page,pages.length-1),p=pages[index];

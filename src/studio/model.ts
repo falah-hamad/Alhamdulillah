@@ -1,3 +1,4 @@
+import {arabicFonts} from "./invoiceFonts";
 import {words} from "./tabs";
 import type { Payment,Product,Invoice, Customer, AccountingSheet, SystemSettings } from "../types";
 import type { PrintableDocument, PrintKind } from "../lib/templatePrintData";
@@ -10,12 +11,12 @@ export type DataTable={headers:string[];rows:Cell[][]};
 export type Doc=PrintableDocument & {lineStyles?:Partial<import("../types").AccountingSheetRow>[];extra?:DataTable;fields?:Record<string,Cell>;payments?:DataTable;plan?:DataTable};
 export const papers:Record<string,number[]>={A3:[297,420],A4:[210,297],A5:[148,210],A6:[105,148],B4:[250,353],B5:[176,250],Letter:[216,279],Legal:[216,356],"حراري 80":[80,300],"حراري 58":[58,300]};
 export const palettes:Record<string,string>={"ماستر":"#1954ac","زمرد":"#04765d","كلاسيكي":"#28344a","عنابي":"#92204b","بنفسجي":"#6641ad","ذهبي":"#896128","اقتصادي":"#111111"};
-export const fonts=["Noto Sans Arabic","Cairo","Arial","Tahoma","serif","monospace"];
+export const fonts=["Noto Sans Arabic","Cairo",...Object.keys(arabicFonts),"Arial","Tahoma","serif","monospace"];
 export const kinds={text:"نص",field:"حقل",table:"جدول البنود",custom:"جدول مخصص",totals:"الإجماليات",payments:"التسديدات",plan:"الأقساط",image:"صورة",logo:"الشعار",stamp:"ختم",signature:"توقيع",rect:"مستطيل",ellipse:"دائرة",line:"خط",arrow:"سهم",qr:"QR",barcode:"باركود",break:"فاصل صفحة"};
 export type ElementKind=keyof typeof kinds;
 export const uid=()=>crypto.randomUUID();
 export const column=()=>({order:-1,label:"",width:1,hidden:false,align:"center",color:"",fill:"",bold:false,size:0});
-export const cellStyle=():{vertical?:string;bg:string;color:string;align:string;size:number;bold:boolean}=>({vertical:"",bg:"",color:"",align:"",size:0,bold:false});
+export const cellStyle=():{vertical?:string;font?:string;bg:string;color:string;align:string;size:number;bold:boolean}=>({vertical:"",font:"",bg:"",color:"",align:"",size:0,bold:false});
 export function block(type:ElementKind,text="",placement="flow"){
  return {id:uid(),zone:"",type,text,placement,ratio:false,borderStyle:"متصل",edges:"يمين يسار أعلى أسفل",linesGrid:[] as import("./tableEditing").Rule[],rowSizes:{} as Record<string,number>,tracking:0,paragraph:0,highlight:"",
  padLeft:-1,padRight:-1,padTop:-1,padBottom:-1,styles:{} as Record<string,ReturnType<typeof cellStyle>>,x:0,y:0,w:100,h:10,angle:0,gap:2,align:"right",vertical:"middle",size:11,font:"",bold:false,italic:false,underline:false,strike:false,dir:"rtl",color:"",bg:"",stroke:"",line:0.3,radius:0,pad:1,spacing:1.45,opacity:1,shadowColor:"#00000044",headTextColor:"#ffffff",shadow:false,src:"",locked:false,hidden:false,group:"",condition:"دائماً",hideBlank:true,repeat:"الأولى",page:1,columns:{} as Record<string,ReturnType<typeof column>>,header:true,repeatHeader:true,stripes:true,headColor:"",stripeColor:"#f1f5fb",rules:"كاملة",row:8,headerHeight:9,minimum:0,layout:"عمودي",only:"",merge:"",customCSS:"",html:"",fit:"احتواء",prefix:"",suffix:"",wrap:true,heading:false};

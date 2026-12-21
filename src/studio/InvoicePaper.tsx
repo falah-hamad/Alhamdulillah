@@ -1,3 +1,4 @@
+import {useInvoiceFonts} from "./InvoiceFontPicker";
 import React,{useState,useRef,useLayoutEffect} from "react";
 import {Sheet} from "./Studio";
 import {plan} from "./paint";
@@ -15,6 +16,7 @@ export default function InvoicePaper({design,doc,settings,editing,rows,selected,
  select:(index:number)=>void;change:(index:number,field:Field,value:string)=>void;add:()=>void;
  allowAmount?:boolean;inspect?:(index:number)=>void
 }){
+ useInvoiceFonts(design);
  const [page,setPage]=useState(0);
  const [focus,focusCell]=useState<{id:string;field:Field}|null>(null);
  const [draft,setDraft]=useState("");
@@ -52,7 +54,7 @@ export default function InvoicePaper({design,doc,settings,editing,rows,selected,
  function fieldFor(j:number,label:string):Field|undefined{
   return j===0?"details":j===1?"quantity":j===colDoc.headers.length-1?"total":j===colDoc.headers.length-2?"unitPrice":label==="الوحدة"?"unit":undefined
  }
- const editor=<input ref={input} aria-label={labels[field]} inputMode={numeric?"decimal":"text"} value={draft} className="min-w-0 flex-1 rounded-lg border bg-white p-2 text-base" dir={numeric?"ltr":"rtl"}
+ const editor=<input style={{fontFamily:cell?.b.font||design.font}} ref={input} aria-label={labels[field]} inputMode={numeric?"decimal":"text"} value={draft} className="min-w-0 flex-1 rounded-lg border bg-white p-2 text-base" dir={numeric?"ltr":"rtl"}
       onChange={e=>{const v=numeric?clean(e.target.value):e.target.value;if(numeric&&(!/^\d*\.?\d*$/.test(v)||!Number.isFinite(Number(v||0))))return;setDraft(v);change(active,field,v)}}
       onKeyDown={e=>{if(e.key==="Enter"){e.preventDefault();const next=fields[fields.indexOf(field)+1];if(next)open(active,next);else focusCell(null)}}}/>;
  return <div dir="rtl" className="space-y-2 rounded-xl bg-white p-2 shadow-sm">

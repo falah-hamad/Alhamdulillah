@@ -1,3 +1,4 @@
+import {loadFonts,usedFonts} from "./invoiceFonts";
 import {numberText} from "./zones";
 import {drawBorders} from "./tableEditing";
 import {brush} from "./colors";
@@ -217,7 +218,7 @@ export function download(file:Blob,name:string){
 }
 export type Output="pdf"|"print"|"share"|"png";
 export async function output(d:Design,doc:Doc,s:SystemSettings,mode:Output,range="",copies=1){
- await document.fonts.ready;
+ await loadFonts(usedFonts(d));
  const {pages}=plan(d,doc,s);
  const ids=pages.map((_,i)=>i).filter(i=>!range||range.split(",").some(seg=>{
   const [start,end]=seg.split("-").map(Number);return i+1>=start&&i+1<=(end||start)
