@@ -1,3 +1,4 @@
+import {numberText} from "./zones";
 import React from "react";
 import {fontSize,pads,type Box,type Paper} from "./layout";
 import {fonts,type Design} from "./model";
@@ -58,6 +59,6 @@ export function DocumentText({d,page,index,count,print=false,inspect}:{
  }
  return <div ref={root} dir="rtl" style={{...selectable,position:"absolute",inset:0,overflow:"hidden",containerType:print?undefined:"inline-size",filter:d.gray&&!print?"grayscale(1)":undefined,WebkitTextSizeAdjust:"100%"}}>
   {nodes}
-  {d.pageNumbers&&<div dir="ltr" style={{...selectable,position:"absolute",bottom:u(d.bottom),width:"100%",textAlign:"center",fontSize:u(3),lineHeight:u(4),color:color(d.numberColor)||"#4e5966"}}>{index+1} / {count}</div>}
+  {d.pageNumbers&&<div dir={d.numberStyle==="صفحة من"?"rtl":"ltr"} style={{...selectable,position:"absolute",bottom:u(d.bottom),left:u(d.left),right:u(d.right),textAlign:d.numberAlign==="left"?"left":d.numberAlign==="right"?"right":"center",fontSize:u((d.numberSize||9)*.353),lineHeight:u((d.numberSize||9)*.45),color:color(d.numberColor)||"#4e5966"}}>{numberText(d,index+1,count)}</div>}
  </div>
 }

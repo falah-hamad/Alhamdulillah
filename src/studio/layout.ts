@@ -1,8 +1,9 @@
+import {areaOf,matches,zones,numberSpace} from "./zones";
 import type { SystemSettings } from "../types";
 import {dimensions,values,column,type Block,type Design,type Doc,type Cell,type DataTable} from "./model";
 
 export type Box={b:Block;x:number;y:number;w:number;h:number;lines:string[];endPos?:number;endRow?:number;pos?:number;last?:number;lastCol?:number;head?:boolean;index?:number;row?:number};
-export type Paper={width:number;height:number;boxes:Box[]};
+export type Paper={width:number;height:number;boxes:Box[];headEnd?:number;footStart?:number};
 export const tables=["table","plan","payments","custom","totals"];
 export function source(b:Block,doc:Doc):DataTable{
  if(b.type==="table"){
@@ -57,14 +58,20 @@ export function invoiceColumns(schema:Design["invoiceSchema"],doc:Doc):Doc{
  }
  return doc;
 }
-export function layout(d:Design,doc:Doc,s:SystemSettings,ctx:Pick<CanvasRenderingContext2D,"measureText"|"font">){
+type Measure=Pick<CanvasRenderingContext2D,"measureText"|"font">;
+type Limits=(n:number)=>{start:number;end:number};
+function flow(d:Design,doc:Doc,s:SystemSettings,ctx:Measure,limits?:Limits){
  doc=invoiceColumns(d.invoiceSchema,doc);
- const [width,height]=dimensions(d),inside=width-d.left-d.right,top=d.top+d.head;
- const bottom=height-d.bottom-Math.max(d.footer,d.pageNumbers?6:0);
+ const [width,height]=dimensions(d),inside=width-d.left-d.right;
+ let top=d.top+d.head,bottom=height-d.bottom-Math.max(d.footer,d.pageNumbers?6:0);
  if(inside<18||bottom-top<24||Math.min(d.top,d.bottom,d.left,d.right,d.head,d.footer)<0)throw Error("الهوامش أكبر من مساحة الورقة");
  const pages:Paper[]=[],warnings=new Set<string>(),fields=values(doc,s);
  let y=top,page:Paper;
- const next=()=>{if(pages.length>=250)throw Error("تجاوز المستند 250 صفحة، راجع حجم الخط والورقة");page={width,height,boxes:[]};pages.push(page);y=top};
+ const next=()=>{if(pages.length>=250)throw Error("تجاوز المستند 250 صفحة، راجع حجم الخط والورقة");if(limits){
+   const range=limits(pages.length+1);top=range.start;bottom=range.end;
+   if(bottom-top<24)throw Error("قلّل ارتفاع الرأس أو التذييل لإتاحة مساحة للجدول")
+  }
+  page={width,height,boxes:[],headEnd:top,footStart:bottom};pages.push(page);y=top};
  next();
  const enabled=(b:Block)=>!b.hidden&&({"دائماً":true,"عند الخصم":!!fields["الخصم"],"عند وجود دين":Number(fields["المتبقي"])>0,"عند السداد الكامل":fields["المتبقي"]===0,"عند التقسيط":!!doc.plan?.rows.length,"عند وجود تسديد":!!doc.payments?.rows.length}[b.condition]??true);
  const lines=(b:Block,t:string,w:number)=>{
@@ -126,7 +133,7 @@ export function layout(d:Design,doc:Doc,s:SystemSettings,ctx:Pick<CanvasRenderin
    // share its remaining height instead of translating a finished page.
    if(b.placement==="free"||b.placement==="fixed"){
      const first=Math.max(0,d.top+b.y);
-     y=Math.min(first,Math.max(top,bottom-hh-Math.max(b.row,fontSize(b)*b.spacing+2*b.pad)));
+     y=Math.min(limits?Math.max(top,first):first,Math.max(top,bottom-hh-Math.max(b.row,fontSize(b)*b.spacing+2*b.pad)));
    }
    const carry=d.carry&&b.type==="table";
    function continued(){
@@ -134,10 +141,14 @@ export function layout(d:Design,doc:Doc,s:SystemSettings,ctx:Pick<CanvasRenderin
      if(carry&&bottom-y>hh+18){page.boxes.push({x,w,y,h:7,lines:["المرحّل "+amount(cumulative)],b:{...b,align:"right",size:9}});y+=7}
      if(withHead&&b.repeatHeader)place(header,hh)
    }
+   if(b.type==="totals"&&y>top){
+    const need=data.rows.reduce((sum,row,i)=>sum+size(make(row,i)),hh);
+    if(need<=bottom-top&&need>bottom-y)next()
+   }
    for(let i=0;i<Math.max(data.rows.length,b.minimum);i++){
      const row=data.rows[i]||[],cells=make(row,i),h=size(cells);
      if(!i){if(y+hh+h>bottom&&y>top)next();if(hh)place(header,hh)}
-     else if(y+h>bottom)continued();
+     else if(y+h>bottom&&(!d.splitRows||bottom-y<fontSize(b)*b.spacing+2*b.pad))continued();
      if(h<=bottom-y)place(cells,h);
      else {
        const line=Math.max(...cells.map(c=>fontSize(c.b)*b.spacing));
@@ -181,7 +192,7 @@ export function layout(d:Design,doc:Doc,s:SystemSettings,ctx:Pick<CanvasRenderin
    const h=Math.max(["image","logo","signature","stamp"].includes(b.type)?Math.min(b.h,bottom-top):b.h,isText?l.length*step+pt+pb+Math.max(0,l.length-1)*(b.paragraph||0):0);
    if(fixed){
      const floating=b.placement==="free";
-     const at=floating?Math.max(0,Math.min(height-h,d.top+b.y)):b.placement==="footer"?height-d.bottom-h-b.y:d.top+b.y;
+     const at=floating?Math.max(limits?page.headEnd!:0,Math.min((limits?page.footStart!:height)-h,d.top+b.y)):b.placement==="footer"?height-d.bottom-h-b.y:d.top+b.y;
      if(floating&&d.auto)page.height=Math.min(height,Math.max(page.height,at+h+d.bottom+d.footer));
      if(at<0||at+h>height)warnings.add("عنصر ثابت خارج الورقة");
      if(!floating&&page.boxes.some(q=>q.x<x+w&&q.x+q.w>x&&q.y<at+h&&q.y+q.h>at)&&isText)warnings.add("راجع تداخل العناصر الثابتة");
@@ -210,7 +221,7 @@ export function layout(d:Design,doc:Doc,s:SystemSettings,ctx:Pick<CanvasRenderin
     if(i&&pages[i-1].boxes.some(q=>q.b.id===a.id))continue;
     const group=p.boxes.filter(q=>q.b.id===a.id);
     if(!group.length)continue;
-    const dy=d.top+a.y-group[0].y;
+    const dy=(limits?Math.max(p.headEnd!,Math.min(p.footStart!-group[0].h,d.top+a.y)):d.top+a.y)-group[0].y;
     for(const box of group){
      box.y+=dy;
      if(d.auto)p.height=Math.min(height,Math.max(p.height,box.y+box.h+d.bottom+d.footer));
@@ -224,4 +235,68 @@ export function layout(d:Design,doc:Doc,s:SystemSettings,ctx:Pick<CanvasRenderin
    }
  }
  return {pages,warnings:[...warnings]};
+}
+
+// Measure reusable bands independently. Their content never advances the item cursor.
+export function layout(d:Design,doc:Doc,s:SystemSettings,ctx:Measure){
+ if(!d.sections)return flow(d,doc,s,ctx);
+ const [width,height]=dimensions(d);
+ const warnings=new Set<string>();
+ const numberRoom=numberSpace(d);
+ const body=d.blocks.filter(b=>areaOf(b)===zones[1]&&b.type!=="totals");
+ function band(blocks:Block[],footer=false){
+  const boxes:Box[]=[];
+  let cursor=0;
+  for(const b of blocks){
+   if(b.type==="break")continue;
+   const one=flow({...d,auto:false,head:0,footer:0,top:0,bottom:0,pageNumbers:false,blocks:[{...b,placement:"flow",y:0}]},doc,s,ctx);
+   one.warnings.forEach(w=>warnings.add(w));
+   if(one.pages.length>1)throw Error("محتوى المنطقة أكبر من الورقة، قلّل حجمه أو انقله إلى وسط الصفحة");
+   const parts=one.pages[0].boxes;
+   if(!parts.length)continue;
+   const h=Math.max(...parts.map(q=>q.y+q.h));
+   const offset=b.placement==="flow"?cursor:Math.max(0,b.y);
+   for(const q of parts)boxes.push({...q,y:footer?-offset-h+q.y:offset+q.y});
+   cursor=Math.max(cursor,offset+h+b.gap)
+  }
+  return {boxes,size:Math.max(0,...boxes.map(q=>footer?-q.y:q.y+q.h))}
+ }
+ const head=band(d.blocks.filter(b=>areaOf(b)===zones[0]));
+ const foot=band(d.blocks.filter(b=>areaOf(b)===zones[2]).reverse(),true);
+ const summary=band(d.blocks.filter(b=>areaOf(b)===zones[1]&&b.type==="totals").map(b=>({...b,placement:"flow"})));
+ const repeat=d.summaryMode==="الكل",sumSpace=summary.size?summary.size+2:0;
+ const headerH=Math.max(d.head,head.size),footerH=Math.max(d.footer,foot.size+numberRoom);
+ const header=(n:number,total:number)=>matches(d.headMode,d.headPages,n,total);
+ const footer=(n:number,total:number)=>matches(d.footMode,d.footPages,n,total);
+ const start=(n:number,total:number)=>d.top+(header(n,total)?headerH:0);
+ const end=(n:number,total:number)=>height-d.bottom-(footer(n,total)?footerH:numberRoom);
+ // Last-page-only bands are fitted once the number of item pages is known.
+ const base=flow({...d,auto:false,head:0,footer:0,pageNumbers:false,blocks:body},doc,s,ctx,n=>({
+  start:start(n,Infinity),end:end(n,Infinity)-(repeat?sumSpace:0)
+ }));
+ const pages=base.pages;
+ base.warnings.forEach(w=>warnings.add(w));
+ const used=(p:Paper)=>p.boxes.reduce((v,q)=>Math.max(v,q.y+q.h),p.headEnd??d.top);
+ const n=pages.length,last=pages[n-1];
+ const shift=start(n,n)-(last.headEnd??d.top);
+ if(used(last)+shift+sumSpace>end(n,n)+.001){
+  const next=n+1;
+  if(start(next,next)+sumSpace>end(next,next)||next>250)throw Error("الملخص والرأس والتذييل لا تتسع في صفحة واحدة");
+  pages.push({width,height,boxes:[],headEnd:start(next,next)})
+ }else if(shift){
+  last.boxes.forEach(q=>q.y+=shift);last.headEnd=start(n,n)
+ }
+ const total=pages.length;
+ pages.forEach((p,i)=>{
+  const num=i+1,showSum=repeat||num===total;
+  const tail=footer(num,total)?footerH:numberRoom;
+  const after=used(p);
+  if(d.auto&&num===total)p.height=Math.min(height,Math.max(40,after+(showSum?sumSpace:0)+tail+d.bottom));
+  p.headEnd=start(num,total);p.footStart=p.height-d.bottom-tail;
+  const at=(box:Box,offset:number)=>({...box,y:box.y+offset});
+  if(header(num,total))p.boxes.unshift(...head.boxes.map(q=>at(q,d.top)));
+  if(showSum)p.boxes.push(...summary.boxes.map(q=>at(q,d.summaryBottom?p.footStart!-summary.size:after+2)));
+  if(footer(num,total))p.boxes.push(...foot.boxes.map(q=>at(q,p.height-d.bottom-numberRoom)))
+ });
+ return {pages,warnings:[...warnings]}
 }

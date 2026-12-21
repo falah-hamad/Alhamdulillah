@@ -1,3 +1,4 @@
+import {areaOf,numberSpace,zones} from "./zones";
 import type {Block,Design} from "./model";
 import type {Paper} from "./layout";
 
@@ -39,12 +40,13 @@ export function translate(d:Design,page:Paper,ids:string[],dx:number,dy:number,g
   const r=bounds(page,[a.id]);if(!r)return a;
   const x=a.x+delta[0];
   if(!delta[1])return {...a,x};
+  if(d.sections&&areaOf(a)===zones[2])return {...a,x,y:Math.max(0,page.height-d.bottom-numberSpace(d)-r.y-r.h-delta[1]),placement:"footer"};
   if(a.placement==="footer")return {...a,x,y:a.y-delta[1]};
   return {...a,x,y:r.y+delta[1]-d.top,placement:a.placement==="fixed"?"fixed":"free"}
  });
  return {blocks,guides}
 }
-export function resizeBox(b:Block,box:Rect,d:Design,handle:string,dx:number,dy:number){
+export function resizeBox(b:Block,box:Rect,d:Design,handle:string,dx:number,dy:number,pageHeight=d.landscape?d.width:d.height){
  const radians=b.angle*Math.PI/180,c=Math.cos(radians),s=Math.sin(radians);
  const hx=handle.includes("w")?-1:handle.includes("e")?1:0;
  const hy=handle.includes("n")?-1:handle.includes("s")?1:0;
@@ -57,6 +59,8 @@ export function resizeBox(b:Block,box:Rect,d:Design,handle:string,dx:number,dy:n
  }
  const mx=(w-box.w)*hx/2,my=(h-box.h)*hy/2;
  const x=b.x+mx*c-my*s-(w-box.w)/2,y=box.y+my*c+mx*s-(h-box.h)/2;
+ if(d.sections&&areaOf(b)===zones[2])return {...b,x,w:clamp(100*w/width,1,100),h,
+  placement:"footer",y:Math.max(0,pageHeight-d.bottom-numberSpace(d)-y-h)};
  const footer=b.placement==="footer";
  return {...b,x,w:clamp(100*w/width,1,100),h,
   y:footer?b.y+box.y-y+box.h-h:y-d.top,

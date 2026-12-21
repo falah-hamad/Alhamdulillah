@@ -1,3 +1,4 @@
+import {numberText} from "./zones";
 import {drawBorders} from "./tableEditing";
 import {brush} from "./colors";
 import {Capacitor,registerPlugin} from "@capacitor/core";
@@ -203,7 +204,7 @@ export async function paint(d:Design,p:Paper,s:SystemSettings,index:number,total
  }
  drawBorders(ctx,p.boxes);
  if(d.waterFront)await water();
- if(!artOnly&&d.pageNumbers){ctx.font="3px Arial";ctx.textAlign="center";ctx.fillStyle=d.numberColor||"#4e5966";ctx.fillText((index+1)+" / "+total,w/2,h-d.bottom-1)}
+ if(!artOnly&&d.pageNumbers){ctx.font=(d.numberSize||9)*.353+"px Arial";ctx.textAlign=d.numberAlign==="right"?"right":d.numberAlign==="left"?"left":"center";ctx.fillStyle=d.numberColor||"#4e5966";ctx.fillText(numberText(d,index+1,total),ctx.textAlign==="right"?w-d.right:ctx.textAlign==="left"?d.left:(w+d.left-d.right)/2,h-d.bottom-1)}
  if(d.gray){
   const pixels=ctx.getImageData(0,0,c.width,c.height),a=pixels.data;
   for(let i=0;i<a.length;i+=4)a[i]=a[i+1]=a[i+2]=Math.round(.299*a[i]+.587*a[i+1]+.114*a[i+2]);

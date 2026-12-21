@@ -1,3 +1,5 @@
+import {zones,areaOf,enableZones,matches,numberSpace,repeats,type Zone} from "./zones";
+import {ZoneGuides,zoneBounds} from "./ZoneGuides";
 import {DocumentText} from "./DocumentText";
 import {place,fitSheet} from "./insertion";
 import BorderPalette from "./BorderPalette";
@@ -13,7 +15,7 @@ import {cellStyle} from "./model";
 import {Move,RotateCw,Paintbrush} from "lucide-react";
 import {createPortal} from "react-dom";
 import Toolbox,{Rail,icons} from "./Toolbox";
-type Panel="context"|"all"|"detail";
+type Panel="zones"|"context"|"all"|"detail";
 import React,{useEffect,useRef,useState} from "react";
 import {Undo2,Redo2,Save,Eye,FileText,ImagePlus,Table2,Receipt,User,Type,Braces,QrCode,PenLine,EyeOff,Lock,Unlock,LayoutGrid,Plus,Palette,Layers,Search,ChevronUp,ChevronDown,Printer,X,Maximize2,Minimize2} from "lucide-react";
 import {block,column,dimensions,fonts,kinds,palettes,papers,parseDesign,preset,resize,sample,uid,values,type Block,type Design,type Doc,type ElementKind} from "./model";
@@ -51,7 +53,9 @@ export function Sheet({d,settings,page,index,count,live=false,inspect}: {inspect
 }
 export default function Studio({kind,settings,account,initial,documents,docId,close,save}:Props){
  const saved=settings.documentTemplates?.print||[],key="master-studio:"+JSON.stringify([account||"local",kind]);
- const [t,setT]=useState(initial),[d,set]=useState<Design>(()=>fitSheet(templateDesign(initial,kind)));
+ const [t,setT]=useState(initial),[d,set]=useState<Design>(()=>fitSheet(initial.design?templateDesign(initial,kind):enableZones(templateDesign(initial,kind))));
+ const [zone,setZone]=useState<Zone|null>(null);
+ const lastTap=useRef({at:0,x:0,y:0});
  const [tab,main]=useState<Tab>("التنسيق"),[sub,section]=useState(initial.id?"الحفظ":"جديد");
  const [ids,select]=useState<string[]>([]),[multi,multiple]=useState(false),[col,pickCol]=useState(0);
  const [docKey,pickDoc]=useState(docId||"demo"),[zoom,scale]=useState(100),[page,flip]=useState(0);
@@ -80,7 +84,7 @@ export default function Studio({kind,settings,account,initial,documents,docId,cl
  const [textCode,code]=useState("");
  const [index,height]=useState(0);
  useEffect(()=>{document.fonts.ready.then(()=>height(1))},[]);
- const doc:Doc=React.useMemo(()=>documents.find(r=>r.id===docKey)||sample(docKey==="long"?100:docKey==="one"?1:3),[documents,docKey]);
+ const doc:Doc=React.useMemo(()=>documents.find(r=>r.id===docKey)||sample(docKey==="multi"?300:docKey==="long"?100:docKey==="one"?1:3),[documents,docKey]);
  const data=values(doc,settings);
  const selected:Block|undefined=d.blocks.find((b:Block)=>b.id===ids[0]);
  const isTable=selected&&tables.includes(selected.type);
@@ -112,6 +116,7 @@ export default function Studio({kind,settings,account,initial,documents,docId,cl
   multiple(false);
  }
  function choose(b:Block,columnIndex?:number,rowIndex?:number){
+  if(d.sections&&zone)setZone(areaOf(b));
   setMode("");if(b.id!==ids[0]||!isTable||!contextual)setSectionName("");
   setScope(rowIndex===undefined?"جدول":"خلية");
   setExtent(null);focusGroup("");pickCol(columnIndex??0);setRow(rowIndex??0);
@@ -124,14 +129,14 @@ export default function Studio({kind,settings,account,initial,documents,docId,cl
   setMode("");setSectionName("");setScope("جدول");setExtent(null);focusGroup("");select([b.id]);setRow(0);setTool(b.type==="custom"?"تخطيط الجدول":"");setPanel("context");expand(true)
  }
  function add(type:ElementKind,text="",extra:Partial<Block>={}){
-  const b=place(d,paper,pageNo,{...block(type,text),...(["text","field"].includes(type)?{w:65,hideBlank:type!=="field"}:{}),...extra});const blocks=[...d.blocks,b];
+  const b=insertInto(place(d,paper,pageNo,{...block(type,text),...(["text","field"].includes(type)?{w:65,hideBlank:type!=="field"}:{}),...extra}));const blocks=[...d.blocks,b];
   patch({blocks});multiple(false);chooseAfterInsert(b);pickCol(0);
   requestAnimationFrame(()=>area.current?.querySelector?.(".ps-picked,[data-grid-grip]")?.scrollIntoView({block:"nearest",inline:"nearest"}));
   if(b.placement==="free"){flip(pageNo);return}
   try{const p=plan({...d,blocks},doc,settings).pages;const at=p.findIndex(q=>q.boxes.some(r=>r.b.id===b.id));flip(at<0?p.length-1:at)}catch{}
  }
  function replace(next:Design,meta:PrintTemplate){
-  const action=()=>{change(next);setT(meta);flip(0);select([]);multiple(false);nav("ملف","الحفظ")};
+  const action=()=>{setZone(null);change(next);setT(meta);flip(0);select([]);multiple(false);nav("ملف","الحفظ")};
   if(dirty)ask({msg:"استبدال التصميم الحالي؟ يمكنك التراجع عن تغييرات الورقة.",fn:action});else action()
  }
  async function run(f:()=>Promise<unknown>){if(busy)return;lock(true);status("");try{await f()}catch(e){status(e instanceof Error?e.message:String(e))}finally{lock(false)}}
@@ -231,11 +236,11 @@ export default function Studio({kind,settings,account,initial,documents,docId,cl
  }
  const picker=<><input placeholder="بحث في المستندات" value={filter} onChange={e=>search(e.target.value)}/>
  <select value={docKey} onChange={e=>{pickDoc(e.target.value);flip(0)}}>
-   <option value="demo">مثال · 3 بنود</option><option value="one">مثال · بند</option><option value="long">مثال · 100 بند</option>
+   <option value="multi">مثال · 300 بند</option><option value="demo">مثال · 3 بنود</option><option value="one">مثال · بند</option><option value="long">مثال · 100 بند</option>
    {documents.filter(r=>r.id===docKey||r.label.includes(filter)).map(r=><option key={r.id} value={r.id}>{r.label}</option>)}</select></>;
  const meta=(x:Partial<PrintTemplate>)=>{setT({...t,...x});mark(true)};
  const defaults=toggle(isInvoiceKind(kind)?"الافتراضي لجميع الفواتير القديمة والجديدة":"الافتراضي لهذا النوع",!!t.isDefault,isDefault=>meta({isDefault}));
- const logo=d.blocks.find(b=>b.type==="logo");
+ const logo=d.blocks.find(b=>b.type==="logo"&&(!d.sections||areaOf(b)===(zone||zones[1])));
  function putLogo(src:string){
   multiple(false);
   if(logo){
@@ -244,7 +249,7 @@ export default function Studio({kind,settings,account,initial,documents,docId,cl
   }else{
    add("logo","",{src,h:20,w:35,align:"center"});return
   }
-  flip(logo.page-1);setTool("");setPanel("context");
+  flip(Math.max(0,result.pages.findIndex(q=>q.boxes.some(v=>v.b.id===logo.id))));setTool("");setPanel("context");
   requestAnimationFrame(()=>area.current?.scrollTo?.(0,0))
  }
  const logoUpload=upload(logo?.src||logo&&settings.logoUrl?"تبديل الشعار":"رفع الشعار",putLogo);
@@ -257,7 +262,7 @@ export default function Studio({kind,settings,account,initial,documents,docId,cl
  const controls=(tab:Tab,sub:string)=>{
  const n=tabNames.indexOf(tab),i=tabs[tab as Tab].indexOf(sub);
  if(n===0){
-   if(i===0)return <>{["فارغ",...Object.keys(palettes),"حراري 58","حراري 80"].map(name=>button(name,()=>replace(preset(kind,name),{...defaultPrintTemplate,name:"تصميم "+name})))}</>;
+   if(i===0)return <>{["فارغ",...Object.keys(palettes),"حراري 58","حراري 80"].map(name=>button(name,()=>replace(enableZones(preset(kind,name)),{...defaultPrintTemplate,name:"تصميم "+name})))}</>;
    if(i===1)return <>{saved.filter(x=>!x.documentKind||x.documentKind===kind).map(x=>button(x.name,()=>replace(templateDesign(x,kind),x),x.id===t.id))}{!saved.length&&"لا توجد قوالب محفوظة"}</>;
    if(i===4)return <>{draft&&button("استعادة المسودة",()=>{const r=JSON.parse(draft);replace(r.design,r.t)})}{versions.map((v:any)=>button(v.name+" · "+v.at,()=>replace(v.design,{...defaultPrintTemplate,name:v.name+" مستعاد"})))}{!draft&&!versions.length&&"تظهر النسخ السابقة هنا بعد تعديل قالب محفوظ"}</>;
    if(i===5)return <>{button("تصدير JSON",()=>download(new Blob([JSON.stringify(d)],{type:"application/json"}),"master-template.json"))}{upload("استيراد JSON",raw=>replace(parseDesign(raw),{...defaultPrintTemplate,name:"تصميم مستورد"}),true)}</>;
@@ -373,7 +378,7 @@ export default function Studio({kind,settings,account,initial,documents,docId,cl
   if(!paper||!box||!selected||selected.locked)return;
   if(isTable){
     update({w:limit(w*100/inside,1,100),row:limit(selected.row*h/box.h,1,100),headerHeight:limit(selected.headerHeight*h/box.h,1,100)});
-  }else update(resizeBox(selected,box,d,w===box.w?"s":"e",w-box.w,h-box.h))
+  }else update(resizeBox(selected,box,d,w===box.w?"s":"e",w-box.w,h-box.h,paper.height))
  }
  const movement=box&&paper&&selected&&<>
   {group("تحريك",<>
@@ -401,7 +406,12 @@ export default function Studio({kind,settings,account,initial,documents,docId,cl
    {button("أسفل",()=>shift(0,paper.height-box.h-box.y))}
   </>)}
   {group("الموضع والإرشادات",<>
-   {ids.length===1&&<select aria-label="موضع العنصر" value={selected.placement} onChange={e=>{
+   {ids.length===1&&list("المنطقة",areaOf(selected),[...zones],v=>{
+    const next=enableZones(d);
+    change({...next,blocks:next.blocks.map(a=>a.id===selected.id?{...a,zone:v,placement:"flow",y:0}:a)});
+    setZone(v as Zone)
+   })}
+   {ids.length===1&&(!d.sections||areaOf(selected)===zones[1])&&<select aria-label="موضع العنصر" value={selected.placement} onChange={e=>{
      const placement=e.target.value;
      update({placement,y:placement==="footer"?paper.height-d.bottom-box.y-box.h:box.y-d.top,page:pageNo+1,repeat:"محددة"})
    }}>
@@ -429,11 +439,11 @@ export default function Studio({kind,settings,account,initial,documents,docId,cl
      resultBlocks=r.blocks;showGuides(r.guides);
      const a=r.blocks.find(x=>x.id===b.id)!;
      const p=bounds(paper,[b.id])!;
-     showGhost({...box,x:box.x+a.x-b.x,y:box.y+(a.placement==="footer"?b.y-a.y:a.placement==="flow"?0:d.top+a.y-p.y)})
+     showGhost({...box,x:box.x+a.x-b.x,y:box.y+(a.placement==="footer"?(d.sections&&areaOf(a)===zones[2]?paper.height-d.bottom-numberSpace(d)-p.h-p.y:b.y)-a.y:a.placement==="flow"?0:d.top+a.y-p.y)})
     }else{
-     const v=handle==="rotate"?{...b,angle:((Math.round(b.angle+angle(ev.clientX,ev.clientY)-startAngle)+540)%360)-180}:resizeBox(b,box,d,handle,dx,dy);
+     const v=handle==="rotate"?{...b,angle:((Math.round(b.angle+angle(ev.clientX,ev.clientY)-startAngle)+540)%360)-180}:resizeBox(b,box,d,handle,dx,dy,paper.height);
      resultBlocks=d.blocks.map(a=>a.id===b.id?v:a);
-     showGhost({x:d.left+v.x,y:v.placement==="footer"?paper.height-d.bottom-v.y-v.h:d.top+v.y,w:inside*v.w/100,h:handle==="rotate"?box.h:v.h,angle:v.angle})
+     showGhost({x:d.left+v.x,y:v.placement==="footer"?paper.height-d.bottom-(d.sections?numberSpace(d):0)-v.y-v.h:d.top+v.y,w:inside*v.w/100,h:handle==="rotate"?box.h:v.h,angle:v.angle})
     }
   };
   function clear(){showGhost(null);showGuides([]);el.onpointermove=null;el.onpointercancel=null;el.onpointerup=null}
@@ -471,7 +481,7 @@ export default function Studio({kind,settings,account,initial,documents,docId,cl
  const picked=d.blocks.filter(a=>ids.includes(a.id));
  const contextTabs=isTable&&picked.length===1?["تصميم الجدول","تخطيط الجدول"]:picked.length===1&&selected&&["text","field"].includes(selected.type)?[...contexts(selected,1),"تنسيق مربع النص"]:contexts(selected,picked.length),context=contextTabs.includes(tool)?tool:contextTabs[0];
  const contextual=panel==="context"&&!!context;
- const activeTab=contextual?context:panel==="all"?"":tab;
+ const activeTab=panel==="zones"?zone||zones[1]:contextual?context:panel==="all"?"":tab;
  const textOnly=picked.length>0&&picked.every(a=>a.type==="text"||a.type==="field");
  function paste(items:Block[]){
   if(!items.length)return;
@@ -480,7 +490,7 @@ export default function Studio({kind,settings,account,initial,documents,docId,cl
   const copies=items.map(a=>{
    const b={...clone(a),locked:false,hidden:false};
    if(a.group){if(!groups.has(a.group))groups.set(a.group,uid());b.group=groups.get(a.group)!}
-   const v=place(d,occupied,pageNo,b);
+   const v=insertInto(place(d,occupied,pageNo,b),occupied);
    if(occupied&&v.placement==="free")occupied.boxes.push({b:v,x:d.left+v.x,y:d.top+v.y,w:inside*v.w/100,h:v.h,lines:[]});
    return v
   });
@@ -790,7 +800,60 @@ export default function Studio({kind,settings,account,initial,documents,docId,cl
   select([]);multiple(false);nav("ملف","الحفظ");
   requestAnimationFrame(()=>board.current?.querySelector<HTMLInputElement>?.(".ps-commands label input:not([type])")?.focus())
  };
+ function insertInto(b:Block,occupied=paper):Block{
+  if(!d.sections)return b;
+  const target=zone||zones[1];
+  if(target===zones[1]||b.type==="break"){
+   if(paper&&!tables.includes(b.type)&&b.type!=="break"){
+    const room={...d,head:(paper.headEnd??d.top)-d.top,footer:paper.height-d.bottom-(paper.footStart??paper.height-d.bottom)};
+    return {...place(room,occupied,pageNo,b),zone:zones[1]}
+   }
+   return {...b,zone:zones[1]}
+  }
+  return {...b,zone:target,placement:"flow",x:0,y:0,page:1}
+ }
+ function enterZone(z:Zone){
+  const next=enableZones(d);
+  if(!d.sections){
+   try{plan(next,doc,settings);change(next)}catch(e){status(String(e));return}
+  }
+  setZone(z);select([]);multiple(false);setMode("");setSectionName("");focusGroup("");setPanel("zones");expand(true);view(false);
+  const mode=z===zones[0]?next.headMode:next.footMode,spec=z===zones[0]?next.headPages:next.footPages;
+  if(z!==zones[1]&&!matches(mode,spec,pageNo+1,result.pages.length)){
+   const dest=result.pages.findIndex((_,i)=>matches(mode,spec,i+1,result.pages.length));
+   if(dest>=0)flip(dest)
+  }
+ }
+ function zoneRibbon(){
+  const z=zone||zones[1],head=z===zones[0],middle=z===zones[1];
+  const mode=head?d.headMode:d.footMode;
+  const table=d.blocks.find(a=>a.type==="table"&&areaOf(a)===zones[1]);
+  return <Rail variant="ps-body ps-office ps-detail ps-emerald" label="مناطق الصفحة" key={z}>
+   {group("مناطق الصفحة",<>{zones.map(v=>button(v,()=>enterZone(v),v===z))}{button("إنهاء",()=>{setZone(null);dismiss();nav("التنسيق")})}</>)}
+   {middle?<>{group("جدول المواد",<>
+    {table&&toggle("تكرار عناوين الأعمدة",table.repeatHeader,repeatHeader=>update({repeatHeader},[table.id]))}
+    {dp("السماح بتقسيم الصف","splitRows")}{dp("ترحيل المجموع","carry")}
+   </>)}
+   {group("الملخص الحسابي",<>
+    {list("الظهور",d.summaryMode,["الأخيرة","الكل"],summaryMode=>patch({summaryMode}))}
+    {list("الموقع",d.summaryBottom?"أسفل الوسط":"بعد المحتوى",["بعد المحتوى","أسفل الوسط"],v=>patch({summaryBottom:v==="أسفل الوسط"}))}
+   </>)}</>:<>
+   {group(z,<>
+    {list("الظهور",mode,repeats,v=>patch(head?{headMode:v}:{footMode:v}))}
+    {["محددة","باستثناء"].includes(mode)&&input("مثل 2,5,7-9",head?d.headPages:d.footPages,v=>patch(head?{headPages:v}:{footPages:v}))}
+    {dim("أقل ارتفاع",head?"head":"footer",0,Math.max(0,paperH-d.top-d.bottom-25))}
+    {dim("عن الحافة",head?"top":"bottom")}
+   </>)}
+   {!head&&group("رقم الصفحة",<>
+    {dp("ترقيم الصفحات","pageNumbers")}
+    {list("الصيغة",d.numberStyle,["رقم من المجموع","صفحة من","رقم فقط"],numberStyle=>patch({numberStyle}))}
+    {list("المحاذاة",d.numberAlign==="right"?"يمين":d.numberAlign==="left"?"يسار":"وسط",["يمين","وسط","يسار"],v=>patch({numberAlign:v==="يمين"?"right":v==="يسار"?"left":"center"}))}
+    {num("الحجم",d.numberSize,numberSize=>patch({numberSize}),6,28,1)}{dc("لون الترقيم","numberColor")}
+   </>)}</>}
+  </Rail>
+ }
  function visibleRibbon(){
+  if(panel==="zones")return zoneRibbon();
   const body=ribbon();
   const sections=new Map<string,React.ReactNode>();
   function collect(children:React.ReactNode){
@@ -877,6 +940,7 @@ export default function Studio({kind,settings,account,initial,documents,docId,cl
      {upload("صورة",src=>add("image","",{src,h:25,w:35}))}
      {link("الأشكال","أشكال")}{link("الجداول","جدول")}{link("الرموز","رموز")}{link("الحقول التلقائية","حقول")}
     </>);
+    pack("المناطق",zones.map(z=>button(z,()=>enterZone(z))));
     pack("الفاتورة",<>
      {insert("table","جدول المواد")}{insert("totals","الإجماليات")}
      {links("المؤسسة","الأطراف","الفاتورة","المالية","التسديدات","التاريخ والوقت")}
@@ -885,6 +949,7 @@ export default function Studio({kind,settings,account,initial,documents,docId,cl
    case "ملف":
     pack("القالب",<>{button("حفظ",saveScreen)}{link("إدارة القالب")}{links("جديد","فتح","الإصدارات","الاستيراد والتصدير")}</>);break;
    case "إعداد الصفحة":
+    pack("المناطق",zones.map(z=>button(z,()=>enterZone(z))));
     pack("الورقة",<>{links("حجم الورقة","الاتجاه","الهوامش","الأبعاد","الخلفية","إطار الصفحة")}</>);break;
    case "التصميم والسمات":
     pack("تصميم",<>{links("السمات الجاهزة","الهوية التجارية","أنماط الجداول","السمة")}</>);break;
@@ -925,6 +990,7 @@ export default function Studio({kind,settings,account,initial,documents,docId,cl
      const Icon=icons[name];
      return <button key={name} aria-pressed={activeTab===name} onClick={()=>{board.current?.querySelector?.(".ps-office .ps-track")?.scrollTo?.(0,0);nav(name)}}><Icon/>{({"التنسيق":"الرئيسية","إعداد الصفحة":"الصفحة","التصميم والسمات":"تصميم","العرض والمعاينة":"عرض","الطباعة والتصدير":"طباعة"} as Record<string,string>)[name]||labelOf(name)}</button>
     })}
+    {zone&&<button className="ps-contextual" aria-pressed={panel==="zones"} onClick={()=>enterZone(zone)}>{zone}</button>}
     {contextTabs.map(name=><button key={name} className="ps-contextual" aria-pressed={activeTab===name} onClick={()=>{setMode("");setSectionName("");setTool(name);setPanel("context");expand(true);board.current?.querySelector?.(".ps-office .ps-track")?.scrollTo?.(0,0)}}><Paintbrush/>{name}</button>)}
    </Rail>
    <button aria-label={open?"طي الأدوات":"فتح الأدوات"} aria-expanded={open} onClick={()=>{setMode("");expand(!open)}}>{open?<ChevronUp/>:<ChevronDown/>}</button>
@@ -935,6 +1001,7 @@ export default function Studio({kind,settings,account,initial,documents,docId,cl
  <div className="ps-info">
  {measureHint&&<output style={{position:"fixed",top:"48%",left:"50%",transform:"translate(-50%,-50%)",pointerEvents:"none",background:"#102b4e",color:"white",fontWeight:700,padding:"5px 12px",borderRadius:20,zIndex:80}}>{measureHint}</output>}
  <button onClick={()=>nav("العرض والمعاينة","بيانات المعاينة")}>{doc.id==="demo"?"بيانات تجريبية":doc.label}<ChevronDown/></button>
+ {!preview&&<button onClick={()=>enterZone(zone||zones[1])}>{zone||"مناطق الصفحة"}</button>}
  {contextual&&box&&!["تنسيق الخلية","تنسيق الصف","تنسيق العمود"].includes(context)&&open&&!preview?
   <div className="ps-jump">
    {textOnly&&ids.length===1&&<button onClick={()=>revealGroup("المحتوى")}>المحتوى</button>}
@@ -943,9 +1010,28 @@ export default function Studio({kind,settings,account,initial,documents,docId,cl
  <button aria-label="تبديل ملء الشاشة" onClick={()=>maximize(!full)}>{full?<Minimize2/>:<Maximize2/>}</button>
  </div>
  <div className="ps-viewport" style={{paddingInline:"max(30px,3vw)"}} onClick={e=>{if(e.currentTarget===e.target)dismiss()}} ref={area} onTouchMove={touch} onTouchEnd={()=>pinch.current=0}>
- {paper&&<div onClick={e=>{if(!(e.target as Element).closest?.("button")&&!suppress.current)dismiss()}} className={"ps-paper "+(ruler&&!preview?"ps-ruler":"")} style={{width:zoom+"%",maxWidth:Math.max(290,width*3.9)*zoom/100,aspectRatio:width+"/"+paper.height}}>
+ {paper&&<div onPointerUpCapture={e=>{
+  if(e.pointerType!=="touch"||preview||!e.isPrimary||(e.target as Element).closest("input,textarea,button:not(.ps-hit)"))return;
+  const prev=lastTap.current;
+  lastTap.current={at:e.timeStamp,x:e.clientX,y:e.clientY};
+  if(prev.at&&e.timeStamp-prev.at<360&&Math.hypot(prev.x-e.clientX,prev.y-e.clientY)<16){
+   const rect=e.currentTarget.getBoundingClientRect(),y=(e.clientY-rect.top)*paper.height/rect.height;
+   const [,a,b]=zoneBounds(d,paper);
+   if(y<a||y>b||!(e.target as Element).closest(".ps-hit")){
+    lastTap.current.at=0;suppress.current=true;setTimeout(()=>suppress.current=false,250);
+    enterZone(y<a?zones[0]:y>b?zones[2]:zones[1])
+   }
+  }
+ }} onDoubleClick={e=>{
+  if(preview||suppress.current||(e.target as Element).closest("textarea,input"))return;
+  const rect=e.currentTarget.getBoundingClientRect(),y=(e.clientY-rect.top)*paper.height/rect.height;
+  const [,a,b]=zoneBounds(d,paper);
+  if(y>=a&&y<=b&&(e.target as Element).closest(".ps-hit"))return;
+  enterZone(y<a?zones[0]:y>b?zones[2]:zones[1])
+ }} onClick={e=>{if(!(e.target as Element).closest?.("button")&&!suppress.current)dismiss()}} className={"ps-paper "+(ruler&&!preview?"ps-ruler":"")} style={{width:zoom+"%",maxWidth:Math.max(290,width*3.9)*zoom/100,aspectRatio:width+"/"+paper.height}}>
  <Sheet live={!!tint} d={displayed} page={paper} settings={settings} index={pageNo} count={result.pages.length}/>
  {!preview&&<>
+ {d.sections&&zone&&<ZoneGuides p={paper} d={d} active={zone} enter={enterZone} resize={patch}/>}
  {d.blocks.length===0&&<button className="ps-empty" onClick={()=>{nav("إدراج")}}><Plus/> إضافة أول عنصر</button>}
  {safe&&<div className="ps-guide" style={{top:d.top/paper.height*100+"%",bottom:d.bottom/paper.height*100+"%",left:d.left/width*100+"%",right:d.right/width*100+"%"}}/>}
  {snap&&<div className="ps-grid" style={{backgroundSize:200/width+"% "+200/paper.height+"%"}}/>}
