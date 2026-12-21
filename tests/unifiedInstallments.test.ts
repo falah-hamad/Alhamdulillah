@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { buildUnifiedInstallments, reopenUnifiedInstallments } from "../src/lib/unifiedInstallments";
+import { buildUnifiedInstallments, installmentCadence, reopenUnifiedInstallments } from "../src/lib/unifiedInstallments";
 
 test("equal distribution and month-end dates", () => {
   const rows=buildUnifiedInstallments([],3,"2027-01-31",65000000);
@@ -38,4 +38,13 @@ test("legacy monthly calendar stays exact and its standard dates remain linked",
   assert.deepEqual(buildUnifiedInstallments(draft,3,start,90000).map(x=>x.dueDate),["2027-02-28","2027-03-31","2027-04-30"]);
   draft[0].period={every:"2",unit:"weeks"};
   assert.deepEqual(buildUnifiedInstallments(draft,3,start,90000).map(x=>x.dueDate),["2027-02-14","2027-02-28","2027-03-14"]);
+});
+
+test("cadence shows a mixed schedule when actual due date intervals differ", () => {
+  assert.deepEqual(installmentCadence(["2026-12-24","2026-12-31","2027-01-03"],"2026-12-21"),{kind:"mixed"});
+  assert.deepEqual(installmentCadence(["2026-12-24","2026-12-31","2027-01-07"]),{kind:"regular",every:1,unit:"weeks"});
+});
+test("cadence stays monthly at month end even when month lengths differ", () => {
+  assert.deepEqual(installmentCadence(["2027-02-28","2027-03-31","2027-04-30"],"2027-01-31"),{kind:"regular",every:1,unit:"months"});
+  assert.deepEqual(installmentCadence(["2027-02-28","2027-03-31","2027-04-30"]),{kind:"regular",every:1,unit:"months"});
 });

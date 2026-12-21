@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { advance, buildUnifiedInstallments, periodBetween, reopenUnifiedInstallments, type InstallmentDraftRow } from "../lib/unifiedInstallments";
+import { advance, buildUnifiedInstallments, installmentCadence, periodBetween, reopenUnifiedInstallments, type InstallmentDraftRow } from "../lib/unifiedInstallments";
 export { periodBetween } from "../lib/unifiedInstallments";
 import type { AccountingInvoiceInstallmentAgreement as Agreement, AccountingInvoicePaymentEntry as Payment, InstallmentPlanStep as Step } from "../types";
 import { allocateInstallmentPayments, changeInstallmentBalance, visibleInstallments } from "./AccountingInstallmentSchedule";
@@ -57,10 +57,23 @@ export function buildInstallmentPlan(steps: Step[], mode: Mode | "stages", start
   return rows;
 }
 
+const money = (amount: number) => Number.isFinite(amount) ? format(amount) + " د.ع" : "—";
+function cadenceLabel(dates: string[], start: string) {
+  const rate = installmentCadence(dates, start);
+  if (rate.kind === "unknown") return "—";
+  if (rate.kind === "mixed") return "مختلط";
+  if (rate.kind === "single") return "دفعة واحدة";
+  if (rate.kind === "same-day") return "في اليوم نفسه";
+  const label = rate.every === 1 ? { days: "يومياً", weeks: "أسبوعياً", months: "شهرياً", years: "سنوياً" }[rate.unit] : null;
+  const name = units.find(unit => unit[0] === rate.unit)!;
+  return label ?? `كل ${rate.every} ${rate.every % 100 >= 3 && rate.every % 100 <= 10 ? name[2] : name[1]}`;
+}
+
 const field = "mt-1 w-full min-w-0 rounded-lg border border-slate-200 bg-white p-2 text-slate-900";
 
-export function InstallmentPlanEditor({ agreement, payments, invoiceTotal, discountAmount, onApply, onClose }: {
+export function InstallmentPlanEditor({ agreement, payments, invoiceTotal, discountAmount, customerName, invoiceReference, onApply, onClose }: {
   agreement?: Agreement; payments: Payment[]; invoiceTotal: number; discountAmount: number;
+  customerName?: string; invoiceReference?: string;
   onApply: (agreement: Agreement, payments: Payment[]) => void; onClose: () => void;
 }) {
   const today = new Date().toLocaleDateString("sv-SE");
@@ -134,17 +147,35 @@ export function InstallmentPlanEditor({ agreement, payments, invoiceTotal, disco
     if (result) onApply({ ...next, installments: result.agreement.installments }, result.payments);
   };
   return <section id="installment-plan" className="space-y-3 rounded-xl border bg-white p-3 text-sm">
-    <div className="flex flex-wrap justify-between gap-2 font-bold text-indigo-950">
-      <span>المسدّد مع المقدمة {format((paid + cents(Number(down))) / 100)} د.ع</span>
-      <span>المتبقي للتقسيط {format(balance / 100)} د.ع</span>
-    </div>
-    <h4 className="font-bold">إعداد جدول الأقساط</h4>
-    <div className="grid grid-cols-2 gap-2">
-      <label>عدد الأقساط<input className={field} type="number" min={agreement ? 1 : 2} max="60" value={count}
-        onChange={e => setCount(e.target.value)} /></label>
-      <label>تاريخ بداية الحساب<input className={field} type="date" value={start} onChange={e => setStart(e.target.value)} /></label>
-      {!paid && <label className="col-span-2">الدفعة المقدمة (د.ع)<input className={field} type="number" min="0" value={down} onChange={e => setDown(e.target.value)} /></label>}
-    </div>
+    <section aria-labelledby="installment-details-title" className="space-y-3 rounded-xl border border-slate-200 bg-slate-50 p-3">
+      <h4 id="installment-details-title" className="font-extrabold text-indigo-950">معلومات اتفاقية التقسيط</h4>
+      <dl className="grid grid-cols-2 gap-2 text-xs sm:grid-cols-3 sm:text-sm">
+        {[
+          ["العميل", customerName || "—"],
+          ["رقم / اسم الفاتورة", invoiceReference || "—"],
+          ["مبلغ اتفاقية التقسيط", money(financed / 100)],
+          ["المسدّد مع المقدمة", money((paid + cents(Number(down))) / 100)],
+          ["المتبقي للتقسيط", money(balance / 100)],
+          ["مجموع الأقساط", money((balance - difference) / 100)],
+          ["مبلغ القسط", !rows.length ? "—" : rows.every(row => row.amount === rows[0].amount) ? money(rows[0].amount) : "متفاوت"],
+          ["معدل السداد", cadenceLabel(rows.map(row => row.dueDate), start)],
+          ["تاريخ بدء الأقساط", rows[0]?.dueDate || "—"],
+        ].map(([label, value]) => <div key={label} className="min-w-0 rounded-lg border border-slate-200 bg-white px-2.5 py-2.5">
+          <dt className="text-slate-600">{label}</dt>
+          <dd className="mt-1 break-words font-bold text-slate-900"><bdi>{value}</bdi></dd>
+        </div>)}
+      </dl>
+      <div aria-live="polite" className={`rounded-lg border px-3 py-2 text-sm font-bold ${difference ? "border-rose-200 bg-rose-50 text-rose-800" : "border-emerald-200 bg-emerald-50 text-emerald-800"}`}>
+        {difference > 0 ? <>النقص في التوزيع: <bdi>{money(difference / 100)}</bdi></> :
+          difference < 0 ? <>الزيادة في التوزيع: <bdi>{money(-difference / 100)}</bdi></> : "التوزيع مكتمل"}
+      </div>
+      <div className="grid grid-cols-2 gap-2 border-t border-slate-200 pt-3">
+        <label>عدد الأقساط<input className={field} type="number" min={agreement ? 1 : 2} max="60" value={count}
+          onChange={e => setCount(e.target.value)} /></label>
+        <label>تاريخ بداية الحساب<input className={field} type="date" value={start} onChange={e => setStart(e.target.value)} /></label>
+        {!paid && <label className="col-span-2">الدفعة المقدمة (د.ع)<input className={field} type="number" min="0" value={down} onChange={e => setDown(e.target.value)} /></label>}
+      </div>
+    </section>
     <p className="text-xs text-slate-600">يتوزع الرصيد تلقائياً، وتقدر تعدّل مبلغ أو موعد أي قسط. الأقساط الجديدة تتبع فترة القسط الأول ما لم تعدّلها.</p>
     <div className="space-y-2">
       {rows.map((row, i) => {
@@ -179,7 +210,6 @@ export function InstallmentPlanEditor({ agreement, payments, invoiceTotal, disco
       {rows.some(row=>!row.automatic) &&
         <button type="button" className="font-bold text-indigo-700" onClick={()=>setDraft(current=>current.map(row=>row && {...row,amount:undefined}))}>توزيع المبلغ بالتساوي</button>}
     </div>
-    {difference !== 0 && <p aria-live="polite">{difference < 0 ? "الزيادة" : "الباقي للتوزيع"} {format(Math.abs(difference) / 100)} د.ع</p>}
     {error && <p className="text-rose-700">{error}</p>}
     <div className="flex gap-3">
       <button type="button" disabled={!!error} className="rounded-xl bg-indigo-700 px-4 py-3 font-bold text-white disabled:opacity-40" onClick={apply}>تطبيق الجدول</button>

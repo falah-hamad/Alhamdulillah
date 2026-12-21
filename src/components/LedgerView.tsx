@@ -1415,6 +1415,7 @@ ${folderCustomers
 
   const renderInstallmentEditor = () => {
     return <InstallmentPlanEditor
+      customerName={selectedCustomer?.name} invoiceReference={activeAccountingSheet?.name}
       agreement={displayedInstallmentAgreement}
       payments={accountingInvoiceExtrasDraft.installmentPayments || []}
       invoiceTotal={paymentInvoiceTotal} discountAmount={paymentDiscount+priorCredit}

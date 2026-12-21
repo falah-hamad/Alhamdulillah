@@ -91,3 +91,30 @@ export function reopenUnifiedInstallments(
   }
   return draft;
 }
+
+export function installmentCadence(dates: string[], start?: string) {
+  if (!dates.length || dates.some((date, index) => !date || (index > 0 && date < dates[index - 1]))) return { kind: "unknown" } as const;
+  if (dates.length === 1) return { kind: "single" } as const;
+  if (dates.every(date => date === dates[0])) return { kind: "same-day" } as const;
+  const lastOfMonth = (date: string) => advance(date, 1, "days").slice(0, 7) !== date.slice(0, 7);
+  for (const unit of ["years", "months", "weeks", "days"] as const) {
+    for (const [anchor, offset] of [[start, 1], [dates[0], 0]] as const) {
+      if (!anchor) continue;
+      const target = dates[offset ? 0 : 1];
+      const elapsed = periodBetween(anchor, target, unit);
+      const months = (Number(target.slice(0, 4)) - Number(anchor.slice(0, 4))) * 12
+        + Number(target.slice(5, 7)) - Number(anchor.slice(5, 7));
+      const every = unit === "years" ? months / 12
+        : unit === "months" ? months
+        : elapsed.unit === unit ? Number(elapsed.every) : 0;
+      if (!Number.isInteger(every) || every <= 0) continue;
+      const monthEnd = (unit === "months" || unit === "years") && dates.every(lastOfMonth) && lastOfMonth(anchor);
+      const matches = dates.every((date, index) => {
+        const expected = advance(anchor, every * (index + offset), unit);
+        return date === expected || (monthEnd && expected.slice(0, 7) === date.slice(0, 7));
+      });
+      if (matches) return { kind: "regular", every, unit } as const;
+    }
+  }
+  return { kind: "mixed" } as const;
+}
