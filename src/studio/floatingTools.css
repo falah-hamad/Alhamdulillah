@@ -1,0 +1,11 @@
+.ps-studio .ps-cloud {position:absolute;z-index:50;width:264px;visibility:hidden;user-select:none}
+.ps-cloud [role=toolbar],.ps-cloud-menu {background:white;border:1px solid #d4dfee;padding:3px;border-radius:15px;box-shadow:0 4px 16px #1237652b}
+.ps-cloud [role=toolbar]{display:grid;grid-template-columns:repeat(6,1fr)}
+.ps-studio .ps-cloud button{padding:0;min-width:0;min-height:39px;border:none;color:#21426a;background:transparent}
+.ps-studio .ps-cloud [role=toolbar] button:first-child{background:#eaf2ff;color:#165bc6}
+.ps-studio .ps-cloud [role=toolbar] button:nth-child(2){touch-action:none;cursor:move}
+.ps-studio .ps-cloud [role=toolbar] button:nth-child(5){color:#bf2843}
+.ps-studio .ps-cloud button:is(:hover,:focus-visible,:active),.ps-studio .ps-cloud button[aria-expanded=true]{background:#edf4ff}
+.ps-cloud-menu{position:absolute;inset-inline:0;overflow:auto;overscroll-behavior:contain;display:grid;grid-template-columns:1fr 1fr}
+.ps-studio .ps-cloud-menu button{font-size:12px;white-space:normal;padding:4px}
+@media print{.ps-cloud{display:none!important}}

@@ -1,3 +1,4 @@
+import FloatingTools from "./FloatingTools";
 import PageReader from "./PageReader";
 import {InvoiceFontPicker,useInvoiceFonts} from "./InvoiceFontPicker";
 import {zones,areaOf,enableZones,matches,numberSpace,repeats,type Zone} from "./zones";
@@ -322,7 +323,7 @@ export default function Studio({kind,settings,account,initial,documents,docId,cl
   if(i===5)return <>{dp("العملة في الإجماليات","currency")}{dp("قبل المبلغ","currencyFirst")}</>;
   if(!selected)return need;
   if(i===2)return align;if(i===3)return <>{flow}{bn("حشو داخلي","pad")}</>;if(i===6)return looks;
-  if(i===7)return <>{button("نسخ التنسيق",()=>copyStyle(Object.fromEntries(["size","font","color","bold","italic","underline","strike","bg","stroke","radius","align","opacity"].map(k=>[k,selected[k as keyof Block]]))))}{button("لصق",()=>update(style),false,!Object.keys(style).length)}{button("مسح",()=>update({font:"",color:"",bold:false,italic:false,underline:false,strike:false,bg:"",stroke:"",size:11,opacity:1}))}</>;
+  if(i===7)return <>{button("نسخ التنسيق",captureStyle)}{button("لصق",()=>update(style),false,!Object.keys(style).length)}{button("مسح",()=>update({font:"",color:"",bold:false,italic:false,underline:false,strike:false,bg:"",stroke:"",size:11,opacity:1}))}</>;
   return <>{fieldEdit}{formatting}</>
  }
  if(n===5){
@@ -399,6 +400,15 @@ export default function Studio({kind,settings,account,initial,documents,docId,cl
     update({w:limit(w*100/inside,1,100),row:limit(selected.row*h/box.h,1,100),headerHeight:limit(selected.headerHeight*h/box.h,1,100)});
   }else update(resizeBox(selected,box,d,w===box.w?"s":"e",w-box.w,h-box.h,paper.height))
  }
+ const captureStyle=()=>copyStyle(Object.fromEntries(["size","font","color","bold","italic","underline","strike","bg","stroke","radius","align","opacity"].map(k=>[k,selected[k as keyof Block]])));
+ const followTable=()=>{
+     const ends=tableEnds(result.pages);
+     const near=attachBelow(selected,box.y,pageNo+1,ends);
+     const id=near.tableAnchor&&ends.has(near.tableAnchor)?near.tableAnchor:[...ends.keys()].pop();
+     if(!id){status("أضف بنداً للجدول أولاً");return}
+     update({placement:"free",tableAnchor:id,tableOffset:near===selected?2:near.tableOffset,y:box.y-d.top,page:pageNo+1,repeat:"محددة"})
+    };
+ const pinHere=()=>update({placement:"free",tableAnchor:"pinned",y:box.y-d.top,page:pageNo+1,repeat:"محددة"});
  const movement=box&&paper&&selected&&<>
   {group("تحريك",<>
     {button("→",()=>shift(step*fx,0))}{button("←",()=>shift(-step*fx,0))}
@@ -438,23 +448,18 @@ export default function Studio({kind,settings,account,initial,documents,docId,cl
     {!isTable&&<option value="footer">ثابت من الأسفل</option>}
    </select>}
    {ids.length===1&&areaOf(selected)===zones[1]&&selected.type!=="table"&&selected.type!=="break"&&d.blocks.some(b=>b.type==="table")&&<>
-    {button("التحرك مع الجدول",()=>{
-     const ends=tableEnds(result.pages);
-     const near=attachBelow(selected,box.y,pageNo+1,ends);
-     const id=near.tableAnchor&&ends.has(near.tableAnchor)?near.tableAnchor:[...ends.keys()].pop();
-     if(!id){status("أضف بنداً للجدول أولاً");return}
-     update({placement:"free",tableAnchor:id,tableOffset:near===selected?2:near.tableOffset,y:box.y-d.top,page:pageNo+1,repeat:"محددة"})
-    },!!selected.tableAnchor&&selected.tableAnchor!=="pinned")}
-    {button("تثبيت في الصفحة",()=>update({placement:"free",tableAnchor:"pinned",y:box.y-d.top,page:pageNo+1,repeat:"محددة"}),selected.tableAnchor==="pinned")}
+    {button("التحرك مع الجدول",followTable,!!selected.tableAnchor&&selected.tableAnchor!=="pinned")}
+    {button("تثبيت في الصفحة",pinHere,selected.tableAnchor==="pinned")}
    </>}
    {toggle("محاذاة ذكية",smart,setSmart)}{toggle("التصاق بالشبكة",snap,grid)}
   </>)}
  </>;
- function drag(e:React.PointerEvent<HTMLButtonElement>,b:Block,handle="move"){
-  if(!paper||multi||b.locked||preview||!e.isPrimary||!ids.includes(b.id)||!box)return;
+ function drag(e:React.PointerEvent<HTMLButtonElement>,b:Block,handle="move",floating=false){
+  if(!paper||(multi&&!floating)||b.locked||preview||!e.isPrimary||!ids.includes(b.id)||!box)return;
   e.stopPropagation();
   const el=e.currentTarget;
-  const surface=el.closest(".ps-paper")!.getBoundingClientRect(),ratio=paper.width/surface.width;
+  const target=el.closest(".ps-paper")||area.current?.querySelector('[data-paper-page="'+(pageNo+1)+'"] .ps-paper');if(!target)return;
+  const surface=target.getBoundingClientRect(),ratio=paper.width/surface.width;
   const cx=surface.left+(box.x+box.w/2)/ratio,cy=surface.top+(box.y+box.h/2)/ratio;
   const angle=(x:number,y:number)=>Math.atan2(y-cy,x-cx)*180/Math.PI;
   const startAngle=angle(e.clientX,e.clientY);
@@ -462,7 +467,8 @@ export default function Studio({kind,settings,account,initial,documents,docId,cl
   el.setPointerCapture(e.pointerId);
   el.onpointermove=ev=>{
     const dx=(ev.clientX-e.clientX)*ratio,dy=(ev.clientY-e.clientY)*ratio;
-    if(Math.hypot(dx,dy)<ratio*3)return;
+    if(Math.hypot(dx,dy)<ratio*3||hold.current===null&&suppress.current)return;
+    cancelHold();
     if(handle==="move"){
      const r=translate(d,paper,current,dx,dy,snap?2:0,smart&&!snap?ratio*4:0);
      resultBlocks=r.blocks;showGuides(r.guides);
@@ -997,12 +1003,89 @@ export default function Studio({kind,settings,account,initial,documents,docId,cl
   if(!tools.length)return rail(body,"أخرى");
   return rail(tools)
  }
+ const surface=()=>area.current?.querySelector<HTMLElement>('[data-paper-page="'+(pageNo+1)+'"] .ps-paper')||null;
+ const hold=useRef<{timer:number;x:number;y:number}|null>(null);
+ function cancelHold(){if(hold.current)window.clearTimeout(hold.current.timer);hold.current=null}
+ useEffect(()=>cancelHold,[]);
+ function startHold(e:React.PointerEvent<HTMLButtonElement>,a:Block){
+  cancelHold();
+  if(!e.isPrimary||e.button!==0)return;
+  const el=e.currentTarget;
+  hold.current={x:e.clientX,y:e.clientY,timer:window.setTimeout(()=>{
+   if(!el.isConnected)return;
+   cancelHold();suppress.current=true;
+   const release=()=>{window.removeEventListener("pointerup",release);window.removeEventListener("pointercancel",release);setTimeout(()=>suppress.current=false,250)};
+   window.addEventListener("pointerup",release);window.addEventListener("pointercancel",release);
+   const groupIds=a.group?d.blocks.filter(q=>q.group===a.group).map(q=>q.id):[a.id];
+   select([...new Set([...groupIds,...ids])]);multiple(true);setPanel("context");expand(true);setSectionName("");setTool("")
+  },520)};
+ }
+ function quickTools(){
+  if(!selected||preview||writing||busy||confirm||!paper||!contextual)return null;
+  const cell=isTable&&ids.length===1&&scope==="خلية" ? paper.boxes.find(q=>q.b.id===selected.id&&q.index===col&&q.row===row):undefined;
+  const rect=cell||bounds(paper,ids);
+  if(!rect)return null;
+  const single=picked.length===1,locked=picked.some(a=>a.locked);
+  const image=["image","signature","logo","stamp"].includes(selected.type);
+  const shape=["rect","ellipse","line","arrow"].includes(selected.type);
+  function tools(name="",tab=""){
+   expand(true);setPanel("context");setMode("");focusGroup("");setSectionName(name);
+   setTool(tab||(isTable&&single?"تخطيط الجدول":""))
+  }
+  const edit=()=>{
+   if(locked){update({locked:false});return}
+   if(single&&selected.type==="text"){write(selected.id);return}
+   if(!single){tools("المجموعة");return}
+   if(isTable){
+    if(selected.type==="totals")tools("الإجماليات","تصميم الجدول");
+    else tools(selected.type==="custom"?"إدراج وحذف":"الأعمدة");
+   }else tools(image?"الصورة":shape?"مظهر الإطار":"المحتوى")
+  };
+  function remove(){patch({blocks:d.blocks.filter(a=>!current.includes(a.id))});dismiss()}
+  const more:{label:string;run:()=>void;disabled?:boolean}[]=[];
+  function addTool(label:string,run:()=>void,disabled=false){more.push({label,run,disabled})}
+  if(!locked){
+   if(single&&isTable){
+    addTool("الحدود",()=>tools("الحدود","تصميم الجدول"));
+    addTool("التظليل والخط",()=>tools("التظليل والخط","تصميم الجدول"));
+    addTool("الصفوف",()=>tools("الصفوف"));addTool("الأعمدة",()=>tools("الأعمدة"))
+   }else if(textOnly){
+    addTool("الخط",()=>tools("الخط"));addTool("الألوان",()=>tools("الألوان"))
+   }else if(image&&single){
+    addTool("استبدال الصورة",()=>tools("الصورة"));addTool("تدوير 90°",()=>update({angle:((selected.angle+270)%360)-180}))
+   }else if(shape&&single)addTool("التعبئة والحدود",()=>tools("مظهر الإطار"));
+   if(single&&areaOf(selected)===zones[1]&&selected.type!=="table"&&d.blocks.some(b=>b.type==="table")){
+    addTool("التحرك مع الجدول",followTable);addTool("تثبيت في الصفحة",pinHere)
+   }
+   addTool("قص",()=>{copyBlocks(picked);remove()});
+   addTool("نسخ التنسيق",captureStyle);addTool("لصق التنسيق",()=>update(style),!Object.keys(style).length);
+   addTool("الموقع بالأرقام",()=>tools("الموقع من أعلى اليسار"));
+   addTool("المحاذاة",()=>tools("محاذاة مع الورقة"));
+   if(single){
+    addTool("الحجم",()=>tools("الحجم"));addTool("للمقدمة",()=>reorder(999));addTool("للخلف",()=>reorder(-999))
+   }else{
+    addTool("تجميع",()=>{update({group:uid()});multiple(false)});
+    addTool("فك التجميع",()=>update({group:""}),!picked.some(a=>a.group))
+   }
+  }
+  addTool("لصق",()=>paste(clipboard),!clipboard.length);
+  addTool(locked?"فتح القفل":"قفل",()=>update({locked:!locked}));
+  addTool(multi?"إنهاء التحديد المتعدد":"تحديد متعدد",()=>multiple(!multi));
+  addTool("خصائص العنصر",()=>tools("",contextTabs[0]));
+  return <FloatingTools key={ids.join("|")+pageNo} surface={surface} box={rect} width={width} height={paper.height} locked={locked}
+   edit={{label:locked?"فتح القفل":"تحرير",run:edit}}
+   move={{label:"نقل",disabled:locked,run:()=>{if(!suppress.current)tools("تحريك")}}}
+   drag={e=>{if(!locked)drag(e,selected,"move",true)}}
+   copy={{label:"نسخ",run:()=>{copyBlocks(picked);status("تم نسخ المحدد")}}}
+   duplicate={{label:"تكرار",run:()=>paste(picked)}} remove={{label:"حذف",run:remove,disabled:locked}} more={more}/>
+ }
  const screen=<section onKeyDown={e=>{
   if(preview||!selected||busy||confirm||(e.target as Element).closest?.("input,textarea,select"))return;
   const dirs:Record<string,number[]>={ArrowLeft:[-1,0],ArrowRight:[1,0],ArrowUp:[0,-1],ArrowDown:[0,1]};
   if(e.key==="Escape"){dismiss();return}
   if(dirs[e.key]){e.preventDefault();const [x,y]=dirs[e.key];shift(x*step*fx,y*step*fy)}
  }} dir="rtl" ref={board} className={"ps-studio ps-editor "+(full?"ps-full":"")}>
+ {quickTools()}
  <header className="ps-bar" inert={busy||!!confirm}>
   <button aria-label="إغلاق المصمم" onClick={()=>dirty?ask({msg:"الخروج والاحتفاظ بمسودة محلية؟",fn:()=>{if(local(":draft",JSON.stringify({t:{...t,design:undefined},design:d})))close()}}):close()}><X/></button>
   <button className="ps-name" onClick={()=>nav("ملف","الحفظ")}><strong>{t.name||(kind==="sales"?"مصمّم الفاتورة":"مصمّم القالب")}</strong><small>{dirty?"تغييرات غير محفوظة":kind==="sales"?"قالب فاتورة البيع":"قالب الطباعة"}</small></button>
@@ -1077,7 +1160,12 @@ export default function Studio({kind,settings,account,initial,documents,docId,cl
     onKeyDown={e=>{if(e.key==="Escape"){e.currentTarget.value=a.text;e.currentTarget.blur()}else if(e.key==="Enter"&&!e.shiftKey)e.currentTarget.blur()}}/>;
    const on=ids.includes(b.id)&&(!isTable||ids.length>1||!contextual);
    return <React.Fragment key={i}><button type="button" aria-label={kinds[b.type]+" "+b.text} className={"ps-hit "+(on?"ps-picked":"")+(a.locked||multi?" ps-fixed":"")} style={{touchAction:index!=null?"pan-x pan-y":undefined,outline:mesh&&index!=null&&!on?"1px dashed #64748b80":undefined,top:y/paper.height*100+"%",left:x/width*100+"%",width:w/width*100+"%",height:h/paper.height*100+"%",transform:b.angle?"rotate("+b.angle+"deg)":""}}
-   onPointerDown={e=>{if(!tables.includes(a.type))drag(e,a)}} onClick={()=>{if(!suppress.current){if(on&&!multi&&!a.locked&&a.type==="text")write(a.id);else choose(a,index,line)}}}/>
+   onDoubleClick={e=>{if(!multi&&!a.locked&&a.id===selected?.id&&!suppress.current){e.stopPropagation();board.current?.querySelector<HTMLButtonElement>('.ps-cloud button[aria-label="تحرير"]')?.click()}}}
+   onContextMenu={e=>e.preventDefault()}
+   onPointerDown={e=>{startHold(e,a);if(!tables.includes(a.type))drag(e,a)}}
+   onPointerMove={e=>{if(hold.current&&Math.hypot(e.clientX-hold.current.x,e.clientY-hold.current.y)>5)cancelHold()}}
+   onPointerLeave={cancelHold} onPointerCancel={()=>{cancelHold();suppress.current=false}}
+   onPointerUp={()=>{cancelHold();if(suppress.current)setTimeout(()=>suppress.current=false,250)}} onClick={()=>{if(!suppress.current){if(on&&!multi&&!a.locked&&a.type==="text")write(a.id);else choose(a,index,line)}}}/>
    </React.Fragment>
  })}
  {selected&&box&&!multi&&(!isTable||ids.length>1)&&!["تنسيق الخلية","تنسيق الصف","تنسيق العمود"].includes(contextual?context:"")&&<div className="ps-outline" style={{left:100*box.x/width+"%",top:100*box.y/paper.height+"%",width:100*box.w/width+"%",height:100*box.h/paper.height+"%",transform:"rotate("+(ids.length===1?selected.angle:0)+"deg)"}}>
