@@ -156,17 +156,13 @@ export function InstallmentView({invoiceBalances,navigate,onInvoice,printPlan,ro
               <div>إجمالي المتبقي قبل التسديد<strong className="mt-1 block break-words text-sm">{money(invoiceBalances.before)}</strong></div>
               <div>إجمالي المتبقي بعد التسديد<strong className="mt-1 block break-words text-sm">{money(invoiceBalances.after)}</strong></div>
             </div>
-            {(timeline.length>1||shared)&&<p className="mt-2 text-xs text-slate-500">
-              {timeline.length>1&&"قبل أول تسديد لهذا القسط وبعد آخر تسديد له. "}
-              {invoiceBalances.otherReceipts&&"يشمل الرصيد تسديدات أخرى بينهما. "}
-              {shared&&"يشمل الرصيد كامل الوصل المشترك."}
-            </p>}
+            {shared&&<p className="mt-2 text-xs text-slate-500">يشمل الرصيد كامل الوصل المشترك.</p>}
           </div>}
           <dl className="grid grid-cols-2 gap-3 border-t pt-3 text-xs text-slate-600">
             <div><dt>تاريخ الاستحقاق</dt><dd className="mt-1 text-sm font-bold text-slate-900"><bdi>{row.dueDate}</bdi></dd></div>
             {dateLabel&&<div><dt>{dateLabel}</dt><dd className="mt-1 text-sm font-bold text-slate-900"><bdi>{last||"—"}</bdi></dd></div>}
-            <div className={dateLabel?"col-span-2 flex items-center justify-between gap-2":""}><dt>نمط السداد</dt><dd className="text-sm font-bold text-slate-900">{pattern}</dd></div>
-            <div className="col-span-2 flex items-center justify-between gap-2"><dt className="shrink-0">موعد السداد</dt><dd className={"text-end text-sm font-bold "+(late?"text-rose-700":"text-blue-800")}>{timing}</dd></div>
+            <div className="col-span-2 flex items-baseline gap-2"><dt>نمط السداد</dt><dd className="text-sm font-bold text-slate-900">{pattern}</dd></div>
+            <div className="col-span-2 flex items-baseline gap-2"><dt className="shrink-0">موعد السداد</dt><dd className={"text-start text-sm font-bold "+(late?"text-rose-700":"text-blue-800")}>{timing}</dd></div>
           </dl>
         </section>
         <section aria-label="معلومات التسديد" className="space-y-3 rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">

@@ -13,9 +13,9 @@ test("timeline uses only the installment share, orders by time and excludes canc
  assert.equal(installmentReceipts([first],100000)[0].after,50000);
 });
 test("early, on time and late are calculated per payment date",()=>{
- assert.equal(paymentTiming(date,"2027-01-01"),"قبل تاريخ الاستحقاق بـ 10 أيام");
+ assert.equal(paymentTiming(date,"2027-01-01"),"مبكرا(قبل تاريخ الاستحقاق بـ 10 أيام)");
  assert.equal(paymentTiming(date,date),"في تاريخ الاستحقاق");
- assert.equal(paymentTiming("2027-01-02","2027-01-01"),"بعد تاريخ الاستحقاق بيوم واحد");
+ assert.equal(paymentTiming("2027-01-02","2027-01-01"),"متأخر (بعد تاريخ الاستحقاق بيوم واحد)");
 });
 test("status and date labels follow actual completion independently of lateness",()=>{
  const due="2027-01-10";
@@ -27,11 +27,11 @@ test("status and date labels follow actual completion independently of lateness"
  const partial=installmentSummary(40,60,due,"2027-01-13",[date]);
  assert.equal(partial.status,"سداد جزئي");
  assert.equal(partial.dateLabel,"تاريخ آخر سداد");
- assert.equal(partial.timing,"مضت 3 أيام على تاريخ الاستحقاق");
+ assert.equal(partial.timing,"تجاوز الاستحقاق 3 أيام");
  assert.equal(partial.pattern,"دفعة واحدة");
  const full=installmentSummary(0,100,due,"2027-02-01",[date,"2027-01-17"]);
  assert.equal(full.status,"سداد مكتمل");
- assert.equal(full.timing,"بعد تاريخ الاستحقاق بـ 7 أيام");
+ assert.equal(full.timing,"متأخر (بعد تاريخ الاستحقاق بـ 7 أيام)");
  assert.equal(full.pattern,"دفعتان");
  assert.equal(full.dateLabel,"تاريخ اكتمال السداد");
  assert.equal(installmentSummary(0,100,due,due,[due]).dateLabel,"تاريخ السداد");
@@ -41,4 +41,12 @@ test("invoice balance spans the first and last whole receipts, excluding voids",
  assert.deepEqual(invoiceWindow(payments,800000,["first","second"]),{before:800000,after:660000,otherReceipts:true});
  assert.deepEqual(invoiceWindow(payments,800000,["second"]),{before:709000,after:660000,otherReceipts:false});
  assert.equal(invoiceWindow(payments,800000,[]),null);
+});
+
+test("open balances and recorded payments use distinct due-date wording",()=>{
+ const due="2027-04-01";
+ assert.equal(installmentSummary(100,0,due,"2027-03-17",[]).timing,"تبقى للاستحقاق 15 يوم");
+ assert.equal(installmentSummary(100,0,due,"2027-04-06",[]).timing,"تجاوز الاستحقاق 5 أيام");
+ assert.equal(installmentSummary(20,80,due,date,[date]).timing,"تبقى للاستحقاق 100 يوم");
+ assert.equal(paymentTiming("2027-03-27",due),"مبكرا(قبل تاريخ الاستحقاق بـ 5 أيام)");
 });
