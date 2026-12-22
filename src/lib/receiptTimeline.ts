@@ -15,10 +15,10 @@ function dayCount(n:number){
 export function paymentTiming(date:string,due:string){
   const delta=(Date.parse(date)-Date.parse(due))/86400000;
   if(!Number.isFinite(delta))return "غير محدد";
-  if(!delta)return "تم السداد في تاريخ الاستحقاق";
+  if(!delta)return "تم السداد في تاريخ الاستحقاق.";
   const n=Math.abs(delta);
   const distance=n===1?"بيوم واحد":n===2?"بيومين":"بـ "+dayCount(n);
-  return "تم السداد "+(delta<0?"مبكرا (قبل":"متأخر (بعد")+" تاريخ الاستحقاق "+distance+")";
+  return "تم السداد "+(delta<0?"مبكرا (قبل":"متأخر (بعد")+" موعد الاستحقاق "+distance+")";
 }
 
 export function installmentSummary(remaining:number,paid:number,due:string,today:string,dates:string[]){
