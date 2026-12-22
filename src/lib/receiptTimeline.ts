@@ -26,7 +26,7 @@ export function installmentSummary(remaining:number,paid:number,due:string,today
   const count=dates.length;
   const last=dates[count-1]||"";
   const days=(Date.parse(due)-Date.parse(today))/86400000;
-  const prefix=paid>0?"لم يكتمل السداد، ":"لم يتم السدد، ";
+  const prefix=paid>0?"لم يكتمل السداد، ":"لم يتم السداد، ";
   const waiting=!Number.isFinite(days)?"غير محدد":prefix+(days===0?"موعد الاستحقاق اليوم":
     (days>0?"تبقى لموعد الاستحقاق ":"تجاوز موعد الاستحقاق ")+dayCount(Math.abs(days)));
   return {

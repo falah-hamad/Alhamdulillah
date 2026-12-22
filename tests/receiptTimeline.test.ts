@@ -23,7 +23,7 @@ test("status and date labels follow actual completion independently of lateness"
  assert.equal(unpaid.status,"بانتظار السداد");
  assert.equal(unpaid.pattern,"لم يُسدّد بعد");
  assert.equal(unpaid.dateLabel,"");
- assert.equal(unpaid.timing,"لم يتم السدد، موعد الاستحقاق اليوم");
+ assert.equal(unpaid.timing,"لم يتم السداد، موعد الاستحقاق اليوم");
  const partial=installmentSummary(40,60,due,"2027-01-13",[date]);
  assert.equal(partial.status,"سداد جزئي");
  assert.equal(partial.dateLabel,"تاريخ آخر سداد");
@@ -45,8 +45,8 @@ test("invoice balance spans the first and last whole receipts, excluding voids",
 
 test("open balances and recorded payments use distinct due-date wording",()=>{
  const due="2027-04-01";
- assert.equal(installmentSummary(100,0,due,"2027-03-17",[]).timing,"لم يتم السدد، تبقى لموعد الاستحقاق 15 يوما");
- assert.equal(installmentSummary(100,0,due,"2027-04-06",[]).timing,"لم يتم السدد، تجاوز موعد الاستحقاق 5 أيام");
+ assert.equal(installmentSummary(100,0,due,"2027-03-17",[]).timing,"لم يتم السداد، تبقى لموعد الاستحقاق 15 يوما");
+ assert.equal(installmentSummary(100,0,due,"2027-04-06",[]).timing,"لم يتم السداد، تجاوز موعد الاستحقاق 5 أيام");
  assert.equal(installmentSummary(20,80,due,date,[date]).timing,"لم يكتمل السداد، تبقى لموعد الاستحقاق 100 يوم");
  assert.equal(paymentTiming("2027-03-27",due),"تم السداد مبكرا (قبل تاريخ الاستحقاق بـ 5 أيام)");
 });
