@@ -1,3 +1,4 @@
+import {invoiceWindow} from "../lib/receiptTimeline";
 import {InstallmentView,type DetailActions} from "./InstallmentView";
 import { installmentCadence } from "../lib/unifiedInstallments";
 import { History, Pencil, Trash2, CalendarDays, MoreVertical } from "lucide-react";
@@ -221,6 +222,7 @@ export function AccountingInstallmentSchedule({ onHistory, agreement, payments, 
       <h5 className="font-extrabold text-slate-800">جدول الأقساط الحالي</h5>
         {selected && <div><InstallmentView {...actions}
           navigate={index=>openActions(rows[index])}
+          invoiceBalances={invoiceWindow(payments,agreement.financedAmount,receipts.map(r=>r.entry.id))}
           row={selected} number={selectedIndex+1} count={rows.length} today={today} disabled={paymentDisabled}
           info={agreement.info?.find(i=>i.id===selected.id)??{id:selected.id}} receipts={receipts}
           close={()=>closeView()} customer={customerName}

@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import {installmentReceipts,paymentTiming} from "../src/lib/receiptTimeline";
+import {installmentReceipts,paymentTiming,installmentSummary,invoiceWindow} from "../src/lib/receiptTimeline";
 const date="2026-12-22";
 const first={entry:{id:"first",date,time:"10:30",amount:90000,notes:"first"},portion:50000};
 const second={entry:{id:"second",date,time:"14:15",amount:49000},portion:49000};
@@ -13,7 +13,32 @@ test("timeline uses only the installment share, orders by time and excludes canc
  assert.equal(installmentReceipts([first],100000)[0].after,50000);
 });
 test("early, on time and late are calculated per payment date",()=>{
- assert.equal(paymentTiming(date,"2027-01-01"),"قبل الاستحقاق بـ10 أيام");
- assert.equal(paymentTiming(date,date),"في يوم الاستحقاق");
- assert.equal(paymentTiming("2027-01-02","2027-01-01"),"بعد الاستحقاق بـيوم واحد");
+ assert.equal(paymentTiming(date,"2027-01-01"),"قبل تاريخ الاستحقاق بـ 10 أيام");
+ assert.equal(paymentTiming(date,date),"في تاريخ الاستحقاق");
+ assert.equal(paymentTiming("2027-01-02","2027-01-01"),"بعد تاريخ الاستحقاق بيوم واحد");
+});
+test("status and date labels follow actual completion independently of lateness",()=>{
+ const due="2027-01-10";
+ const unpaid=installmentSummary(100,0,due,due,[]);
+ assert.equal(unpaid.status,"بانتظار السداد");
+ assert.equal(unpaid.pattern,"لم يُسدّد بعد");
+ assert.equal(unpaid.dateLabel,"");
+ assert.equal(unpaid.timing,"تاريخ الاستحقاق اليوم");
+ const partial=installmentSummary(40,60,due,"2027-01-13",[date]);
+ assert.equal(partial.status,"سداد جزئي");
+ assert.equal(partial.dateLabel,"تاريخ آخر سداد");
+ assert.equal(partial.timing,"مضت 3 أيام على تاريخ الاستحقاق");
+ assert.equal(partial.pattern,"دفعة واحدة");
+ const full=installmentSummary(0,100,due,"2027-02-01",[date,"2027-01-17"]);
+ assert.equal(full.status,"سداد مكتمل");
+ assert.equal(full.timing,"بعد تاريخ الاستحقاق بـ 7 أيام");
+ assert.equal(full.pattern,"دفعتان");
+ assert.equal(full.dateLabel,"تاريخ اكتمال السداد");
+ assert.equal(installmentSummary(0,100,due,due,[due]).dateLabel,"تاريخ السداد");
+});
+test("invoice balance spans the first and last whole receipts, excluding voids",()=>{
+ const payments=[second.entry,{id:"middle",date,time:"12:00",amount:1000},first.entry,{...first.entry,id:"void",cancelledAt:date}];
+ assert.deepEqual(invoiceWindow(payments,800000,["first","second"]),{before:800000,after:660000,otherReceipts:true});
+ assert.deepEqual(invoiceWindow(payments,800000,["second"]),{before:709000,after:660000,otherReceipts:false});
+ assert.equal(invoiceWindow(payments,800000,[]),null);
 });

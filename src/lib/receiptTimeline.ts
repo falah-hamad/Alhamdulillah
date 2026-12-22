@@ -8,11 +8,43 @@ export function installmentReceipts(receipts:{entry:Payment;portion:number}[],am
     .map(({p,number,before,after})=>({entry:entries.get(p.id)!,portion:p.amount,number,before,after}));
 }
 
+function dayCount(n:number){
+  return n===1?"يوم واحد":n===2?"يومان":n+" "+(n%100>=3&&n%100<=10?"أيام":"يوماً");
+}
+
 export function paymentTiming(date:string,due:string){
   const delta=(Date.parse(date)-Date.parse(due))/86400000;
   if(!Number.isFinite(delta))return "غير محدد";
-  if(!delta)return "في يوم الاستحقاق";
+  if(!delta)return "في تاريخ الاستحقاق";
   const n=Math.abs(delta);
-  const period=n===1?"يوم واحد":n===2?"يومين":n+" "+(n%100>=3&&n%100<=10?"أيام":"يوماً");
-  return (delta<0?"قبل الاستحقاق بـ":"بعد الاستحقاق بـ")+period;
+  const distance=n===1?"بيوم واحد":n===2?"بيومين":"بـ "+dayCount(n);
+  return (delta<0?"قبل":"بعد")+" تاريخ الاستحقاق "+distance;
+}
+
+export function installmentSummary(remaining:number,paid:number,due:string,today:string,dates:string[]){
+  const complete=remaining===0;
+  const count=dates.length;
+  const last=dates[count-1]||"";
+  const days=(Date.parse(due)-Date.parse(today))/86400000;
+  const waiting=!Number.isFinite(days)?"غير محدد":days===0?"تاريخ الاستحقاق اليوم":
+    days>0?"متبقٍ "+dayCount(days)+" على تاريخ الاستحقاق":
+    (Math.abs(days)%100>=3&&Math.abs(days)%100<=10?"مضت ":"مضى ")+dayCount(-days)+" على تاريخ الاستحقاق";
+  return {
+    status:complete?"سداد مكتمل":paid>0?"سداد جزئي":"بانتظار السداد",
+    pattern:count===0?"لم يُسدّد بعد":count===1?"دفعة واحدة":count===2?"دفعتان":
+      count+(count%100>=3&&count%100<=10?" دفعات":" دفعة"),
+    dateLabel:!count?"":!complete?"تاريخ آخر سداد":count===1?"تاريخ السداد":"تاريخ اكتمال السداد",
+    last,timing:complete?paymentTiming(last,due):waiting,
+    late:complete?!!last&&last>due:days<0,
+  };
+}
+
+// Use whole invoice receipts here. A shared receipt can settle more than one installment.
+export function invoiceWindow(payments:Payment[],financed:number,ids:string[]){
+  if(!ids.length)return null;
+  const selected=new Set(ids);
+  const matches=receiptRows(payments.filter(p=>!p.cancelledAt),financed).filter(r=>selected.has(r.p.id));
+  if(!matches.length)return null;
+  const first=matches[0],last=matches[matches.length-1];
+  return {before:first.before,after:last.after,otherReceipts:last.number-first.number+1>matches.length};
 }
