@@ -9,16 +9,16 @@ export function installmentReceipts(receipts:{entry:Payment;portion:number}[],am
 }
 
 function dayCount(n:number){
-  return n===1?"يوم واحد":n===2?"يومان":n+" "+(n%100>=3&&n%100<=10?"أيام":"يوم");
+  return n===1?"يوم واحد":n===2?"يومان":n+" "+(n%100>=3&&n%100<=10?"أيام":n%100>=11?"يوما":"يوم");
 }
 
 export function paymentTiming(date:string,due:string){
   const delta=(Date.parse(date)-Date.parse(due))/86400000;
   if(!Number.isFinite(delta))return "غير محدد";
-  if(!delta)return "في تاريخ الاستحقاق";
+  if(!delta)return "تم السداد في تاريخ الاستحقاق";
   const n=Math.abs(delta);
   const distance=n===1?"بيوم واحد":n===2?"بيومين":"بـ "+dayCount(n);
-  return (delta<0?"مبكرا(قبل":"متأخر (بعد")+" تاريخ الاستحقاق "+distance+")";
+  return "تم السداد "+(delta<0?"مبكرا (قبل":"متأخر (بعد")+" تاريخ الاستحقاق "+distance+")";
 }
 
 export function installmentSummary(remaining:number,paid:number,due:string,today:string,dates:string[]){
@@ -26,8 +26,9 @@ export function installmentSummary(remaining:number,paid:number,due:string,today
   const count=dates.length;
   const last=dates[count-1]||"";
   const days=(Date.parse(due)-Date.parse(today))/86400000;
-  const waiting=!Number.isFinite(days)?"غير محدد":days===0?"تاريخ الاستحقاق اليوم":
-    (days>0?"تبقى للاستحقاق ":"تجاوز الاستحقاق ")+dayCount(Math.abs(days));
+  const prefix=paid>0?"لم يكتمل السداد، ":"لم يتم السدد، ";
+  const waiting=!Number.isFinite(days)?"غير محدد":prefix+(days===0?"موعد الاستحقاق اليوم":
+    (days>0?"تبقى لموعد الاستحقاق ":"تجاوز موعد الاستحقاق ")+dayCount(Math.abs(days)));
   return {
     status:complete?"سداد مكتمل":paid>0?"سداد جزئي":"بانتظار السداد",
     pattern:count===0?"لم يُسدّد بعد":count===1?"دفعة واحدة":count===2?"دفعتان":
