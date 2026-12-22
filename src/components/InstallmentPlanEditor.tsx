@@ -1,10 +1,11 @@
+import { editedSchedule } from "../lib/installmentContinuity";
 import { createPortal } from "react-dom";
 import { FileText, Check } from "lucide-react";
 import { useState } from "react";
 import { advance, buildUnifiedInstallments, installmentCadence, installmentsByAmount, periodBetween, reopenUnifiedInstallments, type InstallmentDraftRow } from "../lib/unifiedInstallments";
 export { periodBetween } from "../lib/unifiedInstallments";
 import type { AccountingInvoiceInstallmentAgreement as Agreement, AccountingInvoicePaymentEntry as Payment, InstallmentPlanStep as Step } from "../types";
-import { allocateInstallmentPayments, changeInstallmentBalance, visibleInstallments } from "./AccountingInstallmentSchedule";
+import { allocateInstallmentPayments, pinPayments, visibleInstallments } from "./AccountingInstallmentSchedule";
 
 type Mode = "simple" | "flexible";
 
@@ -81,13 +82,15 @@ export function InstallmentPlanEditor({ actionHost, agreement, payments, invoice
   const today = new Date().toLocaleDateString("sv-SE");
   const existing = agreement ? visibleInstallments(allocateInstallmentPayments(agreement, payments)) : [];
   const open = existing.filter(row => row.remaining > 0);
-  const retained = existing.filter(row => row.allocated > 0 || row.balanceAction === "carry" || row.balanceAction === "distribute").length;
+  const retained = existing.filter(row => row.remaining===0 && !row.id.startsWith("previous-")).length;
+  const partial = open.reduce((n,row)=>n+row.allocated,0);
+  const lastPartial = open.reduce((last,row,i)=>row.allocated>0?i:last,-1);
   // Open legacy stages from the actual outstanding rows, preserving amounts and dates.
   const saved = agreement?.planSettings?.mode === "stages" ? undefined : agreement?.planSettings;
   const savedRows = saved && buildInstallmentPlan(saved.steps, saved.mode, saved.start,
-    open.reduce((sum, row) => sum + cents(row.remaining), 0));
+    open.reduce((sum, row) => sum + cents(row.amount), 0));
   const matching = savedRows?.length === open.length && savedRows?.every((row, i) =>
-    row.amount === open[i].remaining && row.dueDate === open[i].dueDate) ? saved : undefined;
+    row.amount === open[i].amount && row.dueDate === open[i].dueDate) ? saved : undefined;
   const [down, setDown] = useState(String(agreement?.downPayment ?? 0));
   const initialUnit=agreement?.frequency==="weekly"?"weeks":"months";
   const firstStep=matching?.mode==="simple"?matching.steps[0]:undefined;
@@ -103,14 +106,14 @@ export function InstallmentPlanEditor({ actionHost, agreement, payments, invoice
   const [amountError,setAmountError]=useState("");
   const [draft,setDraft]=useState<InstallmentDraftRow[]>(() => {
     const restored = reopenUnifiedInstallments(
-    open.map(row => ({ amount: row.remaining, dueDate: row.dueDate })),
-    open.reduce((sum, row) => sum + cents(row.remaining), 0), initialStart, matching?.steps, firstStep?.unit ?? initialUnit, matching?.mode === "simple",
+    open.map(row => ({ amount: row.amount, dueDate: row.dueDate })),
+    open.reduce((sum, row) => sum + cents(row.amount), 0), initialStart, matching?.steps, firstStep?.unit ?? initialUnit, matching?.mode === "simple",
     );
     // Existing agreements must reopen with the actual dates, including legacy month-end schedules.
     const schedule = { firstDate: firstDate || advance(initialStart,1,initialUnit), period };
     const result: InstallmentDraftRow[] = [];
     for (const [i,row] of open.entries()) {
-      const candidate = { amount: restored[i]?.amount };
+      const candidate = { amount: row.allocated ? String(row.amount) : restored[i]?.amount };
       const generated = buildUnifiedInstallments([...result,candidate],i+1,initialStart,0,schedule)[i];
       result.push(generated?.dueDate === row.dueDate ? candidate : {...candidate,fixedDate:row.dueDate});
     }
@@ -129,7 +132,7 @@ export function InstallmentPlanEditor({ actionHost, agreement, payments, invoice
   const paid = payments.reduce((sum, entry) => sum + cents(entry.amount), 0);
   const net = cents(invoiceTotal - discountAmount);
   const financed = net - cents(Number(down));
-  const balance = financed - paid;
+  const balance = financed - paid + partial;
   const rows = buildUnifiedInstallments(draft, Number(count), start, balance, {firstDate:firstDue,period});
   const commonAmount = rows.length && rows.every((row,i)=>i===rows.length-1 ? row.amount<=rows[0].amount || row.automatic && rows.every(r=>r.automatic) : row.amount===rows[0].amount) ? String(rows[0].amount) : "";
   const actualCadence = installmentCadence(rows.map(row=>row.dueDate));
@@ -165,7 +168,9 @@ export function InstallmentPlanEditor({ actionHost, agreement, payments, invoice
   const difference = balance - rows.reduce((sum, row) => sum + cents(row.amount), 0);
   const invalidDate = !start || rows.some((row, i) => !row.dueDate || row.dueDate < (i ? rows[i - 1].dueDate : start));
   const invalidAmount = rows.some(row => !Number.isFinite(row.amount) || row.amount <= 0 || cents(row.amount) / 100 !== row.amount);
-  const error = amountError || (balance <= 0 || Number(down) < 0 || cents(Number(down)) / 100 !== Number(down) ? "تحقق من الرصيد والدفعة المقدمة"
+  const error = amountError || (open.some((r,i)=>r.allocated>0 && (!rows[i] || cents(rows[i].amount)<r.allocated))
+    ? "لا يمكن حذف قسط مسدّد جزئياً أو تقليل مبلغه عن المسدّد"
+    : balance <= 0 || Number(down) < 0 || cents(Number(down)) / 100 !== Number(down) ? "تحقق من الرصيد والدفعة المقدمة"
     : !rows.length || (!agreement && rows.length < 2) ? "اختر عدد الأقساط من 2 إلى 60"
     : invalidDate ? "تحقق من تاريخ البداية ورتّب تواريخ الأقساط"
     : invalidAmount ? "أدخل مبلغاً موجباً لكل قسط"
@@ -185,16 +190,17 @@ export function InstallmentPlanEditor({ actionHost, agreement, payments, invoice
       })) },
       installments, installmentCount: rows.length, firstDueDate: rows[0].dueDate, frequency,
     };
-    if (!paid) return onApply(next, payments);
+    if (!paid && !agreement) return onApply(next, payments);
     if (!agreement) {
       const prior = { id: "previous-" + id, dueDate: today, amount: paid / 100 };
       return onApply({ ...next, installments: [prior, ...installments] },
         payments.map(entry => ({ ...entry, installmentId: prior.id })));
     }
-    const result = changeInstallmentBalance(agreement, payments, {
-      action: "reschedule", id: "rescheduled-" + id, count: rows.length, firstDate: rows[0].dueDate, frequency, plan: rows,
-    });
-    if (result) onApply({ ...next, installments: result.agreement.installments }, result.payments);
+    const revised=editedSchedule(existing,installments);
+    if(!revised)return;
+    const active=revised.filter(row=>!row.id.startsWith("previous-") && row.amount>0);
+    onApply({...next,installments:revised,installmentCount:active.length,firstDueDate:active[0].dueDate},
+      pinPayments(agreement,payments));
   };
   const actions = <div className="flex items-center gap-2 whitespace-nowrap text-xs font-bold sm:text-sm">
             <button type="button" disabled={!!error} onClick={apply}
@@ -233,8 +239,8 @@ export function InstallmentPlanEditor({ actionHost, agreement, payments, invoice
           onChange={e=>resetDates(e.target.value)} /></label>
       </div>
       <dl className="grid grid-cols-2 divide-x divide-x-reverse border-t border-slate-200 pt-4 text-center text-xs font-bold sm:text-sm">
-        <div className="min-w-0"><dt>المتبقي للتقسيط</dt><dd className="mt-1 break-words tabular-nums text-indigo-950"><bdi>{money(balance/100)}</bdi></dd></div>
-        <div className="min-w-0"><dt>مجموع الأقساط</dt><dd className="mt-1 break-words tabular-nums text-indigo-950"><bdi>{money((balance-difference)/100)}</bdi></dd></div>
+        <div className="min-w-0"><dt>المتبقي للتقسيط</dt><dd className="mt-1 break-words tabular-nums text-indigo-950"><bdi>{money((balance-partial)/100)}</bdi></dd></div>
+        <div className="min-w-0"><dt>مجموع المتبقي على الأقساط</dt><dd className="mt-1 break-words tabular-nums text-indigo-950"><bdi>{money((balance-difference-partial)/100)}</bdi></dd></div>
       </dl>
       <div role="status" className={`flex items-center justify-center gap-2 rounded-lg border px-2 py-2 font-bold ${difference||error ? "border-rose-200 bg-rose-50 text-rose-800" : "border-emerald-200 bg-emerald-50 text-emerald-800"}`}>
         {!difference&&!error&&<Check size={18} aria-hidden="true"/>}
@@ -249,7 +255,8 @@ export function InstallmentPlanEditor({ actionHost, agreement, payments, invoice
         return <div key={i} className="space-y-2 rounded-xl bg-slate-50 p-3">
           <div className="flex justify-between font-bold">
             <span>القسط {retained + i + 1}</span>
-            {rows.length > (agreement ? 1 : 2) && <button type="button" aria-label={`حذف القسط ${retained+i+1}`} className="text-rose-700" onClick={() => remove(i)}>حذف</button>}
+            {!!open[i]?.allocated && <span className="text-xs text-emerald-700">المسدّد {money(open[i].allocated/100)} · المتبقي {money((cents(row.amount)-open[i].allocated)/100)}</span>}
+            {i>lastPartial && rows.length > (agreement ? 1 : 2) && <button type="button" aria-label={`حذف القسط ${retained+i+1}`} className="text-rose-700" onClick={() => remove(i)}>حذف</button>}
           </div>
           <div className="grid grid-cols-2 gap-2 text-xs sm:grid-cols-[1fr_1.1fr_1.4fr] sm:text-base [&>label]:min-w-0 [&>label>input]:h-11 [&>label>input]:px-1">
             <label>مبلغ القسط<input className={field} type="number" min="0" step="0.01"

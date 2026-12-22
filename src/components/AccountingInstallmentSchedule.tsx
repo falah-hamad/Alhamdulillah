@@ -42,9 +42,7 @@ export function allocateInstallmentPayments(
 export function changeInstallmentBalance(
   agreement: AccountingInvoiceInstallmentAgreement,
   payments: AccountingInvoicePaymentEntry[],
-  adjustment: { action: "date"; installmentId: string; dueDate: string } | {
-    action: "reschedule"; plan?: { amount: number; dueDate: string }[]; count: number; firstDate: string; frequency: "weekly" | "monthly"; id: string;
-  },
+  adjustment: { action: "date"; installmentId: string; dueDate: string },
 ) {
   const rows = visibleInstallments(allocateInstallmentPayments(agreement, payments));
   let installments = agreement.installments;
@@ -55,36 +53,6 @@ export function changeInstallmentBalance(
     if (rows[0].id === source.id) {
       agreement = { ...agreement, firstDueDate: rows[1] && rows[1].dueDate < adjustment.dueDate ? rows[1].dueDate : adjustment.dueDate };
     }
-  } else {
-    const total = rows.reduce((sum, row) => sum + toMinorUnits(row.remaining), 0);
-    const { count, firstDate, frequency, id } = adjustment;
-    const first = new Date(firstDate + "T12:00:00");
-    if (!Number.isInteger(count) || count < 1 || count > 60 || count > total ||
-        !Number.isFinite(first.getTime()) || dateFormat.format(first) !== firstDate) return null;
-    const unit = total % 100 === 0 && total >= count * 100 ? 100 : 1;
-    const base = Math.floor(total / (count * unit)) * unit;
-    const history = rows.map(({ allocated, remaining, ...item }) => remaining > 0 ? {
-      ...item, amount: allocated / 100, movedAmount: (toMinorUnits(item.movedAmount ?? 0) + toMinorUnits(remaining)) / 100,
-      balanceAction: "reschedule" as const,
-    } : item);
-    if (adjustment.plan && (adjustment.plan.length !== count ||
-        adjustment.plan.some(row => !row.dueDate || row.amount <= 0) ||
-        adjustment.plan.reduce((sum, row) => sum + toMinorUnits(row.amount), 0) !== total)) return null;
-    const renewed = Array.from({ length: count }, (_, index) => {
-      if (adjustment.plan) return { ...adjustment.plan[index], id: id + "-" + (index + 1) };
-      const due = new Date(first);
-      if (frequency === "weekly") due.setDate(due.getDate() + index * 7);
-      else {
-        const day = first.getDate();
-        due.setDate(1);
-        due.setMonth(first.getMonth() + index);
-        const end = new Date(due.getFullYear(), due.getMonth() + 1, 0).getDate();
-        due.setDate(Math.min(day, end));
-      }
-      return { id: id + "-" + (index + 1), dueDate: dateFormat.format(due), amount: (index === count - 1 ? total - base * index : base) / 100 };
-    });
-    installments = [...history, ...renewed];
-    agreement = { ...agreement, installmentCount: count, firstDueDate: firstDate, frequency };
   }
 
   return { agreement: { ...agreement, installments }, payments: pinPayments(agreement, payments) };
@@ -155,10 +123,9 @@ export function correctInstallmentPayment(
 // Older agreements retain zero-value placeholders for replaced installments.
 // Keep paid portions in sequence, even if the new plan starts on an earlier date.
 export function visibleInstallments<T extends ReturnType<typeof allocateInstallmentPayments>[number]>(rows: T[]) {
-  const generation = (id: string) => Number(/^rescheduled-(\d+)-/.exec(id)?.[1] ?? 0);
   return rows
     .filter(row => row.balanceAction !== "reschedule" || row.amount > 0)
-    .sort((left, right) => generation(left.id) - generation(right.id) || left.dueDate.localeCompare(right.dueDate));
+    .sort((left, right) => left.dueDate.localeCompare(right.dueDate));
 }
 
 export function AccountingInstallmentSchedule({ onHistory, agreement, payments, onPay, paymentDisabled, onDateChange, customerName, onPaymentChange }: {
@@ -268,7 +235,7 @@ export function AccountingInstallmentSchedule({ onHistory, agreement, payments, 
               <span>المسدّد {amountFormat.format(selected.paid)} د.ع</span>
               <strong className="text-slate-800">المتبقي {amountFormat.format(selected.remaining)} د.ع</strong>
             </div>
-            {!!selected.movedAmount && <p>المبلغ المنقول من القسط {amountFormat.format(selected.movedAmount)} د.ع</p>}
+            {!!selected.movedAmount && selected.balanceAction!=="reschedule" && <p>المبلغ المنقول من القسط {amountFormat.format(selected.movedAmount)} د.ع</p>}
           </div>
           {!correction && onHistory && <button type="button" className={actionStyle}
             onClick={() => { dialog.current?.close(); onHistory(selected.id); }}>
@@ -392,9 +359,9 @@ export function AccountingInstallmentSchedule({ onHistory, agreement, payments, 
                 <td className="whitespace-nowrap p-2 text-emerald-800">{amountFormat.format(row.paid)} د.ع</td>
                 <td className="whitespace-nowrap p-2">{amountFormat.format(row.remaining)} د.ع</td>
                 <td className="p-2">
-                  {(!row.balanceAction || row.remaining > 0) && row.status}
-                  {!!row.movedAmount && <span className="block text-indigo-800">
-                    {row.balanceAction === "distribute" ? "وُزّع على الأقساط اللاحقة" : row.balanceAction === "carry" ? "مرحّل" : "أُعيدت جدولة الباقي"} {amountFormat.format(row.movedAmount)} د.ع
+                  {(!row.balanceAction || row.balanceAction==="reschedule" || row.remaining > 0) && row.status}
+                  {!!row.movedAmount && row.balanceAction!=="reschedule" && <span className="block text-indigo-800">
+                    {row.balanceAction === "distribute" ? "وُزّع على الأقساط اللاحقة" : "مرحّل"} {amountFormat.format(row.movedAmount)} د.ع
                   </span>}
                 </td>
                 {onPay && <td className="p-2">

@@ -1,3 +1,4 @@
+import {restoreSplitInstallments} from "../lib/installmentContinuity";
 import {withSettlement,settlementChanged,type SettlementExtras} from "../lib/settlementDraft";
 import {paperAccount} from "../lib/invoicePaper";
 import {invoiceKey,invoiceName,storedSheets} from "../lib/unifiedInvoices";
@@ -1177,7 +1178,7 @@ ${folderCustomers
 
   useLayoutEffect(() => {
     const chosen = currentAccountingSheets.find(sheet => sheet.id === activeAccountingSheetId);
-    const extras: AccountingInvoiceExtras = { installmentPayments: [], attachments: [], discountMode: "amount", discountValue: 0, ...(chosen?.invoiceExtras || {}) };
+    const extras: AccountingInvoiceExtras = { installmentPayments: [], attachments: [], discountMode: "amount", discountValue: 0, ...restoreSplitInstallments(chosen?.invoiceExtras || {}) };
     setAccountingInvoiceExtrasDraft(extras);
     setSavedAccountingExtras(extras);
     setAccountingInvoicePaymentDraft({...newPaymentDraft(),date:(extras as SettlementExtras).receiptDate||newPaymentDraft().date});
@@ -1819,7 +1820,7 @@ ${folderCustomers
       if (wasPurchase && previous.createdAt) return { ...row, createdAt: previous.createdAt };
       return isPurchase && !wasPurchase ? { ...row, createdAt: previous ? savedAt : (row.createdAt || savedAt) } : row;
     });
-    let extras = invoiceExtrasDirty ? invoiceDraft : activeAccountingSheet?.invoiceExtras;
+    let extras = invoiceExtrasDirty ? invoiceDraft : activeAccountingSheet?.invoiceExtras && restoreSplitInstallments(activeAccountingSheet.invoiceExtras);
 
     const preview = previewAccountingInstallmentIncrease(nextRows, extras);
     if (preview.blocked) {
