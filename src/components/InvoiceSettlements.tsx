@@ -48,7 +48,7 @@ type Props = {
   cash: boolean;
   cashWarning: string;
   saving: boolean;
-  saveCash: () => void;
+  dirty:boolean; usingSavedTotal:boolean; onSave:()=>void; onCancel:()=>void;
   freeMode: boolean;
   cancelled: Payment[];
   onMode: (mode: "cash" | "free" | "scheduled") => void;
@@ -70,7 +70,7 @@ type Props = {
 
 export function InvoiceSettlements({
   title,dueOptions,receiptDate,onReceiptDate,priorCredit=0,method,cashDate,paymentOptions,onMethod,onCashDate,
-  cash, cashWarning, saving, saveCash, freeMode,
+  cash, cashWarning, saving, dirty, usingSavedTotal, onSave, onCancel, freeMode,
   cancelled,
   onMode,
   agreement,
@@ -152,13 +152,13 @@ export function InvoiceSettlements({
     modeDialog.current?.showModal();
   }
   return (
-    <section dir="rtl" className="min-w-0 space-y-4 text-sm text-slate-900">
+    <fieldset disabled={saving} dir="rtl" className="min-w-0 space-y-4 text-sm text-slate-900">
       <div className="grid grid-cols-3 divide-x divide-x-reverse rounded-xl bg-slate-50 py-4 text-center font-bold">
         {([["الإجمالي",recorded.net,"text-slate-900"],["المسدّد",recorded.paid,"text-emerald-700"],[recorded.balance<0?"زيادة":"المتبقي",Math.abs(recorded.balance),"text-red-600"]] as const).map(([label,n,color])=>
         <div key={label} className="min-w-0 px-1">{label}<bdi className={"mt-1 block break-words text-xs sm:text-lg "+color}>{money(n)}</bdi></div>)}
       </div>
       <label className="block font-bold">نوع البيع
-        <select aria-label="نوع البيع" value={mode} disabled={saving} onChange={e=>requestMode(e.target.value as typeof target)}
+        <select aria-label="نوع البيع" value={mode} disabled={saving||editing} onChange={e=>requestMode(e.target.value as typeof target)}
           className="mt-2 w-full rounded-xl border border-slate-300 bg-white p-3 text-base">
           {Object.entries(labels).map(([value,label])=><option key={value} value={value}>{label}</option>)}
         </select>
@@ -196,6 +196,14 @@ export function InvoiceSettlements({
           {index>0&&<span aria-hidden="true" className="absolute right-0 top-1/4 h-1/2 border-r border-slate-200"/>}{label}
         </button>)}
       </div>
+      {usingSavedTotal&&<p className="text-sm text-amber-800">التسديد على صافي الفاتورة المحفوظ قبل تعديلاتك الحالية.</p>}
+      {editing ? active!=="schedule"&&<button type="button" className={main} onClick={()=>navigate("schedule")}>العودة لحفظ أو إلغاء تعديل الأقساط</button> :
+        <div className="flex gap-2 text-sm font-bold">
+          <button type="button" disabled={saving||(!dirty&&!pending)} onClick={onSave}
+            className="flex-1 rounded-xl bg-emerald-600 py-3 text-white disabled:opacity-50">حفظ التسديد</button>
+          <button type="button" disabled={saving} onClick={onCancel}
+            className="flex-1 rounded-xl border border-rose-200 bg-white py-3 text-rose-700">إلغاء التغييرات</button>
+        </div>}
       {active==="method"&&(cash?
         <label className="flex items-center justify-between">طريقة الدفع<select disabled={!pending} className="w-1/2 rounded-lg border bg-white p-2" value={method||"نقداً"} onChange={e=>onMethod(e.target.value)}><option>نقداً</option><option>تحويل</option><option>بطاقة</option></select></label>:paymentOptions)}
       {active==="date"&&<label className="flex items-center justify-between">تاريخ التسديد
@@ -210,7 +218,7 @@ export function InvoiceSettlements({
         <p className="text-center font-bold">تسديد كامل المتبقي <bdi>{money(recorded.balance)}</bdi></p>
         <p className="flex justify-between"><span>{method||"نقداً"}</span><bdi>{cashDate||new Date().toLocaleDateString("sv-SE")}</bdi></p>
         <p>المتبقي بعد التسديد 0 د.ع</p>
-        <button type="button" disabled={saving} className={main} onClick={saveCash}>تأكيد التسديد وحفظ الفاتورة</button>
+
       </div>:<p className="text-emerald-700">تم تسديد كامل الفاتورة</p>)}
       {active==="pay"&&(editing?<button type="button" className={main} onClick={()=>navigate("schedule")}>أكمل إعداد جدول الأقساط</button>:next?<div className="space-y-3">
         <div className="flex flex-wrap justify-between gap-2 font-bold"><span>القسط القادم</span><bdi>{money(next.remaining)}</bdi><bdi>{next.dueDate}</bdi><span>الأقساط المتبقية {due.length}</span></div>
@@ -218,7 +226,7 @@ export function InvoiceSettlements({
       </div>:<p>لا توجد أقساط مستحقة</p>)}
       {active==="add"&&<button type="button" className={main} disabled={disabled||saving||recorded.balance<=0} onClick={()=>onPay()}>＋ إضافة تسديد</button>}
       {active==="manage"&&fixed&&<div className="space-y-2">
-        <button type="button" className={main} onClick={()=>{onEdit(true);navigate("schedule")}}>تعديل الاتفاقية وإعادة الجدولة</button>
+        <button type="button" className={main} onClick={()=>{onEdit(true);navigate("schedule")}}>تعديل اتفاقية التقسيط</button>
         <button type="button" className="w-full p-2 text-red-700" onClick={()=>requestMode("free")}>إلغاء التقسيط والتحويل إلى آجل</button>
       </div>}
       {fixed && (
@@ -280,7 +288,7 @@ export function InvoiceSettlements({
           disabled={disabled || editing || saving || pending}
         />
       )}
-      {!cash && <p className="text-xs text-slate-600">لتثبيت التغييرات، افتح تبويب «الفاتورة» واضغط «حفظ التغييرات».</p>}
-    </section>
+
+    </fieldset>
   );
 }

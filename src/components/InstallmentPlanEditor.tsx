@@ -270,7 +270,7 @@ export function InstallmentPlanEditor({ agreement, payments, invoiceTotal, disco
     </div>
     {error && <p className="text-rose-700">{error}</p>}
     <div className="flex gap-3">
-      <button type="button" disabled={!!error} className="rounded-xl bg-indigo-700 px-4 py-3 font-bold text-white disabled:opacity-40" onClick={apply}>تطبيق الجدول</button>
+      <button type="button" disabled={!!error} className="rounded-xl bg-indigo-700 px-4 py-3 font-bold text-white disabled:opacity-40" onClick={apply}>حفظ التسديد</button>
       <button type="button" onClick={onClose}>إلغاء</button>
     </div>
   </section>;

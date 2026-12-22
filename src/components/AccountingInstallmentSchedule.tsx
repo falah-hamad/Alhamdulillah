@@ -160,7 +160,7 @@ export function visibleInstallments<T extends ReturnType<typeof allocateInstallm
     .sort((left, right) => generation(left.id) - generation(right.id) || left.dueDate.localeCompare(right.dueDate));
 }
 
-export function AccountingInstallmentSchedule({ onHistory, agreement, payments, onPay, paymentDisabled, onReschedule, onDateChange, customerName, onPaymentChange }: {
+export function AccountingInstallmentSchedule({ onHistory, agreement, payments, onPay, paymentDisabled, onDateChange, customerName, onPaymentChange }: {
   agreement: AccountingInvoiceInstallmentAgreement;
   payments: AccountingInvoicePaymentEntry[];
   onHistory?: (id: string) => void;
@@ -169,7 +169,7 @@ export function AccountingInstallmentSchedule({ onHistory, agreement, payments, 
   customerName?: string;
   onPaymentChange?: (updated: AccountingInvoicePaymentEntry[], action: "correct" | "cancel") => void;
   onDateChange?: (id: string, date: string) => void;
-  onReschedule?: () => void;
+
 }) {
   const today = dateFormat.format(new Date());
   const rows = visibleInstallments(allocateInstallmentPayments(agreement, payments)).map(item => {
@@ -218,12 +218,6 @@ export function AccountingInstallmentSchedule({ onHistory, agreement, payments, 
           <h5 className="font-extrabold text-slate-800">جدول الأقساط الحالي</h5>
           <p className="text-xs text-slate-600">الأقساط المتبقية للتسديد: {outstandingCount}</p>
         </div>
-        {onReschedule && outstandingCount > 0 && (
-          <button type="button" disabled={paymentDisabled} onClick={onReschedule}
-            className="rounded-lg border border-indigo-200 px-3 py-2 text-sm font-bold text-indigo-800 disabled:opacity-50">
-            إعادة جدولة الباقي
-          </button>
-        )}
       </div>
       <dialog ref={dialog} dir="rtl" onClick={event => {
         if (event.target !== event.currentTarget) return;
@@ -276,7 +270,7 @@ export function AccountingInstallmentSchedule({ onHistory, agreement, payments, 
                     row.remaining !== rows[index]?.remaining && (
                       <p key={row.id}>المتبقي على القسط {index + 1} بعد الإلغاء <strong>{amountFormat.format(row.remaining)} د.ع</strong></p>
                     ))}
-                  <p>يثبت الإلغاء عند الضغط على «حفظ التغييرات».</p>
+                  <p>يثبت الإلغاء عند الضغط على «حفظ التسديد».</p>
                   <button type="button" className="w-full rounded-xl bg-rose-700 p-3 font-bold text-white"
                     onClick={() => {
                       dialog.current?.close();
@@ -293,7 +287,7 @@ export function AccountingInstallmentSchedule({ onHistory, agreement, payments, 
                 </label>
                 <p>أقصى مبلغ لهذه الدفعة {amountFormat.format(receipt.portion + selected.remaining)} د.ع</p>
                 {revised && <p className="font-bold text-indigo-800">المتبقي بعد التصحيح {amountFormat.format(selected.remaining + receipt.portion - Number(correction.amount))} د.ع</p>}
-                <p>أدخل المبلغ الكامل للدفعة. يثبت التصحيح عند حفظ التغييرات.</p>
+                <p>أدخل المبلغ الكامل للدفعة. يثبت التصحيح عند حفظ التسديد.</p>
                 <button type="button" disabled={!revised} className="w-full rounded-xl bg-blue-600 p-3 font-bold text-white disabled:opacity-50"
                   onClick={() => {
                     if (!revised) return;
