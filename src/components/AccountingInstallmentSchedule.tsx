@@ -1,3 +1,4 @@
+import { installmentCadence } from "../lib/unifiedInstallments";
 import { History, Pencil, Trash2, Wallet, CalendarDays, X } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import type { AccountingInvoiceInstallmentAgreement, AccountingInvoicePaymentEntry } from "../types";
@@ -172,7 +173,7 @@ export function AccountingInstallmentSchedule({ onHistory, agreement, payments, 
 
 }) {
   const today = dateFormat.format(new Date());
-  const rows = visibleInstallments(allocateInstallmentPayments(agreement, payments)).map(item => {
+  const rows = visibleInstallments(allocateInstallmentPayments(agreement, payments.filter(p=>!p.cancelledAt))).map(item => {
     const paid = item.allocated / 100;
     const remaining = item.remaining;
     const overdue = item.dueDate < today;
@@ -210,15 +211,44 @@ export function AccountingInstallmentSchedule({ onHistory, agreement, payments, 
     dialog.current?.showModal();
   };
   const actionStyle = "w-full flex items-center gap-2 px-4 py-3 text-start text-sm font-bold rounded-xl hover:bg-slate-100 text-slate-700 [&>svg]:size-5 [&>svg]:shrink-0";
-  const outstandingCount = rows.filter(row => row.remaining > 0).length;
+  const scheduled = rows.filter(r => !r.id.startsWith("previous-") && r.amount > 0)
+    .sort((a,b)=>a.dueDate.localeCompare(b.dueDate));
+  const outstanding = scheduled.filter(r=>r.remaining>0);
+  const outstandingCount = outstanding.length;
+  const upcoming = outstanding[0];
+  const days = upcoming ? Math.round((Date.parse(upcoming.dueDate)-Date.parse(today))/86400000) : 0;
+  const dayText = new Intl.NumberFormat("ar-IQ-u-nu-latn",{style:"unit",unit:"day",unitDisplay:"long"}).format(Math.abs(days));
+  const timing = !Number.isFinite(days) ? "راجع تاريخ الاستحقاق" : days<0 ? "متأخر منذ "+dayText : days===0 ? "يستحق اليوم" : "باقي "+dayText;
+  const dates = scheduled.map(r=>r.dueDate);
+  const cadence = installmentCadence(dates,agreement.planSettings?.start);
+  const rate = cadence.kind==="regular" ? (cadence.every===1 ?
+    {days:"يومياً",weeks:"أسبوعياً",months:"شهرياً",years:"سنوياً"}[cadence.unit] :
+    "كل "+new Intl.NumberFormat("ar-IQ-u-nu-latn",{style:"unit",unit:cadence.unit.slice(0,-1),unitDisplay:"long"}).format(cadence.every))
+    : cadence.kind==="single"?"دفعة واحدة":cadence.kind==="same-day"?"في اليوم نفسه":cadence.kind==="mixed"?"مخصّص":"—";
+  const money = (v:number)=>amountFormat.format(v)+" د.ع";
+  const total = toMinorUnits(agreement.netTotal);
+  const paid = rows.reduce((sum,row)=>sum+row.allocated,toMinorUnits(agreement.downPayment));
+  const percent = total>0 ? Math.min(outstandingCount?99.99:100,Math.round(paid*10000/total)/100) : 0;
+  const uniform = scheduled.length>0 && scheduled.every(r=>r.amount===scheduled[0].amount);
+  const facts = [
+    ["مبلغ الاتفاقية",money(agreement.netTotal)],["الدفعة المقدمة",money(agreement.downPayment)],
+    ["عدد الأقساط",scheduled.length],["مبلغ القسط",uniform?money(scheduled[0].amount):scheduled.length?"متغيّر":"—"],
+    ["معدل السداد",rate],["الأقساط المتبقية",outstandingCount],
+    ["أول استحقاق",dates[0]||"—"],["آخر استحقاق",dates[dates.length-1]||"—"]
+  ];
   return (
     <div className="space-y-4 rounded-xl border border-indigo-100 bg-white p-3" dir="rtl">
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <div>
-          <h5 className="font-extrabold text-slate-800">جدول الأقساط الحالي</h5>
-          <p className="text-xs text-slate-600">الأقساط المتبقية للتسديد: {outstandingCount}</p>
+      <section aria-label="معلومات اتفاقية التقسيط" className="rounded-xl bg-slate-50 p-3">
+        <dl className="grid grid-cols-2 gap-x-3 gap-y-3 md:grid-cols-4">
+          {facts.map(([label,value])=><div key={label}><dt className="text-xs text-slate-600">{label}</dt>
+            <dd className="mt-1 text-sm font-bold text-slate-900"><bdi>{value}</bdi></dd></div>)}
+        </dl>
+        <div className="mt-4 flex justify-between text-xs font-bold text-emerald-800"><span>نسبة التسديد</span><bdi dir="ltr">{percent}%</bdi></div>
+        <div role="progressbar" aria-label="نسبة التسديد" aria-valuenow={percent} className="mt-2 h-2 overflow-hidden rounded-full bg-slate-200">
+          <div className="h-full rounded-full bg-emerald-600" style={{width:percent+"%"}}/>
         </div>
-      </div>
+      </section>
+      <h5 className="font-extrabold text-slate-800">جدول الأقساط الحالي</h5>
       <dialog ref={dialog} dir="rtl" onClick={event => {
         if (event.target !== event.currentTarget) return;
         const box = event.currentTarget.getBoundingClientRect();
@@ -380,6 +410,22 @@ export function AccountingInstallmentSchedule({ onHistory, agreement, payments, 
           </tbody>
         </table>
       </div>
+      {upcoming ? <section aria-label="القسط القادم" className="space-y-3 rounded-xl border border-blue-100 bg-blue-50 p-3 text-sm">
+        <div className="flex flex-wrap items-center justify-between gap-2 font-bold">
+          <h5 className="text-blue-900">القسط القادم · رقم {rows.indexOf(upcoming)+1}</h5>
+          <span className={days<0?"text-red-700":"text-blue-800"}>{timing}</span>
+        </div>
+        <dl className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+          <div>تاريخ الاستحقاق<dd className="font-bold"><bdi>{upcoming.dueDate}</bdi></dd></div>
+          <div>مبلغ القسط<dd className="font-bold">{money(upcoming.amount)}</dd></div>
+          <div>المسدّد<dd className="font-bold text-emerald-700">{money(upcoming.paid)}</dd></div>
+          <div>المطلوب تسديده<dd className="font-bold text-blue-900">{money(upcoming.remaining)}</dd></div>
+        </dl>
+        {onPay&&<button type="button" disabled={paymentDisabled} onClick={()=>onPay(upcoming.id,upcoming.remaining)}
+          className="w-full rounded-lg bg-blue-600 py-2.5 font-bold text-white disabled:opacity-50">
+          {upcoming.isPartial?"إكمال التسديد":"تسديد القسط"}
+        </button>}
+      </section> : scheduled.length>0 && <p role="status" className="rounded-xl bg-emerald-50 p-3 text-center font-bold text-emerald-800">اكتمل تسديد جميع الأقساط</p>}
     </div>
   );
 }
