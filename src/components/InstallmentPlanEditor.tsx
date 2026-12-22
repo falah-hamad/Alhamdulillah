@@ -1,3 +1,4 @@
+import { createPortal } from "react-dom";
 import { FileText, Check } from "lucide-react";
 import { useState } from "react";
 import { advance, buildUnifiedInstallments, installmentCadence, installmentsByAmount, periodBetween, reopenUnifiedInstallments, type InstallmentDraftRow } from "../lib/unifiedInstallments";
@@ -72,9 +73,9 @@ function cadenceLabel(dates: string[], start: string) {
 
 const field = "mt-1 w-full min-w-0 rounded-lg border border-slate-200 bg-white p-2 text-slate-900";
 
-export function InstallmentPlanEditor({ agreement, payments, invoiceTotal, discountAmount, onApply, onClose }: {
+export function InstallmentPlanEditor({ actionHost, agreement, payments, invoiceTotal, discountAmount, onApply, onClose }: {
   agreement?: Agreement; payments: Payment[]; invoiceTotal: number; discountAmount: number;
-  customerName?: string; invoiceReference?: string;
+  actionHost?: HTMLDivElement|null; customerName?: string; invoiceReference?: string;
   onApply: (agreement: Agreement, payments: Payment[]) => void; onClose: () => void;
 }) {
   const today = new Date().toLocaleDateString("sv-SE");
@@ -195,6 +196,12 @@ export function InstallmentPlanEditor({ agreement, payments, invoiceTotal, disco
     });
     if (result) onApply({ ...next, installments: result.agreement.installments }, result.payments);
   };
+  const actions = <div className="flex items-center gap-2 whitespace-nowrap text-xs font-bold sm:text-sm">
+            <button type="button" disabled={!!error} onClick={apply}
+              className="min-h-10 rounded-lg bg-emerald-600 px-3 text-white disabled:opacity-50">حفظ التغييرات</button>
+            <button type="button" onClick={onClose}
+              className="min-h-10 rounded-lg border border-rose-200 bg-white px-3 text-rose-700">إلغاء</button>
+          </div>;
   return <section id="installment-plan" dir="rtl" className="min-w-0 space-y-4 text-sm">
     <section aria-labelledby="installment-details-title" className="space-y-4 rounded-2xl border border-blue-200 bg-white p-3 text-slate-900 sm:p-5">
       <h4 id="installment-details-title" className="flex items-center gap-2 text-base font-extrabold text-indigo-950 sm:text-lg">
@@ -269,9 +276,6 @@ export function InstallmentPlanEditor({ agreement, payments, invoiceTotal, disco
         <button type="button" className="font-bold text-indigo-700" onClick={()=>{setAmountError("");setDraft(current=>current.map(row=>row && {...row,amount:undefined}))}}>توزيع المبلغ بالتساوي</button>}
     </div>
     {error && <p className="text-rose-700">{error}</p>}
-    <div className="flex gap-3">
-      <button type="button" disabled={!!error} className="rounded-xl bg-indigo-700 px-4 py-3 font-bold text-white disabled:opacity-40" onClick={apply}>حفظ التسديد</button>
-      <button type="button" onClick={onClose}>إلغاء</button>
-    </div>
+    {actionHost ? createPortal(actions,actionHost) : actions}
   </section>;
 }

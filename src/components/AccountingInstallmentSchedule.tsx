@@ -270,7 +270,7 @@ export function AccountingInstallmentSchedule({ onHistory, agreement, payments, 
                     row.remaining !== rows[index]?.remaining && (
                       <p key={row.id}>المتبقي على القسط {index + 1} بعد الإلغاء <strong>{amountFormat.format(row.remaining)} د.ع</strong></p>
                     ))}
-                  <p>يثبت الإلغاء عند الضغط على «حفظ التسديد».</p>
+                  <p>يثبت الإلغاء عند الضغط على «حفظ التغييرات».</p>
                   <button type="button" className="w-full rounded-xl bg-rose-700 p-3 font-bold text-white"
                     onClick={() => {
                       dialog.current?.close();
@@ -287,7 +287,7 @@ export function AccountingInstallmentSchedule({ onHistory, agreement, payments, 
                 </label>
                 <p>أقصى مبلغ لهذه الدفعة {amountFormat.format(receipt.portion + selected.remaining)} د.ع</p>
                 {revised && <p className="font-bold text-indigo-800">المتبقي بعد التصحيح {amountFormat.format(selected.remaining + receipt.portion - Number(correction.amount))} د.ع</p>}
-                <p>أدخل المبلغ الكامل للدفعة. يثبت التصحيح عند حفظ التسديد.</p>
+                <p>أدخل المبلغ الكامل للدفعة. يثبت التصحيح عند حفظ التغييرات.</p>
                 <button type="button" disabled={!revised} className="w-full rounded-xl bg-blue-600 p-3 font-bold text-white disabled:opacity-50"
                   onClick={() => {
                     if (!revised) return;

@@ -65,7 +65,7 @@ type Props = {
   method?:string; cashDate?:string; paymentOptions?:ReactNode;
   onMethod:(v:string)=>void;onCashDate:(v:string)=>void;
   onUpdate: (payments: Payment[]) => void;
-  children: (history: (id: string) => void) => ReactNode;
+  children: (history: (id: string) => void, actionHost: HTMLDivElement | null) => ReactNode;
 };
 
 export function InvoiceSettlements({
@@ -107,6 +107,7 @@ export function InvoiceSettlements({
     ["summary","ملخص الفاتورة"]
   ];
   const active=tabs.some(([id])=>id===tab)?tab:tabs[0][0];
+  const [actionHost,setActionHost]=useState<HTMLDivElement|null>(null);
   const strip=useRef<HTMLDivElement>(null);
   useLayoutEffect(()=>{
     const bar=strip.current;
@@ -152,16 +153,21 @@ export function InvoiceSettlements({
   }
   return (
     <fieldset disabled={saving} dir="rtl" className="min-w-0 space-y-4 text-sm text-slate-900">
-      <div className="grid grid-cols-3 divide-x divide-x-reverse rounded-xl bg-slate-50 py-4 text-center font-bold">
-        {([["الإجمالي",recorded.net,"text-slate-900"],["المسدّد",recorded.paid,"text-emerald-700"],[recorded.balance<0?"زيادة":"المتبقي",Math.abs(recorded.balance),"text-red-600"]] as const).map(([label,n,color])=>
-        <div key={label} className="min-w-0 px-1">{label}<bdi className={"mt-1 block break-words text-xs sm:text-lg "+color}>{money(n)}</bdi></div>)}
-      </div>
-      <label className="block font-bold">نوع البيع
+      <div>
+        <div className="flex flex-wrap items-center justify-between gap-2 font-bold">
+          <span>نوع البيع</span>
+          <div ref={setActionHost}>{!editing && <div className="flex items-center gap-2 whitespace-nowrap text-xs font-bold sm:text-sm">
+            <button type="button" disabled={saving||(!dirty&&!pending)} onClick={onSave}
+              className="min-h-10 rounded-lg bg-emerald-600 px-3 text-white disabled:opacity-50">حفظ التغييرات</button>
+            <button type="button" disabled={saving} onClick={onCancel}
+              className="min-h-10 rounded-lg border border-rose-200 bg-white px-3 text-rose-700">إلغاء</button>
+          </div>}</div>
+        </div>
         <select aria-label="نوع البيع" value={mode} disabled={saving||editing} onChange={e=>requestMode(e.target.value as typeof target)}
           className="mt-2 w-full rounded-xl border border-slate-300 bg-white p-3 text-base">
           {Object.entries(labels).map(([value,label])=><option key={value} value={value}>{label}</option>)}
         </select>
-      </label>
+      </div>
       <dialog ref={modeDialog} dir="rtl" aria-label="تغيير نوع البيع" className="m-auto w-[92vw] max-w-sm space-y-4 rounded-2xl p-5 text-start shadow-xl backdrop:bg-slate-900/30">
         <h4 className="text-base font-bold">التحويل إلى {labels[target]}؟</h4>
         <p>المسدّد محفوظ {money(recorded.paid)}. المتبقي {money(recorded.balance)}.</p>
@@ -196,13 +202,7 @@ export function InvoiceSettlements({
         </button>)}
       </div>
       {usingSavedTotal&&<p className="text-sm text-amber-800">التسديد على صافي الفاتورة المحفوظ قبل تعديلاتك الحالية.</p>}
-      {editing ? active!=="schedule"&&<button type="button" className={main} onClick={()=>navigate("schedule")}>العودة لحفظ أو إلغاء تعديل الأقساط</button> :
-        <div className="flex gap-2 text-sm font-bold">
-          <button type="button" disabled={saving||(!dirty&&!pending)} onClick={onSave}
-            className="flex-1 rounded-xl bg-emerald-600 py-3 text-white disabled:opacity-50">حفظ التسديد</button>
-          <button type="button" disabled={saving} onClick={onCancel}
-            className="flex-1 rounded-xl border border-rose-200 bg-white py-3 text-rose-700">إلغاء التغييرات</button>
-        </div>}
+      {editing && active!=="schedule"&&<button type="button" className={main} onClick={()=>navigate("schedule")}>العودة إلى جدول الأقساط</button>}
       {active==="method"&&(cash?
         <label className="flex items-center justify-between">طريقة الدفع<select disabled={!pending} className="w-1/2 rounded-lg border bg-white p-2" value={method||"نقداً"} onChange={e=>onMethod(e.target.value)}><option>نقداً</option><option>تحويل</option><option>بطاقة</option></select></label>:paymentOptions)}
       {active==="date"&&<label className="flex items-center justify-between">تاريخ التسديد
@@ -220,7 +220,7 @@ export function InvoiceSettlements({
       {active==="add"&&<button type="button" className={main} disabled={disabled||saving||recorded.balance<=0} onClick={()=>onPay()}>＋ إضافة تسديد</button>}
       {fixed && (
         <div hidden={active !== "schedule"} className="space-y-3">
-          {children((id) => navigate("history", id))}
+          {children((id) => navigate("history", id), actionHost)}
         </div>
       )}
       {active === "summary" && (

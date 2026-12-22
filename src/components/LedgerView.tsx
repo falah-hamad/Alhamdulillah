@@ -1415,7 +1415,7 @@ ${folderCustomers
       displayedInstallmentAgreement && !installmentId ? pinPayments(displayedInstallmentAgreement, next) : next);
     paymentDialog.current?.close();
 
-    showToast("تم تحديث المعاينة. اضغط «حفظ التسديد» للتثبيت.");
+    showToast("تم تحديث المعاينة. اضغط «حفظ التغييرات» للتثبيت.");
   };
 
   const cancelSettlement=()=>{
@@ -1453,8 +1453,8 @@ ${folderCustomers
     }
   };
 
-  const renderInstallmentEditor = () => {
-    return <InstallmentPlanEditor
+  const renderInstallmentEditor = (actionHost: HTMLDivElement|null) => {
+    return <InstallmentPlanEditor actionHost={actionHost}
       customerName={selectedCustomer?.name} invoiceReference={activeAccountingSheet?.name}
       agreement={displayedInstallmentAgreement}
       payments={accountingInvoiceExtrasDraft.installmentPayments || []}
@@ -5723,7 +5723,7 @@ onReceiptDate={date=>{
                                     editing={isInstallmentAgreementFormOpen} disabled={!adjustmentAvailable}
                                     onEdit={setIsInstallmentAgreementFormOpen} onPay={openPaymentForm}
                                     onUpdate={changeReceipts}>
-                                    {showHistory => <>
+                                    {(showHistory, actionHost) => <>
                                     {displayedInstallmentAgreement && !isInstallmentAgreementFormOpen && (
                                       <div className="flex flex-wrap items-center justify-between gap-2">
                                         <h4 className="font-extrabold text-indigo-950">اتفاقية التقسيط</h4>
@@ -5733,7 +5733,7 @@ onReceiptDate={date=>{
                                         </button>
                                       </div>
                                     )}
-                                    {isInstallmentAgreementFormOpen && renderInstallmentEditor()}
+                                    {isInstallmentAgreementFormOpen && renderInstallmentEditor(actionHost)}
                                     {installmentPreview.blocked && <p role="status" className="text-sm text-amber-800">تعذّر توزيع الزيادة على الجدول الحالي.</p>}
                                     {!installmentPreview.blocked && displayedInstallmentAgreement !== accountingInvoiceExtrasDraft.installmentAgreement && (
                                       <p role="status" className="text-sm font-bold text-indigo-800">معاينة مؤقتة للأقساط بعد تعديل المجموع. احفظ التغييرات لتثبيت الجدول وتفعيل التسديد.</p>
@@ -5747,7 +5747,7 @@ onReceiptDate={date=>{
                                         onPaymentChange={(updated, action) => {
                                           changeReceipts(updated);
                                           setAccountingInvoicePaymentDraft(current => ({ ...current, amount: "", installmentId: "", notes: "" }));
-                                          showToast(action === "cancel" ? "اضغط حفظ التسديد لتثبيت إلغاء التسديد." : "تم تصحيح الدفعة مؤقتاً. اضغط حفظ التسديد للتثبيت.");
+                                          showToast(action === "cancel" ? "اضغط حفظ التغييرات لتثبيت إلغاء التسديد." : "تم تصحيح الدفعة مؤقتاً. اضغط حفظ التغييرات للتثبيت.");
                                         }}
                                         onDateChange={(id, dueDate) => {
                                           const updated = changeInstallmentBalance(displayedInstallmentAgreement,
@@ -5756,7 +5756,7 @@ onReceiptDate={date=>{
                                           setAccountingInvoiceExtrasDraft(current => ({
                                             ...current, installmentAgreement: updated.agreement, installmentPayments: updated.payments,
                                           }));
-                                          showToast("تم تعديل الموعد مؤقتاً. اضغط حفظ التسديد للتثبيت.");
+                                          showToast("تم تعديل الموعد مؤقتاً. اضغط حفظ التغييرات للتثبيت.");
                                         }}
                                         onPay={openPaymentForm}
                                       />
