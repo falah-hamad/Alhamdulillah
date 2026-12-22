@@ -1,3 +1,5 @@
+import {recordPlanChanges} from "../lib/installmentDetails";
+import type {InstallmentInfo} from "../types";
 import {restoreSplitInstallments} from "../lib/installmentContinuity";
 import {withSettlement,settlementChanged,type SettlementExtras} from "../lib/settlementDraft";
 import {paperAccount} from "../lib/invoicePaper";
@@ -408,6 +410,7 @@ export default function LedgerView({
   const remainingOnSelected = Math.round(((selectedInstallment?.remaining ?? 0) - enteredInstallmentAmount) * 100) / 100;
   const adjustmentAvailable = !installmentPreview.blocked &&
     displayedInstallmentAgreement === accountingInvoiceExtrasDraft.installmentAgreement;
+  const [focusInstallment,setFocusInstallment]=useState("");
   const [isInstallmentAgreementFormOpen, setIsInstallmentAgreementFormOpen] = useState(false);
   const [isSavingAccountingInvoiceExtras, setIsSavingAccountingInvoiceExtras] = useState(false);
   const [isUploadingAccountingInvoiceAttachment, setIsUploadingAccountingInvoiceAttachment] = useState(false);
@@ -1182,7 +1185,7 @@ ${folderCustomers
     setAccountingInvoiceExtrasDraft(extras);
     setSavedAccountingExtras(extras);
     setAccountingInvoicePaymentDraft({...newPaymentDraft(),date:(extras as SettlementExtras).receiptDate||newPaymentDraft().date});
-    setIsInstallmentAgreementFormOpen(false);
+    setIsInstallmentAgreementFormOpen(false);setFocusInstallment("");
   }, [selectedCustomer?.id, activeAccountingSheetId]);
 
   useEffect(() => {
@@ -1423,7 +1426,7 @@ ${folderCustomers
     setAccountingInvoiceExtrasDraft(current=>withSettlement(current,savedAccountingExtras));
     setAccountingInvoicePaymentDraft({...newPaymentDraft(),date:(savedAccountingExtras as SettlementExtras).receiptDate||newPaymentDraft().date});
     setPaymentError("");
-    setIsInstallmentAgreementFormOpen(false);
+    setIsInstallmentAgreementFormOpen(false);setFocusInstallment("");
     setPaymentRevision(n=>n+1);
   };
   const saveSettlement=async (draft: SettlementExtras=paymentDraft)=>{
@@ -1438,13 +1441,14 @@ ${folderCustomers
     setIsSavingAccountingInvoiceExtras(true);
     try{
       if(details.settlementMode==="cash")details=settleCash(details,cashNet,at,auth.currentUser?.displayName||"");
+      if(details.installmentAgreement)details={...details,installmentAgreement:recordPlanChanges(savedAccountingExtras.installmentAgreement,details.installmentAgreement,at,auth.currentUser?.displayName||"")};
       const sheets=currentAccountingSheets.map(s=>s.id===activeAccountingSheet.id?{...s,invoiceExtras:{...details,updatedAt:at}}:s);
       if(!checkSheetCredit(selectedCustomer,sheets))return false;
       await updateCustomer({...selectedCustomer,accountingSheets:sheets});
       setSavedAccountingExtras(prev=>withSettlement(prev,details));
       setAccountingInvoiceExtrasDraft(prev=>withSettlement(prev,details));
       setAccountingInvoicePaymentDraft({...newPaymentDraft(),date:details.receiptDate||newPaymentDraft().date});
-      setIsInstallmentAgreementFormOpen(false);
+      setIsInstallmentAgreementFormOpen(false);setFocusInstallment("");
       showToast("تم حفظ التسديد.");
       return true;
     }catch(error){
@@ -1454,8 +1458,31 @@ ${folderCustomers
     }
   };
 
+  const updateInstallmentInfo=(id:string,patch:Partial<InstallmentInfo>)=>{
+    setAccountingInvoiceExtrasDraft(current=>{
+      const plan=current.installmentAgreement;
+      if(!plan?.installments.some(r=>r.id===id))return current;
+      const info=plan.info||[];
+      const old=info.find(r=>r.id===id);
+      return {...current,installmentAgreement:{...plan,info:[...info.filter(r=>r.id!==id),{...old,...patch,id}]}};
+    });
+  };
+  const uploadInstallmentFiles=async(id:string,files:File[])=>{
+    if(!selectedCustomer||!activeAccountingSheet||files.some(f=>f.size>10*1024*1024))throw Error("file");
+    setIsUploadingAccountingInvoiceAttachment(true);
+    try{
+      const uploaded:AccountingInvoiceAttachment[]=[];
+      for(const file of files){
+        const key=crypto.randomUUID();
+        const url=await uploadUserFile(selectedCustomer.userId||auth.currentUser?.uid||"","accounting-invoices/"+selectedCustomer.id+"/"+activeAccountingSheet.id,key+"-"+file.name,file);
+        uploaded.push({id:key,url,name:file.name,size:file.size,uploadedAt:new Date().toISOString()});
+      }
+      const old=displayedInstallmentAgreement?.info?.find(i=>i.id===id);
+      updateInstallmentInfo(id,{files:[...(old?.files||[]),...uploaded]});
+    }finally{setIsUploadingAccountingInvoiceAttachment(false)}
+  };
   const renderInstallmentEditor = (actionHost: HTMLDivElement|null) => {
-    return <InstallmentPlanEditor actionHost={actionHost}
+    return <InstallmentPlanEditor actionHost={actionHost} focusId={focusInstallment}
       customerName={selectedCustomer?.name} invoiceReference={activeAccountingSheet?.name}
       agreement={displayedInstallmentAgreement}
       payments={accountingInvoiceExtrasDraft.installmentPayments || []}
@@ -5741,6 +5768,10 @@ onReceiptDate={date=>{
                                     )}
                                     {displayedInstallmentAgreement && !isInstallmentAgreementFormOpen && (
                                       <AccountingInstallmentSchedule onHistory={showHistory}
+                                        pending={paymentDirty} invoiceName={activeAccountingSheet?.name}
+                                        onInfo={info=>updateInstallmentInfo(info.id,info)}
+                                        onFiles={uploadInstallmentFiles}
+                                        onAmount={id=>{setFocusInstallment(id);setIsInstallmentAgreementFormOpen(true)}}
                                         agreement={displayedInstallmentAgreement}
                                         payments={accountingInvoiceExtrasDraft.installmentPayments || []}
                                         paymentDisabled={!adjustmentAvailable}

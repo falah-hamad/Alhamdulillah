@@ -1,7 +1,7 @@
 import { editedSchedule } from "../lib/installmentContinuity";
 import { createPortal } from "react-dom";
 import { FileText, Check } from "lucide-react";
-import { useState } from "react";
+import { useState, useEffect, useRef } from "react";
 import { advance, buildUnifiedInstallments, installmentCadence, installmentsByAmount, periodBetween, reopenUnifiedInstallments, type InstallmentDraftRow } from "../lib/unifiedInstallments";
 export { periodBetween } from "../lib/unifiedInstallments";
 import type { AccountingInvoiceInstallmentAgreement as Agreement, AccountingInvoicePaymentEntry as Payment, InstallmentPlanStep as Step } from "../types";
@@ -74,14 +74,22 @@ function cadenceLabel(dates: string[], start: string) {
 
 const field = "mt-1 w-full min-w-0 rounded-lg border border-slate-200 bg-white p-2 text-slate-900";
 
-export function InstallmentPlanEditor({ actionHost, agreement, payments, invoiceTotal, discountAmount, onApply, onClose }: {
+export function InstallmentPlanEditor({ focusId, actionHost, agreement, payments, invoiceTotal, discountAmount, onApply, onClose }: {
   agreement?: Agreement; payments: Payment[]; invoiceTotal: number; discountAmount: number;
-  actionHost?: HTMLDivElement|null; customerName?: string; invoiceReference?: string;
+  focusId?:string; actionHost?: HTMLDivElement|null; customerName?: string; invoiceReference?: string;
   onApply: (agreement: Agreement, payments: Payment[]) => void; onClose: () => void;
 }) {
   const today = new Date().toLocaleDateString("sv-SE");
   const existing = agreement ? visibleInstallments(allocateInstallmentPayments(agreement, payments)) : [];
   const open = existing.filter(row => row.remaining > 0);
+  const focusInput=useRef<HTMLInputElement>(null);
+  useEffect(()=>{
+    if(focusId&&focusInput.current){
+      focusInput.current.scrollIntoView({block:"center"});
+      focusInput.current.focus({preventScroll:true});
+      focusInput.current.select();
+    }
+  },[focusId]);
   const retained = existing.filter(row => row.remaining===0 && !row.id.startsWith("previous-")).length;
   const partial = open.reduce((n,row)=>n+row.allocated,0);
   const lastPartial = open.reduce((last,row,i)=>row.allocated>0?i:last,-1);
@@ -113,7 +121,7 @@ export function InstallmentPlanEditor({ actionHost, agreement, payments, invoice
     const schedule = { firstDate: firstDate || advance(initialStart,1,initialUnit), period };
     const result: InstallmentDraftRow[] = [];
     for (const [i,row] of open.entries()) {
-      const candidate = { amount: row.allocated ? String(row.amount) : restored[i]?.amount };
+      const candidate = { amount: focusId || row.allocated ? String(row.amount) : restored[i]?.amount };
       const generated = buildUnifiedInstallments([...result,candidate],i+1,initialStart,0,schedule)[i];
       result.push(generated?.dueDate === row.dueDate ? candidate : {...candidate,fixedDate:row.dueDate});
     }
@@ -248,6 +256,7 @@ export function InstallmentPlanEditor({ actionHost, agreement, payments, invoice
           difference < 0 ? <>الزيادة في التوزيع: <bdi>{money(-difference / 100)}</bdi></> : error ? "راجع بيانات الأقساط" : "التوزيع مكتمل"}
       </div>
     </section>
+    {focusId&&<p className="rounded-xl bg-blue-50 p-3 text-sm">عدّل مبلغ القسط المحدد، ثم عدّل الفرق يدوياً في قسط آخر ليطابق المجموع مبلغ الاتفاقية.</p>}
     <div className="space-y-2">
       {rows.map((row, i) => {
         const base = i ? rows[i - 1].dueDate : start;
@@ -259,7 +268,7 @@ export function InstallmentPlanEditor({ actionHost, agreement, payments, invoice
             {i>lastPartial && rows.length > (agreement ? 1 : 2) && <button type="button" aria-label={`حذف القسط ${retained+i+1}`} className="text-rose-700" onClick={() => remove(i)}>حذف</button>}
           </div>
           <div className="grid grid-cols-2 gap-2 text-xs sm:grid-cols-[1fr_1.1fr_1.4fr] sm:text-base [&>label]:min-w-0 [&>label>input]:h-11 [&>label>input]:px-1">
-            <label>مبلغ القسط<input className={field} type="number" min="0" step="0.01"
+            <label>مبلغ القسط<input ref={focusId&&open[i]?.id===focusId?focusInput:undefined} className={field} type="number" min="0" step="0.01"
               value={item.amount ?? row.amount} placeholder={String(row.amount)}
               onFocus={e=>e.currentTarget.select()} onChange={e=>update(i,{amount:e.target.value})} /></label>
             <PeriodField every={row.period.every} unit={row.period.unit}

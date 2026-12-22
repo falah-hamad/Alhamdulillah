@@ -87,7 +87,16 @@ export interface InstallmentPlanStep {
   dateAuto?: boolean;
 }
 
+export interface InstallmentInfo {
+  id: string;
+  note?: string;
+  reminder?: string;
+  files?: AccountingInvoiceAttachment[];
+  changes?: Array<{at:string; text:string; by:string}>;
+}
+
 export interface AccountingInvoiceInstallmentAgreement {
+  info?: InstallmentInfo[];
   planSettings?: { mode: "simple" | "flexible" | "stages"; start: string; steps: InstallmentPlanStep[] };
   id: string;
   createdAt: string;
@@ -514,5 +523,3 @@ export interface AppNotification {
   createdAt: string; // ISO string
   data?: Record<string, any>;
 }
-
-

@@ -1,5 +1,6 @@
+import {InstallmentView,type DetailActions} from "./InstallmentView";
 import { installmentCadence } from "../lib/unifiedInstallments";
-import { History, Pencil, Trash2, Wallet, CalendarDays, X } from "lucide-react";
+import { History, Pencil, Trash2, CalendarDays, Eye } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import type { AccountingInvoiceInstallmentAgreement, AccountingInvoicePaymentEntry } from "../types";
 
@@ -128,7 +129,7 @@ export function visibleInstallments<T extends ReturnType<typeof allocateInstallm
     .sort((left, right) => left.dueDate.localeCompare(right.dueDate));
 }
 
-export function AccountingInstallmentSchedule({ onHistory, agreement, payments, onPay, paymentDisabled, onDateChange, customerName, onPaymentChange }: {
+export function AccountingInstallmentSchedule({ onHistory, agreement, payments, onPay, paymentDisabled, onDateChange, customerName, onPaymentChange, ...actions }: DetailActions & {
   agreement: AccountingInvoiceInstallmentAgreement;
   payments: AccountingInvoicePaymentEntry[];
   onHistory?: (id: string) => void;
@@ -139,7 +140,9 @@ export function AccountingInstallmentSchedule({ onHistory, agreement, payments, 
   onDateChange?: (id: string, date: string) => void;
 
 }) {
-  const today = dateFormat.format(new Date());
+  const [now,setNow]=useState(()=>new Date());
+  useEffect(()=>{const timer=setInterval(()=>setNow(new Date()),30000);return ()=>clearInterval(timer)},[]);
+  const today = dateFormat.format(now);
   const rows = visibleInstallments(allocateInstallmentPayments(agreement, payments.filter(p=>!p.cancelledAt))).map(item => {
     const paid = item.allocated / 100;
     const remaining = item.remaining;
@@ -221,25 +224,15 @@ export function AccountingInstallmentSchedule({ onHistory, agreement, payments, 
         const box = event.currentTarget.getBoundingClientRect();
         if (event.clientX < box.left || event.clientX > box.right || event.clientY < box.top || event.clientY > box.bottom) event.currentTarget.close();
       }} onClose={() => setSelectedId("")}
-        aria-label="إجراءات القسط" className="m-auto max-h-[85dvh] overflow-y-auto overscroll-contain w-[96%] max-w-sm rounded-3xl bg-white border border-slate-200 p-4 sm:p-5 text-right font-sans text-sm shadow-2xl backdrop:bg-slate-900/20">
-        {selected && <div className="space-y-1.5">
-          <div className="border-b border-slate-100 px-3 py-2 text-xs text-slate-500">
-            <div className="flex items-center justify-between">
-              <div>
-                <span className="text-[10px] font-bold">إجراءات القسط</span>
-                <h5 className="font-black text-slate-800">القسط {selectedIndex + 1} · <bdi>{selected.dueDate}</bdi></h5>
-              </div>
-              <button type="button" aria-label="إغلاق" className="rounded-xl p-2 hover:bg-slate-100" onClick={() => dialog.current?.close()}><X size={18} /></button>
-            </div>
-            <div className="flex flex-wrap gap-x-3 gap-y-1">
-              <span>المسدّد {amountFormat.format(selected.paid)} د.ع</span>
-              <strong className="text-slate-800">المتبقي {amountFormat.format(selected.remaining)} د.ع</strong>
-            </div>
-            {!!selected.movedAmount && selected.balanceAction!=="reschedule" && <p>المبلغ المنقول من القسط {amountFormat.format(selected.movedAmount)} د.ع</p>}
-          </div>
+        aria-label="إجراءات القسط" className="m-auto max-h-[85dvh] overflow-y-auto overscroll-contain w-[96%] max-w-md rounded-3xl bg-white border border-slate-200 p-4 sm:p-5 text-right font-sans text-sm shadow-2xl backdrop:bg-slate-900/20">
+        {selected && <InstallmentView key={selected.id} {...actions}
+          row={selected} number={selectedIndex+1} count={rows.length} today={today} disabled={paymentDisabled}
+          info={agreement.info?.find(i=>i.id===selected.id)??{id:selected.id}} receipts={receipts}
+          close={()=>dialog.current?.close()} customer={customerName}
+          pay={onPay?()=>{dialog.current?.close();onPay(selected.id,selected.remaining)}:undefined}>
           {!correction && onHistory && <button type="button" className={actionStyle}
             onClick={() => { dialog.current?.close(); onHistory(selected.id); }}>
-            <History className="text-indigo-600" />سجل تسديدات القسط
+            <History className="text-indigo-600" />فتح السجل الكامل لهذا القسط
           </button>}
           {receipts.length > 0 && onPaymentChange && !paymentDisabled && (
             correction ? <div className="space-y-3">
@@ -305,8 +298,6 @@ export function AccountingInstallmentSchedule({ onHistory, agreement, payments, 
             </>
           )}
           {!correction && selected.remaining > 0 && !paymentDisabled && <>
-            {onPay && <button type="button" className={actionStyle + " !text-blue-600"}
-              onClick={() => { dialog.current?.close(); onPay(selected.id, selected.remaining); }}><Wallet aria-hidden="true" className="text-blue-600" />{selected.isPartial ? "إكمال التسديد" : "تسجيل تسديد"}</button>}
             {onDateChange && <details>
               <summary className={actionStyle + " cursor-pointer list-none [&::-webkit-details-marker]:hidden"}><CalendarDays aria-hidden="true" className="text-indigo-600" />تغيير موعد الاستحقاق</summary>
               <label className="block px-4"><span className="sr-only">موعد الاستحقاق</span>
@@ -317,7 +308,7 @@ export function AccountingInstallmentSchedule({ onHistory, agreement, payments, 
                 onClick={() => { dialog.current?.close(); onDateChange(selected.id, newDate); }}>تطبيق الموعد على القسط</button>}
             </details>}
           </>}
-        </div>}
+        </InstallmentView>}
       </dialog>
       <div className="overflow-x-auto rounded-lg border border-slate-200">
         <table aria-label="جدول الأقساط الحالي" className="w-full min-w-[480px] border-collapse text-center text-xs sm:text-sm">
@@ -353,7 +344,10 @@ export function AccountingInstallmentSchedule({ onHistory, agreement, payments, 
                     openActions(row);
                   }
                 }}>
-                <th scope="row" className="p-2 font-normal">{index + 1}</th>
+                <th scope="row" className="p-2 font-normal">{index + 1}
+                  {row.remaining>0 && agreement.info?.some(i=>i.id===row.id && i.reminder && Date.parse(i.reminder)<=now.getTime()) &&
+                    <span role="status" className="block rounded bg-amber-100 p-1 text-amber-900">حان التذكير</span>}
+                </th>
                 <td className="whitespace-nowrap p-2" dir="ltr">{row.dueDate}</td>
                 <td className="whitespace-nowrap p-2 font-bold">{amountFormat.format(row.amount)} د.ع</td>
                 <td className="whitespace-nowrap p-2 text-emerald-800">{amountFormat.format(row.paid)} د.ع</td>
@@ -364,14 +358,16 @@ export function AccountingInstallmentSchedule({ onHistory, agreement, payments, 
                     {row.balanceAction === "distribute" ? "وُزّع على الأقساط اللاحقة" : "مرحّل"} {amountFormat.format(row.movedAmount)} د.ع
                   </span>}
                 </td>
-                {onPay && <td className="p-2">
+                {onPay && <td className="p-2"><div className="flex items-center justify-center gap-1">
+                  <button type="button" aria-label={"عرض القسط "+(index+1)} onClick={()=>openActions(row)}
+                    className="inline-flex items-center gap-1 rounded-lg border border-blue-200 px-2 py-2 font-bold text-blue-700"><Eye size={15}/>عرض</button>
                   <button type="button" disabled={paymentDisabled || row.remaining <= 0}
                     aria-label={`${row.isPartial ? "إكمال التسديد للقسط" : "تسديد القسط"} ${index + 1}`}
                     onClick={() => onPay(row.id, row.remaining)}
                     className="disabled:pointer-events-none whitespace-nowrap rounded-lg bg-blue-600 px-3 py-2 font-bold text-white disabled:bg-slate-100 disabled:text-slate-500">
                     {row.isPartial ? "إكمال التسديد" : "تسديد"}
                   </button>
-                </td>}
+                </div></td>}
               </tr>
             ))}
           </tbody>
