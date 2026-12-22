@@ -1,8 +1,8 @@
 import {useState,type ReactNode} from "react";
 import type {AccountingInvoicePaymentEntry as Payment, InstallmentInfo} from "../types";
-import {printElement} from "../utils/printUtils";
 
 export type DetailActions={
+  printReceipt?:(element:HTMLElement)=>Promise<void>;
   onInfo?:(info:InstallmentInfo)=>void;
   onAmount?:(id:string)=>void;
   onFiles?:(id:string,files:File[])=>Promise<void>;
@@ -18,7 +18,7 @@ type Props=DetailActions & {
 const money=(n:number)=>n.toLocaleString("en-US",{maximumFractionDigits:2})+" د.ع";
 const tabs=["التفاصيل","سجل التسديدات","سجل التعديلات"];
 const action="w-full rounded-lg p-3 text-start font-bold text-blue-800 hover:bg-blue-50";
-export function InstallmentView({row,number,count,today,customer,invoiceName,info,receipts,close,pay,children,onInfo,onFiles,onAmount,pending,disabled}:Props){
+export function InstallmentView({row,number,count,today,customer,invoiceName,printReceipt,info,receipts,close,pay,children,onInfo,onFiles,onAmount,pending,disabled}:Props){
   const [tab,setTab]=useState(0);
   const [more,setMore]=useState(false);
   const [notice,setNotice]=useState("");
@@ -74,9 +74,9 @@ export function InstallmentView({row,number,count,today,customer,invoiceName,inf
           {entry.amount!==portion&&<p>إجمالي الدفعة المشتركة {money(entry.amount)}</p>}
           <p>مستلم المبلغ {entry.receivedBy||"—"}</p><p className="break-words">{entry.notes}</p>
         </article>
-        <button type="button" disabled={pending} className={action+" disabled:opacity-50"} onClick={async e=>{
+        <button type="button" disabled={pending||!printReceipt} className={action+" disabled:opacity-50"} onClick={async e=>{
           const article=e.currentTarget.parentElement?.querySelector("article");
-          if(article)try{await printElement(article,{title:"وصل تسديد"})}catch{setNotice("تعذّرت طباعة الوصل.")}
+          if(article&&printReceipt)try{await printReceipt(article)}catch{setNotice("تعذّرت طباعة الوصل.")}
         }}>طباعة وصل التسديد</button>
       </details>)}
     </div>}

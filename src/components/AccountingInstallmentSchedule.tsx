@@ -225,7 +225,7 @@ export function AccountingInstallmentSchedule({ onHistory, agreement, payments, 
         if (event.clientX < box.left || event.clientX > box.right || event.clientY < box.top || event.clientY > box.bottom) event.currentTarget.close();
       }} onClose={() => setSelectedId("")}
         aria-label="إجراءات القسط" className="m-auto max-h-[85dvh] overflow-y-auto overscroll-contain w-[96%] max-w-md rounded-3xl bg-white border border-slate-200 p-4 sm:p-5 text-right font-sans text-sm shadow-2xl backdrop:bg-slate-900/20">
-        {selected && <InstallmentView key={selected.id} {...actions}
+        {selected && <div key={selected.id}><InstallmentView {...actions}
           row={selected} number={selectedIndex+1} count={rows.length} today={today} disabled={paymentDisabled}
           info={agreement.info?.find(i=>i.id===selected.id)??{id:selected.id}} receipts={receipts}
           close={()=>dialog.current?.close()} customer={customerName}
@@ -308,7 +308,7 @@ export function AccountingInstallmentSchedule({ onHistory, agreement, payments, 
                 onClick={() => { dialog.current?.close(); onDateChange(selected.id, newDate); }}>تطبيق الموعد على القسط</button>}
             </details>}
           </>}
-        </InstallmentView>}
+        </InstallmentView></div>}
       </dialog>
       <div className="overflow-x-auto rounded-lg border border-slate-200">
         <table aria-label="جدول الأقساط الحالي" className="w-full min-w-[480px] border-collapse text-center text-xs sm:text-sm">
