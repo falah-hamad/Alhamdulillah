@@ -1467,7 +1467,7 @@ ${folderCustomers
       return {...current,installmentAgreement:{...plan,info:[...info.filter(r=>r.id!==id),{...old,...patch,id}]}};
     });
   };
-  const uploadInstallmentFiles=async(id:string,files:File[])=>{
+  const uploadInstallmentFiles=async(id:string,files:File[],receiptId?:string)=>{
     if(!selectedCustomer||!activeAccountingSheet||files.some(f=>f.size>10*1024*1024))throw Error("file");
     setIsUploadingAccountingInvoiceAttachment(true);
     try{
@@ -1476,6 +1476,11 @@ ${folderCustomers
         const key=crypto.randomUUID();
         const url=await uploadUserFile(selectedCustomer.userId||auth.currentUser?.uid||"","accounting-invoices/"+selectedCustomer.id+"/"+activeAccountingSheet.id,key+"-"+file.name,file);
         uploaded.push({id:key,url,name:file.name,size:file.size,uploadedAt:new Date().toISOString()});
+      }
+      if(receiptId){
+        setAccountingInvoiceExtrasDraft(current=>({...current,installmentPayments:(current.installmentPayments||[]).map(p=>
+          p.id===receiptId?{...p,attachments:[...(p.attachments||[]),...uploaded]}:p)}));
+        return;
       }
       const old=displayedInstallmentAgreement?.info?.find(i=>i.id===id);
       updateInstallmentInfo(id,{files:[...(old?.files||[]),...uploaded]});
@@ -5774,6 +5779,9 @@ onReceiptDate={date=>{
                                         printReceipt={async element=>{await printElement(element,{title:"وصل تسديد"})}}
                                         onInfo={info=>updateInstallmentInfo(info.id,info)}
                                         onFiles={uploadInstallmentFiles}
+                                        onReceiptInfo={(id,patch)=>setAccountingInvoiceExtrasDraft(current=>({
+                                          ...current,installmentPayments:(current.installmentPayments||[]).map(p=>p.id===id?{...p,...patch}:p)
+                                        }))}
                                         onAmount={id=>{setFocusInstallment(id);setIsInstallmentAgreementFormOpen(true)}}
                                         agreement={displayedInstallmentAgreement}
                                         payments={accountingInvoiceExtrasDraft.installmentPayments || []}

@@ -160,7 +160,7 @@ export function AccountingInstallmentSchedule({ onHistory, agreement, payments, 
   const [newDate, setNewDate] = useState("");
   const selectedIndex = rows.findIndex(row => row.id === selectedId);
   const selected = rows[selectedIndex];
-  const receipts = selected?.paid ? pinPayments(agreement, payments)
+  const receipts = selected?.paid ? pinPayments(agreement, payments.filter(p=>!p.cancelledAt))
     .map(entry => ({ entry, portion: paymentPortion(entry, selectedId) }))
     .filter(receipt => receipt.portion > 0) : [];
   const receipt = receipts.find(item => item.entry.id === correction?.id);

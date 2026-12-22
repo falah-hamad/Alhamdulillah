@@ -1,3 +1,5 @@
+import {installmentReceipts,paymentTiming} from "../lib/receiptTimeline";
+import {receiptNumber} from "../lib/receiptHistory";
 import {createPortal} from "react-dom";
 import {useEffect,useRef,useState,type ReactNode} from "react";
 import {ArrowRight,ArrowLeft,MoreVertical,Eye,Wallet,Pencil,Bell,Printer,Share2,X} from "lucide-react";
@@ -9,7 +11,8 @@ export type DetailActions={
   printReceipt?:(element:HTMLElement)=>Promise<void>;
   onInfo?:(info:InstallmentInfo)=>void;
   onAmount?:(id:string)=>void;
-  onFiles?:(id:string,files:File[])=>Promise<void>;
+  onReceiptInfo?:(id:string,patch:Pick<Payment,"notes"|"attachments">)=>void;
+  onFiles?:(id:string,files:File[],receiptId?:string)=>Promise<void>;
   pending?:boolean;
   invoiceName?:string;
 };
@@ -20,17 +23,30 @@ type Props=DetailActions & {
   navigate:(index:number)=>void;close:()=>void;pay?:()=>void;children:ReactNode;disabled?:boolean;
 };
 const money=(n:number)=>n.toLocaleString("en-US",{maximumFractionDigits:2})+" د.ع";
-const tabs=["سجل التسديدات","الملاحظات","المرفقات","التذكيرات","سجل التعديلات"];
+const tabs=["معلومات التسديد","ملاحظات القسط","مرفقات القسط","التذكيرات","سجل التعديلات"];
 const action="flex w-full items-center gap-3 rounded-lg p-3 text-start font-bold text-slate-800 hover:bg-blue-50 [&>svg]:size-5 [&>svg]:text-blue-700";
 const line="flex items-center justify-between gap-2";
-export function InstallmentView({navigate,onInvoice,printPlan,row,number,count,today,customer,invoiceName,printReceipt,info,receipts,close,pay,children,onInfo,onFiles,onAmount,pending,disabled}:Props){
+export function InstallmentView({navigate,onInvoice,printPlan,row,number,count,today,customer,invoiceName,printReceipt,info,receipts,close,pay,children,onInfo,onReceiptInfo,onFiles,onAmount,pending,disabled}:Props){
   const backToken=useRef("");
   const [page,setPage]=useState(false);
   const [tab,setTab]=useState(0);
   const menu=useRef<HTMLDialogElement>(null);
   const sheet=useRef<HTMLDivElement>(null);
   const printable=useRef<HTMLDivElement>(null);
-  const dates=receipts.map(r=>r.entry.date).filter(Boolean).sort();
+  const timeline=installmentReceipts(receipts,row.amount);
+  const [chosen,setChosen]=useState("");
+  const current=timeline.find(r=>r.entry.id===chosen)??timeline[timeline.length-1];
+  const dates=timeline.map(r=>r.entry.date);
+  const strip=useRef<HTMLDivElement>(null);
+  const receiptPaper=useRef<HTMLElement>(null);
+  useEffect(()=>{
+    const bar=strip.current;
+    const selected=bar?.querySelector('[aria-pressed="true"]');
+    if(!bar||!selected)return;
+    const edge=bar.getBoundingClientRect(),button=selected.getBoundingClientRect();
+    if(button.left<edge.left)bar.scrollLeft+=button.left-edge.left;
+    if(button.right>edge.right)bar.scrollLeft+=button.right-edge.right;
+  },[page,tab,current?.entry.id]);
   const [notice,setNotice]=useState("");
   const [busy,setBusy]=useState(false);
   useEffect(()=>{menu.current?.showModal()},[]);
@@ -69,11 +85,12 @@ export function InstallmentView({navigate,onInvoice,printPlan,row,number,count,t
     });
   };
   const switchTo=(index:number)=>{
-    setTab(0);setNotice("");navigate(index);sheet.current?.scrollTo(0,0);
+    setChosen("");setTab(0);setNotice("");navigate(index);sheet.current?.scrollTo(0,0);
   };
   const days=Math.round((Date.parse(row.dueDate)-Date.parse(today))/86400000);
   const time=days===0?"الاستحقاق اليوم":(days<0?"متأخر منذ ":"باقي ")+new Intl.NumberFormat("ar-IQ-u-nu-latn",{style:"unit",unit:"day",unitDisplay:"long"}).format(Math.abs(days));
   const percent=row.amount?Math.min(row.remaining?99.99:100,Math.round(row.paid*10000/row.amount)/100):0;
+  const timing=row.remaining?time:paymentTiming(dates[dates.length-1]||"",row.dueDate);
   const title="القسط "+number+" من "+count;
   const details=[customer,invoiceName,title,row.status,"الاستحقاق "+row.dueDate,"مبلغ القسط "+money(row.amount),"المسدّد "+money(row.paid),"المتبقي "+money(row.remaining)].filter(Boolean).join("\n");
   async function share(){
@@ -124,45 +141,73 @@ export function InstallmentView({navigate,onInvoice,printPlan,row,number,count,t
             <span className={"rounded-full px-3 py-1 text-xs font-bold "+(!row.remaining?"bg-emerald-100 text-emerald-800":days<0?"bg-red-100 text-red-800":row.paid?"bg-amber-100 text-amber-800":"bg-blue-100 text-blue-800")}>{row.status}</span></div>
           <button type="button" disabled={!onInvoice||busy} onClick={()=>{close();onInvoice?.()}} className="mt-2 text-start font-bold text-blue-700">{[customer,invoiceName].filter(Boolean).join(" · ")} ↗</button>
         </div>
-        <section className="rounded-2xl bg-gradient-to-bl from-slate-900 to-blue-700 p-5 text-white shadow-sm">
-          <p className="text-blue-100">المتبقي على القسط</p><strong className="block text-3xl font-bold">{money(row.remaining)}</strong>
-          <div className="my-4 grid grid-cols-2 gap-3">
-            <div><p className="text-blue-100">مبلغ القسط</p><strong className="text-base">{money(row.amount)}</strong></div>
-            <div><p className="text-blue-100">المسدّد</p><strong className="text-base">{money(row.paid)}</strong></div>
+        <section aria-label="معلومات القسط العامة" className="space-y-4 rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
+          <div className={line}><h3 className="text-base font-extrabold">معلومات القسط العامة</h3>
+            <span className="rounded-lg bg-blue-50 px-2 py-1 text-xs font-bold text-blue-800">عدد الدفعات <bdi>{timeline.length}</bdi></span></div>
+          <div className="grid grid-cols-3 divide-x divide-x-reverse text-center text-xs text-slate-600">
+            {([["مبلغ القسط",row.amount,"text-slate-900"],["المسدّد",row.paid,"text-emerald-700"],["المتبقي",row.remaining,"text-rose-700"]] as const).map(([name,value,color])=>
+              <div key={name} className="min-w-0 px-1">{name}<strong className={"mt-1 block break-words text-sm sm:text-base "+color}>{money(value)}</strong></div>)}
           </div>
-          <div className="h-2 overflow-hidden rounded-full bg-white/20"><div className="h-full rounded-full bg-teal-300" style={{width:percent+"%"}}/></div>
-          <p className="mt-2 text-xs">نسبة التسديد <bdi dir="ltr">{percent}%</bdi></p>
+          <div><div className={line+" mb-1 text-xs font-bold text-emerald-800"}><span>نسبة التسديد</span><bdi dir="ltr">{percent}%</bdi></div>
+            <div className="h-2 overflow-hidden rounded-full bg-slate-100"><div className="h-full rounded-full bg-emerald-500" style={{width:percent+"%"}}/></div></div>
+          <dl className="grid grid-cols-2 gap-x-2 gap-y-3 border-t pt-3 text-xs text-slate-600">
+            {[["تاريخ الاستحقاق",row.dueDate],["الالتزام بالموعد",timing],["أول تسديد",dates[0]],["آخر تسديد",dates[dates.length-1]]].map(([label,value])=>
+              <div key={label}><dt>{label}</dt><dd className="mt-1 text-sm font-bold text-slate-900"><bdi>{value||"—"}</bdi></dd></div>)}
+          </dl>
         </section>
-        <section className="rounded-2xl border bg-white p-4">
-          <div className={line+" text-base font-bold"}><h3>الاستحقاق</h3><bdi>{row.dueDate}</bdi></div>
-          <p className="my-2 text-slate-600">{row.remaining?time:"اكتمل التسديد"}</p>
-          <div className="grid grid-cols-2 gap-2 border-t pt-3">
-            <div>أول تسديد<strong className="block">{dates[0]||"—"}</strong></div>
-            <div>آخر تسديد<strong className="block">{dates[dates.length-1]||"—"}</strong></div>
-          </div>
+        <section aria-label="معلومات التسديد" className="space-y-3 rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
+          <h3 className="text-base font-extrabold">معلومات التسديد</h3>
+          {timeline.length>1&&<div ref={strip} role="group" aria-label="اختيار الدفعة" className="flex overflow-x-auto border-b">
+            {timeline.map(r=><button key={r.entry.id} type="button" disabled={busy} aria-pressed={current.entry.id===r.entry.id}
+              className={"flex-1 whitespace-nowrap border-b-[3px] px-4 py-2 font-bold "+(current.entry.id===r.entry.id?"border-blue-600 text-blue-700":"border-transparent text-slate-600")}
+              onClick={()=>{setChosen(r.entry.id);setNotice("")}}>الدفعة {r.number}</button>)}
+          </div>}
+          {!current?<p className="py-3 text-slate-500">لم يُسجّل أي تسديد لهذا القسط بعد.</p>:
+          <div key={current.entry.id} className="space-y-3">
+            <article ref={receiptPaper} dir="rtl" className="space-y-3">
+              <div className="hidden print:block">{customer} · {invoiceName} · {title}</div>
+              <div className={line+" rounded-xl bg-blue-50 px-3 py-3 font-bold text-blue-900"}>
+                <span>مبلغ الدفعة</span><bdi className="text-lg">{money(current.portion)}</bdi>
+              </div>
+              {current.entry.amount!==current.portion&&<p className="text-xs">إجمالي الوصل المشترك {money(current.entry.amount)}</p>}
+              <dl className="grid grid-cols-2 gap-3 text-xs text-slate-600">
+                {[["المتبقي قبل الدفعة",money(current.before)],["المتبقي بعد الدفعة",money(current.after)],
+                  ["تاريخ التسديد",current.entry.date],["وقت التسديد",current.entry.time],["طريقة التسديد",current.entry.method],
+                  ["مستلم المبلغ",current.entry.receivedBy],["توقيت التسديد",paymentTiming(current.entry.date,row.dueDate)],
+                  ["رقم الوصل",receiptNumber(current.entry)]].map(([label,value])=>
+                  <div className="min-w-0" key={label}><dt>{label}</dt><dd className="mt-1 break-words text-sm font-bold text-slate-900"><bdi>{value||"—"}</bdi></dd></div>)}
+              </dl>
+              {current.entry.notes&&<p className="hidden print:block">{current.entry.notes}</p>}
+            </article>
+            <fieldset disabled={disabled||busy||!onReceiptInfo} className="min-w-0 space-y-3 border-t pt-3">
+              <label className="block text-xs font-bold">ملاحظات الدفعة
+                <textarea rows={2} maxLength={2000} className="mt-1 w-full rounded-xl border p-2 text-sm font-normal" value={current.entry.notes||""}
+                  onChange={e=>onReceiptInfo?.(current.entry.id,{notes:e.target.value})} /></label>
+              <div className={line}><strong className="text-xs">مرفقات الدفعة ({current.entry.attachments?.length||0})</strong>
+                {onFiles&&<label className="cursor-pointer rounded-lg bg-blue-50 px-3 py-2 font-bold text-blue-700">＋ إرفاق
+                  <input className="sr-only" aria-label="إرفاق ملف بالدفعة" type="file" multiple onChange={async e=>{
+                    const files=Array.from(e.target.files||[]) as File[]; e.target.value=""; if(!files.length)return;
+                    setBusy(true);setNotice("جارٍ رفع المرفق…");
+                    try{await onFiles(row.id,files,current.entry.id);setNotice("تمت إضافة المرفق إلى مسودة الدفعة.")}
+                    catch{setNotice("تعذر الرفع. تحقق من الاتصال وحجم كل ملف حتى 10 MB.")}finally{setBusy(false)}
+                  }}/></label>}
+              </div>
+              {current.entry.attachments?.map(file=><div key={file.id} className={line}>
+                <a href={file.url} target="_blank" rel="noreferrer" className="break-all text-blue-700 underline">{file.name}</a>
+                <button type="button" className="text-rose-700" onClick={()=>onReceiptInfo?.(current.entry.id,{attachments:current.entry.attachments?.filter(f=>f.id!==file.id)})}>إزالة</button>
+              </div>)}
+            </fieldset>
+            <button type="button" disabled={pending||!printReceipt} className="w-full rounded-xl border p-2 font-bold text-blue-700 disabled:opacity-50" onClick={async()=>{
+              if(receiptPaper.current&&printReceipt)try{await printReceipt(receiptPaper.current)}catch{setNotice("تعذّرت طباعة الوصل.")}
+            }}>طباعة وصل التسديد</button>
+          </div>}
         </section>
-        <nav className="flex overflow-x-auto border-b border-slate-300">{tabs.map((t,i)=><button key={t} type="button" aria-pressed={tab===i}
-          onClick={e=>{setTab(i);setNotice("");e.currentTarget.scrollIntoView({inline:"nearest",block:"nearest"})}}
-          className={"whitespace-nowrap border-b-[3px] px-3 py-3 font-bold "+(tab===i?"border-blue-600 text-blue-700":"border-transparent text-slate-600")}>{t}{i===0?" ("+receipts.length+")":""}</button>)}</nav>
-        <section key={row.id} className="space-y-3 rounded-2xl border bg-white p-4">
-    {tab===0&&<div className="space-y-2">
-      {!receipts.length&&<p>لا توجد دفعات لهذا القسط.</p>}
-      {receipts.map(({entry,portion})=><details key={entry.id} className="rounded-xl border p-3">
-        <summary className="cursor-pointer font-bold"><bdi>{entry.date}</bdi> · {money(portion)} · {entry.method||"—"}</summary>
-        <article className="mt-2 space-y-1 p-2" dir="rtl">
-          <h4 className="font-bold">وصل تسديد · {title}</h4>
-          <p>{customer} · {invoiceName}</p><p>رقم الوصل <bdi className="break-all">{entry.id}</bdi></p>
-          <p><bdi>{entry.date} {entry.time}</bdi> · {entry.method||"—"}</p>
-          <p>المبلغ لهذا القسط {money(portion)}</p>
-          {entry.amount!==portion&&<p>إجمالي الدفعة المشتركة {money(entry.amount)}</p>}
-          <p>مستلم المبلغ {entry.receivedBy||"—"}</p><p className="break-words">{entry.notes}</p>
-        </article>
-        <button type="button" disabled={pending||!printReceipt} className={action+" disabled:opacity-50"} onClick={async e=>{
-          const article=e.currentTarget.parentElement?.querySelector("article");
-          if(article&&printReceipt)try{await printReceipt(article)}catch{setNotice("تعذّرت طباعة الوصل.")}
-        }}>طباعة وصل التسديد</button>
-      </details>)}
-    </div>}
+        {notice&&<p role="status">{notice}</p>}
+        {pending&&<button type="button" disabled={busy} className="rounded-lg bg-amber-50 p-2 text-amber-900" onClick={close}>تغييرات غير محفوظة · ارجع للجدول واضغط «حفظ التغييرات»</button>}
+        <nav className="flex overflow-x-auto border-b border-slate-300">{tabs.map((t,i)=>i>0&&<button key={t} type="button" aria-pressed={tab===i}
+          onClick={e=>{setTab(tab===i?0:i);setNotice("");e.currentTarget.scrollIntoView({inline:"nearest",block:"nearest"})}}
+          className={"whitespace-nowrap border-b-[3px] px-3 py-3 font-bold "+(tab===i?"border-blue-600 text-blue-700":"border-transparent text-slate-600")}>{t}</button>)}</nav>
+        {tab!==0&&<section key={row.id} className="space-y-3 rounded-2xl border bg-white p-4">
     {tab===4&&<div className="space-y-2">
       {!info.changes?.length&&<p>لا توجد تعديلات محفوظة لهذا القسط.</p>}
       {info.changes?.map((c,i)=><div key={i} className="border-b py-2"><p>{c.text}</p><small>{c.by} · <bdi>{new Date(c.at).toLocaleString("sv-SE")}</bdi></small></div>)}
@@ -182,9 +227,7 @@ export function InstallmentView({navigate,onInvoice,printPlan,row,number,count,t
               {info.files?.map(f=><div className={line} key={f.id}><a className="break-all text-blue-700 underline" target="_blank" rel="noreferrer" href={f.url}>{f.name}</a><button type="button" className="p-2 text-red-700" onClick={()=>set({files:info.files?.filter(x=>x.id!==f.id)})}>إزالة</button></div>)}
             </div>}
           </fieldset>}
-          {notice&&<p role="status">{notice}</p>}
-          {pending&&<button type="button" disabled={busy} className="rounded-lg bg-amber-50 p-2 text-amber-900" onClick={close}>تغييرات غير محفوظة · ارجع للجدول واضغط «حفظ التغييرات»</button>}
-        </section>
+        </section>}
       </div>
       <footer className="fixed inset-x-0 bottom-0 border-t bg-white p-3" style={{paddingBottom:"calc(12px + env(safe-area-inset-bottom))"}}>
         <div className={line+" mx-auto max-w-2xl font-bold"}>

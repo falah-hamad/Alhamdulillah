@@ -53,6 +53,7 @@ export interface AccountingSheetCategory {
 }
 
 export interface AccountingInvoicePaymentEntry {
+  attachments?: AccountingInvoiceAttachment[];
   directCash?: boolean;
   time?: string;
   receivedBy?: string;
