@@ -33,10 +33,20 @@ export type InstallmentDraftRow = {
   fixedDate?: string;
 };
 
-export function buildUnifiedInstallments(draft: InstallmentDraftRow[], count: number, start: string, balance: number) {
+export type AgreementSchedule = { firstDate: string; period: { every: string; unit: string } };
+
+export function installmentsByAmount(balance: number, amount: number): InstallmentDraftRow[] {
+  const per = Math.round(amount * 100);
+  if (!Number.isSafeInteger(balance) || balance <= 0 || !Number.isSafeInteger(per) || per <= 0) return [];
+  const count = Math.ceil(balance / per);
+  if (count > 60 || count < 1) return [];
+  return Array.from({ length: count }, (_, i) => ({ amount: String(Math.min(per, balance - i * per) / 100) }));
+}
+
+export function buildUnifiedInstallments(draft: InstallmentDraftRow[], count: number, start: string, balance: number, schedule?: AgreementSchedule) {
   if (!Number.isInteger(count) || count < 1 || count > 60) return [];
   const rows = Array.from({ length: count }, (_, i) => draft[i] ?? {});
-  const shared = rows[0].period ?? (rows[0].fixedDate ? periodBetween(start, rows[0].fixedDate, "months") : { every: "1", unit: "months" });
+  const shared = schedule?.period ?? rows[0].period ?? (rows[0].fixedDate ? periodBetween(start, rows[0].fixedDate, "months") : { every: "1", unit: "months" });
   const isManual = (row: InstallmentDraftRow) => row.amount !== undefined && row.amount !== "";
   const manual = rows.reduce((sum, row) => sum + (isManual(row) ? Math.round(Number(row.amount) * 100) : 0), 0);
   const automatic = rows.filter(row => !isManual(row)).length;
@@ -46,11 +56,12 @@ export function buildUnifiedInstallments(draft: InstallmentDraftRow[], count: nu
   let autoIndex = 0;
   let previous = start, anchor = start, offset = 0;
   return rows.map((row, i) => {
-    const period = row.fixedDate ? periodBetween(previous, row.fixedDate, (row.period ?? shared).unit) : row.period ?? shared;
+    const fixed = row.fixedDate ?? (i === 0 && schedule && !row.period ? schedule.firstDate : undefined);
+    const period = fixed !== undefined ? periodBetween(previous, fixed, (row.period ?? shared).unit) : row.period ?? shared;
     const every = Number(period.every);
     let dueDate = "";
-    if (row.fixedDate) {
-      dueDate = row.fixedDate;
+    if (fixed !== undefined) {
+      dueDate = fixed;
     } else if (period.every && Number.isInteger(every) && every >= 0) {
       if (row.period && i > 0) dueDate = advance(previous, every, period.unit);
       else {
@@ -59,7 +70,7 @@ export function buildUnifiedInstallments(draft: InstallmentDraftRow[], count: nu
       }
     }
     const amount = isManual(row) ? Number(row.amount) : (++autoIndex === automatic ? remaining - share * (automatic - 1) : share) / 100;
-    if (row.fixedDate || (row.period && i > 0)) { anchor = dueDate; offset = 0; }
+    if (fixed !== undefined || (row.period && (i > 0 || schedule))) { anchor = dueDate; offset = 0; }
     previous = dueDate;
     return { amount, dueDate, period, automatic: !isManual(row) };
   });

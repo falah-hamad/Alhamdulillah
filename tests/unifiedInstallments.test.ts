@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { buildUnifiedInstallments, installmentCadence, reopenUnifiedInstallments } from "../src/lib/unifiedInstallments";
+import { buildUnifiedInstallments, installmentCadence, installmentsByAmount, reopenUnifiedInstallments } from "../src/lib/unifiedInstallments";
 
 test("equal distribution and month-end dates", () => {
   const rows=buildUnifiedInstallments([],3,"2027-01-31",65000000);
@@ -47,4 +47,29 @@ test("cadence shows a mixed schedule when actual due date intervals differ", () 
 test("cadence stays monthly at month end even when month lengths differ", () => {
   assert.deepEqual(installmentCadence(["2027-02-28","2027-03-31","2027-04-30"],"2027-01-31"),{kind:"regular",every:1,unit:"months"});
   assert.deepEqual(installmentCadence(["2027-02-28","2027-03-31","2027-04-30"]),{kind:"regular",every:1,unit:"months"});
+});
+
+test("agreement start is first due date, not invoice date plus repeat interval", () => {
+  const rows = buildUnifiedInstallments([],3,"2026-12-22",60000000,{firstDate:"2027-01-05",period:{every:"1",unit:"weeks"}});
+  assert.deepEqual(rows.map(r=>r.dueDate),["2027-01-05","2027-01-12","2027-01-19"]);
+  assert.deepEqual(rows.map(r=>r.amount),[200000,200000,200000]);
+});
+
+test("a user can still customize a particular installment under agreement defaults", () => {
+  const rows=buildUnifiedInstallments([{amount:"150000"},{fixedDate:"2027-01-15"}],3,"2026-12-22",60000000,{firstDate:"2027-01-05",period:{every:"1",unit:"weeks"}});
+  assert.deepEqual(rows.map(r=>r.amount),[150000,225000,225000]);
+  assert.deepEqual(rows.map(r=>r.dueDate),["2027-01-05","2027-01-15","2027-01-22"]);
+  assert.deepEqual(installmentCadence(rows.map(r=>r.dueDate)),{kind:"mixed"});
+});
+
+test("agreement first due date retains calendar anchor on month ends", () => {
+  const rows=buildUnifiedInstallments([],4,"2026-12-22",60000000,{firstDate:"2027-01-31",period:{every:"1",unit:"months"}});
+  assert.deepEqual(rows.map(r=>r.dueDate),["2027-01-31","2027-02-28","2027-03-31","2027-04-30"]);
+});
+
+test("agreement amount computes count and exact final remainder in cents", () => {
+  assert.deepEqual(installmentsByAmount(60000000,170000).map(x=>Number(x.amount)),[170000,170000,170000,90000]);
+  assert.deepEqual(installmentsByAmount(1000,3.33).map(x=>Number(x.amount)),[3.33,3.33,3.33,0.01]);
+  assert.deepEqual(installmentsByAmount(60000000,0),[]);
+  assert.deepEqual(installmentsByAmount(60000000,1),[]);
 });
