@@ -96,15 +96,14 @@ export function InvoiceSettlements({
   const pending = cash && !cashWarning && recorded.balance !== 0;
   const summary = pending ? { ...recorded, paid: recorded.net, balance: 0 } : recorded;
   const saleLabel = cash ? "البيع النقدي" : fixed ? "البيع بالتقسيط" : "البيع الآجل";
-  const due=agreement?visibleInstallments(allocateInstallmentPayments(agreement,payments.filter(p=>!p.cancelledAt))).filter(r=>r.remaining>0):[];
-  const next=due[0];
   const tabs = [
-    ...(cash?[["full","تسديد كامل"]]:fixed?[["pay","تسديد قسط"],["schedule","جدول الأقساط"]]:[["add","إضافة تسديد"]]),
-    ["method","طريقة الدفع"],
-    ["date","تاريخ التسديد"],
-    ...(!cash?[["due","تاريخ الاستحقاق"]]:[]),
+    ...(fixed ? [["schedule","جدول اتفاقية الأقساط"]] : [
+      cash ? ["full","تسديد كامل"] : ["add","إضافة تسديد"],
+      ["method","طريقة الدفع"],
+      ["date","تاريخ التسديد"],
+      ...(!cash ? [["due","تاريخ الاستحقاق"]] : []),
+    ]),
     ["history","سجل التسديدات"],
-    ...(fixed?[["manage","إدارة التقسيط"]]:[]),
     ["summary","ملخص الفاتورة"]
   ];
   const active=tabs.some(([id])=>id===tab)?tab:tabs[0][0];
@@ -211,24 +210,14 @@ export function InvoiceSettlements({
           value={cash?cashDate||payments.find(p=>p.directCash&&!p.cancelledAt)?.date||new Date().toLocaleDateString("sv-SE"):receiptDate}
           onChange={e=>cash?onCashDate(e.target.value):onReceiptDate(e.target.value)}/>
       </label>}
-      {active==="due"&&<div className="space-y-3">{dueOptions}
-        {fixed&&due.map(row=><div key={row.id} className="flex justify-between border-b py-2"><bdi>{row.dueDate}</bdi><bdi>{money(row.remaining)}</bdi></div>)}
-      </div>}
+      {active==="due"&&<div className="space-y-3">{dueOptions}</div>}
       {active==="full"&&(cashWarning?<p role="alert">{cashWarning}</p>:pending?<div className="space-y-3 rounded-xl bg-blue-50 p-3">
         <p className="text-center font-bold">تسديد كامل المتبقي <bdi>{money(recorded.balance)}</bdi></p>
         <p className="flex justify-between"><span>{method||"نقداً"}</span><bdi>{cashDate||new Date().toLocaleDateString("sv-SE")}</bdi></p>
         <p>المتبقي بعد التسديد 0 د.ع</p>
 
       </div>:<p className="text-emerald-700">تم تسديد كامل الفاتورة</p>)}
-      {active==="pay"&&(editing?<button type="button" className={main} onClick={()=>navigate("schedule")}>أكمل إعداد جدول الأقساط</button>:next?<div className="space-y-3">
-        <div className="flex flex-wrap justify-between gap-2 font-bold"><span>القسط القادم</span><bdi>{money(next.remaining)}</bdi><bdi>{next.dueDate}</bdi><span>الأقساط المتبقية {due.length}</span></div>
-        <button type="button" className={main} disabled={disabled||saving} onClick={()=>onPay(next.id,next.remaining)}>تسديد القسط القادم</button>
-      </div>:<p>لا توجد أقساط مستحقة</p>)}
       {active==="add"&&<button type="button" className={main} disabled={disabled||saving||recorded.balance<=0} onClick={()=>onPay()}>＋ إضافة تسديد</button>}
-      {active==="manage"&&fixed&&<div className="space-y-2">
-        <button type="button" className={main} onClick={()=>{onEdit(true);navigate("schedule")}}>تعديل اتفاقية التقسيط</button>
-        <button type="button" className="w-full p-2 text-red-700" onClick={()=>requestMode("free")}>إلغاء التقسيط والتحويل إلى آجل</button>
-      </div>}
       {fixed && (
         <div hidden={active !== "schedule"} className="space-y-3">
           {children((id) => navigate("history", id))}
