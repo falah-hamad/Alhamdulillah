@@ -5693,12 +5693,11 @@ ${folderCustomers
                                   <label className="space-y-1 text-sm font-semibold text-slate-700">اسم المندوب<input value={accountingInvoiceExtrasDraft.representativeName || ""} onChange={e => updateAccountingInvoiceExtrasDraft("representativeName", e.target.value)} className="w-full rounded-xl border border-slate-200 px-3 py-2.5 font-normal" placeholder="اسم مندوب التوصيل أو البيع" /></label>
                                   <label className="space-y-1 text-sm font-semibold text-slate-700">عمولة المندوب<input type="number" min="0" value={accountingInvoiceExtrasDraft.representativeCommission ?? ""} onChange={e => updateAccountingInvoiceExtrasDraft("representativeCommission", e.target.value === "" ? undefined : Number(e.target.value))} className="w-full rounded-xl border border-slate-200 px-3 py-2.5 font-normal" placeholder="0" /></label>
                                 </div>}
-                                <div hidden={accountingInvoiceExtraTab!=="installments"} key={activeAccountingSheet?.id} className="space-y-3">
+                                <div hidden={accountingInvoiceExtraTab!=="installments"} key={activeAccountingSheet?.id+"-"+paymentRevision} className="space-y-3">
                                   {accountEntityLabel !== "المورد" && <InvoiceSettlements
                                     title={[settings.companyName,selectedCustomer.name,activeAccountingSheet?.name].filter(Boolean).join(" · ")}
                                     cash={cashSale} cashWarning={cashWarning} priorCredit={priorCredit}
                                     saving={isSavingAccountingInvoiceExtras || isUploadingAccountingInvoiceAttachment}
-                                    key={paymentRevision}
                                     dirty={paymentDirty}
                                     usingSavedTotal={invoiceTotals.netTotal!==paymentNet}
                                     onSave={()=>void saveSettlement()} onCancel={cancelSettlement}
