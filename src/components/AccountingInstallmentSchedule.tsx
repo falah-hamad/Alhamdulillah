@@ -1,6 +1,6 @@
 import {InstallmentView,type DetailActions} from "./InstallmentView";
 import { installmentCadence } from "../lib/unifiedInstallments";
-import { History, Pencil, Trash2, CalendarDays, Eye } from "lucide-react";
+import { History, Pencil, Trash2, CalendarDays, MoreVertical } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import type { AccountingInvoiceInstallmentAgreement, AccountingInvoicePaymentEntry } from "../types";
 
@@ -152,7 +152,7 @@ export function AccountingInstallmentSchedule({ onHistory, agreement, payments, 
       : (overdue ? "متأخر" : "بانتظار التسديد");
     return { ...item, paid, status, isPartial: paid > 0 && remaining > 0 };
   });
-  const dialog = useRef<HTMLDialogElement>(null);
+  const closeView = () => setSelectedId("");
   const hold = useRef<ReturnType<typeof setTimeout> | null>(null);
   const suppressClick = useRef(false);
   const [selectedId, setSelectedId] = useState("");
@@ -178,7 +178,7 @@ export function AccountingInstallmentSchedule({ onHistory, agreement, payments, 
     setCorrection(null);
     setSelectedId(row.id);
     setNewDate(row.dueDate);
-    dialog.current?.showModal();
+
   };
   const actionStyle = "w-full flex items-center gap-2 px-4 py-3 text-start text-sm font-bold rounded-xl hover:bg-slate-100 text-slate-700 [&>svg]:size-5 [&>svg]:shrink-0";
   const scheduled = rows.filter(r => !r.id.startsWith("previous-") && r.amount > 0)
@@ -219,19 +219,14 @@ export function AccountingInstallmentSchedule({ onHistory, agreement, payments, 
         </div>
       </section>
       <h5 className="font-extrabold text-slate-800">جدول الأقساط الحالي</h5>
-      <dialog ref={dialog} dir="rtl" onClick={event => {
-        if (event.target !== event.currentTarget) return;
-        const box = event.currentTarget.getBoundingClientRect();
-        if (event.clientX < box.left || event.clientX > box.right || event.clientY < box.top || event.clientY > box.bottom) event.currentTarget.close();
-      }} onClose={() => setSelectedId("")}
-        aria-label="إجراءات القسط" className="m-auto max-h-[85dvh] overflow-y-auto overscroll-contain w-[96%] max-w-md rounded-3xl bg-white border border-slate-200 p-4 sm:p-5 text-right font-sans text-sm shadow-2xl backdrop:bg-slate-900/20">
-        {selected && <div key={selected.id}><InstallmentView {...actions}
+        {selected && <div><InstallmentView {...actions}
+          navigate={index=>openActions(rows[index])}
           row={selected} number={selectedIndex+1} count={rows.length} today={today} disabled={paymentDisabled}
           info={agreement.info?.find(i=>i.id===selected.id)??{id:selected.id}} receipts={receipts}
-          close={()=>dialog.current?.close()} customer={customerName}
-          pay={onPay?()=>{dialog.current?.close();onPay(selected.id,selected.remaining)}:undefined}>
+          close={()=>closeView()} customer={customerName}
+          pay={onPay?()=>{closeView();onPay(selected.id,selected.remaining)}:undefined}>
           {!correction && onHistory && <button type="button" className={actionStyle}
-            onClick={() => { dialog.current?.close(); onHistory(selected.id); }}>
+            onClick={() => { closeView(); onHistory(selected.id); }}>
             <History className="text-indigo-600" />فتح السجل الكامل لهذا القسط
           </button>}
           {receipts.length > 0 && onPaymentChange && !paymentDisabled && (
@@ -263,7 +258,7 @@ export function AccountingInstallmentSchedule({ onHistory, agreement, payments, 
                   <p>يثبت الإلغاء عند الضغط على «حفظ التغييرات».</p>
                   <button type="button" className="w-full rounded-xl bg-rose-700 p-3 font-bold text-white"
                     onClick={() => {
-                      dialog.current?.close();
+                      closeView();
                       onPaymentChange(cancellation, "cancel");
                     }}>تأكيد إلغاء التسديد</button>
                 </div>
@@ -281,7 +276,7 @@ export function AccountingInstallmentSchedule({ onHistory, agreement, payments, 
                 <button type="button" disabled={!revised} className="w-full rounded-xl bg-blue-600 p-3 font-bold text-white disabled:opacity-50"
                   onClick={() => {
                     if (!revised) return;
-                    dialog.current?.close();
+                    closeView();
                     onPaymentChange(revised, "correct");
                   }}>تطبيق التصحيح</button>
               </>}
@@ -305,15 +300,15 @@ export function AccountingInstallmentSchedule({ onHistory, agreement, payments, 
                   className="mt-1 block w-full rounded-lg border p-2" />
               </label>
               {newDate && newDate !== selected.dueDate && <button type="button" className={actionStyle}
-                onClick={() => { dialog.current?.close(); onDateChange(selected.id, newDate); }}>تطبيق الموعد على القسط</button>}
+                onClick={() => { closeView(); onDateChange(selected.id, newDate); }}>تطبيق الموعد على القسط</button>}
             </details>}
           </>}
         </InstallmentView></div>}
-      </dialog>
+
       <div className="overflow-x-auto rounded-lg border border-slate-200">
-        <table aria-label="جدول الأقساط الحالي" className="w-full min-w-[480px] border-collapse text-center text-xs sm:text-sm">
+        <table aria-label="جدول الأقساط الحالي" className="w-full min-w-[420px] border-collapse text-center text-xs sm:text-sm">
           <thead className="bg-slate-50 text-slate-700">
-            <tr>{(onPay ? [...headers, "التسديد"] : headers).map(header => <th key={header} scope="col" className="p-2">{header}</th>)}</tr>
+            <tr>{(onPay ? [...headers, "إجراءات"] : headers).map(header => <th key={header} scope="col" className="p-2">{header}</th>)}</tr>
           </thead>
           <tbody>
             {rows.map((row, index) => (
@@ -332,7 +327,7 @@ export function AccountingInstallmentSchedule({ onHistory, agreement, payments, 
                 onPointerLeave={stopHold} onPointerCancel={stopHold} onPointerUp={stopHold}
                 onContextMenu={event => {
                   event.preventDefault();
-                  if (!dialog.current?.open) openActions(row);
+                  if (!selectedId) openActions(row);
                 }}
                 onClickCapture={event => {
                   if (suppressClick.current && event.detail) event.stopPropagation();
@@ -358,16 +353,10 @@ export function AccountingInstallmentSchedule({ onHistory, agreement, payments, 
                     {row.balanceAction === "distribute" ? "وُزّع على الأقساط اللاحقة" : "مرحّل"} {amountFormat.format(row.movedAmount)} د.ع
                   </span>}
                 </td>
-                {onPay && <td className="p-2"><div className="flex items-center justify-center gap-1">
-                  <button type="button" aria-label={"عرض القسط "+(index+1)} onClick={()=>openActions(row)}
-                    className="inline-flex items-center gap-1 rounded-lg border border-blue-200 px-2 py-2 font-bold text-blue-700"><Eye size={15}/>عرض</button>
-                  <button type="button" disabled={paymentDisabled || row.remaining <= 0}
-                    aria-label={`${row.isPartial ? "إكمال التسديد للقسط" : "تسديد القسط"} ${index + 1}`}
-                    onClick={() => onPay(row.id, row.remaining)}
-                    className="disabled:pointer-events-none whitespace-nowrap rounded-lg bg-blue-600 px-3 py-2 font-bold text-white disabled:bg-slate-100 disabled:text-slate-500">
-                    {row.isPartial ? "إكمال التسديد" : "تسديد"}
-                  </button>
-                </div></td>}
+                {onPay && <td className="p-1">
+                  <button type="button" aria-haspopup="dialog" aria-label={"إجراءات القسط "+(index+1)} onClick={()=>openActions(row)}
+                    className="inline-flex h-10 w-10 items-center justify-center rounded-xl bg-blue-50 text-blue-700 hover:bg-blue-100"><MoreVertical size={20}/></button>
+                </td>}
               </tr>
             ))}
           </tbody>

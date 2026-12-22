@@ -5769,6 +5769,8 @@ onReceiptDate={date=>{
                                     {displayedInstallmentAgreement && !isInstallmentAgreementFormOpen && (
                                       <AccountingInstallmentSchedule onHistory={showHistory}
                                         pending={paymentDirty} invoiceName={activeAccountingSheet?.name}
+                                        onInvoice={()=>{setAccountingInvoiceExtraTab("invoice");tabBar.current?.scrollIntoView({block:"start"})}}
+                                        printPlan={async element=>{await printElement(element,{title:"تفاصيل القسط"})}}
                                         printReceipt={async element=>{await printElement(element,{title:"وصل تسديد"})}}
                                         onInfo={info=>updateInstallmentInfo(info.id,info)}
                                         onFiles={uploadInstallmentFiles}
