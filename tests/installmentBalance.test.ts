@@ -1,3 +1,4 @@
+import {editedSchedule} from "../src/lib/installmentContinuity";
 import { invoiceSummaryRows, settlementSummary } from "../src/components/InvoiceSettlements";
 import assert from "node:assert/strict";
 import test from "node:test";
@@ -17,14 +18,14 @@ const payments: AccountingInvoicePaymentEntry[] = [
   { id: "second", amount: 30000, date: "2026-12-12", installmentId: "2" },
 ];
 
-test("rescheduling leaves old payments on their original rows even with earlier new dates", () => {
+test("manual date changes leave old payments on their original rows", () => {
   const result = changeInstallmentBalance(agreement, payments, {
-    action: "reschedule", count: 2, firstDate: "2026-12-31", frequency: "monthly", id: "new",
+    action: "date", installmentId:"2",dueDate:"2026-12-31",
   });
   assert.ok(result);
   const rows = allocateInstallmentPayments(result.agreement, result.payments);
   assert.deepEqual(rows.filter(row => row.remaining > 0).map(row => [row.dueDate, row.remaining]), [
-    ["2026-12-31", 70000], ["2027-01-31", 70000],
+    ["2026-12-31", 40000], ["2027-03-01", 100000],
   ]);
   assert.equal(rows.find(row => row.id === "2")?.allocated, 6000000);
   assert.equal(rows.reduce((sum, row) => sum + row.amount, 0), agreement.financedAmount);
@@ -34,7 +35,7 @@ test("rescheduling leaves old payments on their original rows even with earlier 
   assert.equal(afterDeletion.reduce((sum, row) => sum + row.remaining, 0), 270000);
 });
 
-test("an eight-installment agreement continues numbering after the partially paid third installment", () => {
+test("editing an eight-installment agreement preserves the third partial installment", () => {
   const original: AccountingInvoiceInstallmentAgreement = {
     ...agreement, invoiceTotal: 800000, netTotal: 800000, financedAmount: 800000, installmentCount: 8,
     installments: Array.from({ length: 8 }, (_, index) => ({
@@ -44,22 +45,19 @@ test("an eight-installment agreement continues numbering after the partially pai
   const recorded = [100000, 100000, 60000].map((amount, index) => ({
     id: "receipt-" + index, installmentId: "original-" + index, amount, date: "2027-03-12",
   }));
-  const result = changeInstallmentBalance(original, recorded, {
-    action: "reschedule", count: 6, firstDate: "2027-01-12", frequency: "monthly", id: "rescheduled-100",
-  });
-  assert.ok(result);
-  const rows = visibleInstallments(allocateInstallmentPayments(result.agreement, result.payments));
-  assert.deepEqual(rows.map(row => row.remaining), [0, 0, 0, 90000, 90000, 90000, 90000, 90000, 90000]);
-  assert.deepEqual(rows.slice(0, 3).map(row => row.allocated / 100), [100000, 100000, 60000]);
-  assert.equal(rows[2].movedAmount, 40000);
-  assert.equal(rows[3].id, "rescheduled-100-1");
-  assert.equal(rows.reduce((sum, row) => sum + row.amount, 0), 800000);
-  const second = changeInstallmentBalance(result.agreement, result.payments, {
-    action: "reschedule", count: 3, firstDate: "2027-05-12", frequency: "monthly", id: "rescheduled-200",
-  });
-  assert.ok(second);
-  const regrouped = visibleInstallments(allocateInstallmentPayments(second.agreement, second.payments));
-  assert.deepEqual(regrouped.map(row => row.remaining), [0, 0, 0, 180000, 180000, 180000]);
+  let current=original;
+  for(let i=0;i<3;i++){
+    const revised=editedSchedule(allocateInstallmentPayments(current,recorded),original.installments.slice(2));
+    assert.ok(revised);
+    current={...current,installments:revised};
+    const rows=visibleInstallments(allocateInstallmentPayments(current,recorded));
+    assert.equal(rows.length,8);
+    assert.deepEqual(rows.map(row=>row.remaining),[0,0,40000,100000,100000,100000,100000,100000]);
+    assert.equal(rows[2].id,"original-2");
+    assert.equal(rows[2].allocated,6000000);
+    assert.equal(rows[2].movedAmount,undefined);
+    assert.equal(rows.reduce((sum,row)=>sum+row.amount,0),800000);
+  }
 });
 
 test("correct a saved receipt without adding a payment, including a fully paid row", () => {
@@ -107,9 +105,9 @@ test("mixed stages replace the remaining 400000 after four receipts", () => {
   const original = { ...agreement, financedAmount: 800000, netTotal: 800000, invoiceTotal: 800000, installmentCount: 8,
     installments: Array.from({ length: 8 }, (_, i) => ({ id: String(i), amount: 100000, dueDate: `2027-0${i+1}-01` })) };
   const receipts = original.installments.slice(0, 4).map(row => ({ id: "p"+row.id, installmentId: row.id, amount: row.amount, date: row.dueDate }));
-  const result = changeInstallmentBalance(original, receipts, {
-    action: "reschedule", plan, count: 7, id: "rescheduled-500", firstDate: plan[0].dueDate, frequency: "weekly",
-  });
+  const updated = editedSchedule(allocateInstallmentPayments(original,receipts),plan.map((row,i)=>({...row,id:"new-"+i})));
+  assert.ok(updated);
+  const result={agreement:{...original,installments:updated},payments:pinPayments(original,receipts)};
   assert.ok(result);
   assert.deepEqual(result.payments, receipts);
   const rows = visibleInstallments(allocateInstallmentPayments(result.agreement, result.payments));
