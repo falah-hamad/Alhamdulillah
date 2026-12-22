@@ -1,3 +1,4 @@
+import { FileText, Check } from "lucide-react";
 import { useState } from "react";
 import { advance, buildUnifiedInstallments, installmentCadence, installmentsByAmount, periodBetween, reopenUnifiedInstallments, type InstallmentDraftRow } from "../lib/unifiedInstallments";
 export { periodBetween } from "../lib/unifiedInstallments";
@@ -71,7 +72,7 @@ function cadenceLabel(dates: string[], start: string) {
 
 const field = "mt-1 w-full min-w-0 rounded-lg border border-slate-200 bg-white p-2 text-slate-900";
 
-export function InstallmentPlanEditor({ agreement, payments, invoiceTotal, discountAmount, customerName, invoiceReference, onApply, onClose }: {
+export function InstallmentPlanEditor({ agreement, payments, invoiceTotal, discountAmount, onApply, onClose }: {
   agreement?: Agreement; payments: Payment[]; invoiceTotal: number; discountAmount: number;
   customerName?: string; invoiceReference?: string;
   onApply: (agreement: Agreement, payments: Payment[]) => void; onClose: () => void;
@@ -194,15 +195,15 @@ export function InstallmentPlanEditor({ agreement, payments, invoiceTotal, disco
     });
     if (result) onApply({ ...next, installments: result.agreement.installments }, result.payments);
   };
-  return <section id="installment-plan" className="space-y-3 rounded-xl border bg-white p-3 text-sm">
-    <section aria-labelledby="installment-details-title" className="space-y-3 rounded-xl border border-slate-200 bg-slate-50 p-3">
-      <h4 id="installment-details-title" className="font-extrabold text-indigo-950">معلومات اتفاقية التقسيط</h4>
-      <div className="grid grid-cols-2 gap-3 text-xs sm:text-sm [&>label]:min-w-0">
-        <label className="col-span-2 sm:col-span-1">العميل<input className={field+" bg-slate-100"} readOnly value={customerName || "—"} /></label>
-        <label className="col-span-2 sm:col-span-1">رقم / اسم الفاتورة<input className={field+" bg-slate-100"} readOnly value={invoiceReference || "—"} /></label>
-        <label className="col-span-2">مبلغ اتفاقية التقسيط<input className={field+" bg-slate-100"} readOnly value={money(financed / 100)} /></label>
-        {!paid && <label className="col-span-2">الدفعة المقدمة (د.ع)<input className={field} type="number" min="0" step="0.01" value={down} onChange={e=>{setAmountError("");setDown(e.target.value)}} /></label>}
-        <label>مبلغ القسط (د.ع)<input aria-label="مبلغ القسط في الاتفاقية" className={field} type="number" min="0.01" step="0.01"
+  return <section id="installment-plan" dir="rtl" className="min-w-0 space-y-4 text-sm">
+    <section aria-labelledby="installment-details-title" className="space-y-4 rounded-2xl border border-blue-200 bg-white p-3 text-slate-900 sm:p-5">
+      <h4 id="installment-details-title" className="flex items-center gap-2 text-base font-extrabold text-indigo-950 sm:text-lg">
+        <FileText aria-hidden="true" className="h-5 w-5 shrink-0 text-blue-600"/>معلومات اتفاقية التقسيط
+      </h4>
+      <div className="grid grid-cols-2 gap-x-2 gap-y-4 text-xs font-bold sm:gap-x-4 sm:text-sm [&>label]:min-w-0 [&_input]:h-11 [&_select]:h-11 [&_input]:text-right [&_input]:tabular-nums [&_input]:focus:border-blue-500 [&_select]:focus:border-blue-500">
+        <label>مبلغ الاتفاقية<input className={field+" !bg-blue-50 text-indigo-950"} readOnly value={money(financed / 100)} /></label>
+        <label>الدفعة المقدمة<input className={field+" read-only:!bg-slate-50"} type="number" readOnly={paid>0} min="0" step="0.01" value={down} onChange={e=>{setAmountError("");setDown(e.target.value)}} /></label>
+        <label>مبلغ القسط<input aria-label="مبلغ القسط في الاتفاقية" className={field+" !bg-blue-50"} type="number" min="0.01" step="0.01"
           placeholder={rows.length?"متفاوت":"مبلغ القسط"} value={amountInput ?? commonAmount}
           onFocus={e=>{setAmountInput(commonAmount);e.currentTarget.select()}} onChange={e=>setAmountInput(e.target.value)}
           onBlur={commitAmount} onKeyDown={e=>{if(e.key==="Enter"){e.preventDefault();e.currentTarget.blur()}}} /></label>
@@ -224,14 +225,16 @@ export function InstallmentPlanEditor({ agreement, payments, invoiceTotal, disco
         <label>تاريخ بدء الأقساط<input className={field} type="date" value={rows[0]?.dueDate || firstDue}
           onChange={e=>resetDates(e.target.value)} /></label>
       </div>
-      <p className="text-xs text-slate-600">تعديل مبلغ القسط يعيد حساب العدد، وتعديل العدد يوزّع الرصيد بالتساوي. تغيير معدل السداد أو تاريخ البدء يعيد ترتيب المواعيد.</p>
-      <p className="text-xs text-slate-600">المتبقي للتقسيط: <bdi>{money(balance / 100)}</bdi> | مجموع الأقساط: <bdi>{money((balance-difference)/100)}</bdi></p>
-      <div aria-live="polite" className={`rounded-lg border px-3 py-2 text-sm font-bold ${difference ? "border-rose-200 bg-rose-50 text-rose-800" : "border-emerald-200 bg-emerald-50 text-emerald-800"}`}>
+      <dl className="grid grid-cols-2 divide-x divide-x-reverse border-t border-slate-200 pt-4 text-center text-xs font-bold sm:text-sm">
+        <div className="min-w-0"><dt>المتبقي للتقسيط</dt><dd className="mt-1 break-words tabular-nums text-indigo-950"><bdi>{money(balance/100)}</bdi></dd></div>
+        <div className="min-w-0"><dt>مجموع الأقساط</dt><dd className="mt-1 break-words tabular-nums text-indigo-950"><bdi>{money((balance-difference)/100)}</bdi></dd></div>
+      </dl>
+      <div role="status" className={`flex items-center justify-center gap-2 rounded-lg border px-2 py-2 font-bold ${difference||error ? "border-rose-200 bg-rose-50 text-rose-800" : "border-emerald-200 bg-emerald-50 text-emerald-800"}`}>
+        {!difference&&!error&&<Check size={18} aria-hidden="true"/>}
         {difference > 0 ? <>النقص في التوزيع: <bdi>{money(difference / 100)}</bdi></> :
-          difference < 0 ? <>الزيادة في التوزيع: <bdi>{money(-difference / 100)}</bdi></> : "التوزيع مكتمل"}
+          difference < 0 ? <>الزيادة في التوزيع: <bdi>{money(-difference / 100)}</bdi></> : error ? "راجع بيانات الأقساط" : "التوزيع مكتمل"}
       </div>
     </section>
-    <p className="text-xs text-slate-600">يتوزع الرصيد تلقائياً، وتقدر تعدّل مبلغ أو موعد أي قسط. الأقساط الجديدة تتبع معدل السداد في الاتفاقية ما لم تعدّلها.</p>
     <div className="space-y-2">
       {rows.map((row, i) => {
         const base = i ? rows[i - 1].dueDate : start;
