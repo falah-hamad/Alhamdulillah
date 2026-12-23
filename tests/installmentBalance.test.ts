@@ -199,3 +199,18 @@ test("batch cancellation only accepts receipts on the selected installment and p
   assert.deepEqual(result?.map(r=>r.id),["other"]);
   assert.deepEqual(cancelInstallmentPayment(agreement,payments,"2",["first","second"]),[]);
 });
+
+test("receipt corrections preserve identity, files and allocations even without an amount change",()=>{
+  const attachments=[{id:"a",name:"receipt",url:"local",uploadedAt:"2026-12-12"}];
+  const original=[payments[0],{...payments[1],attachments}];
+  const fields={date:"2026-12-14",receivedBy:"علي",time:"11:30",method:"تحويل",notes:"اختبار"};
+  const updated=correctInstallmentPayment(agreement,original,"2","second",30000,fields);
+  assert.ok(updated);
+  assert.equal(updated.length,2);
+  assert.deepEqual(updated[1],{...original[1],...fields});
+  assert.equal(correctInstallmentPayment(agreement,updated,"2","second",30000,fields),null);
+  assert.equal(correctInstallmentPayment(agreement,updated,"2","second",30000,{...fields,date:""}),null);
+  const next=correctInstallmentPayment(agreement,updated,"2","second",20000,{...fields,notes:""});
+  assert.deepEqual(next?.[1],{...updated[1],amount:20000,notes:""});
+  assert.equal(original[1].amount,30000);
+});

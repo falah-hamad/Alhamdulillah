@@ -17,6 +17,7 @@ export type DetailActions={
   invoiceName?:string;
 };
 type Props=DetailActions & {
+  dialogTitle?:string; resetDialog?:()=>void;
   invoiceBalances:{before:number;after:number;otherReceipts:boolean}|null;
   row:{id:string;amount:number;paid:number;remaining:number;status:string;dueDate:string};
   number:number;count:number;today:string;customer?:string;info:InstallmentInfo;
@@ -27,7 +28,7 @@ const money=(n:number)=>n.toLocaleString("en-US",{maximumFractionDigits:2})+" د
 const tabs=["معلومات التسديد","ملاحظات القسط","مرفقات القسط","التذكيرات","سجل التعديلات"];
 const action="flex w-full items-center gap-3 rounded-lg p-3 text-start font-bold text-slate-800 hover:bg-blue-50 [&>svg]:size-5 [&>svg]:text-blue-700";
 const line="flex items-center justify-between gap-2";
-export function InstallmentView({invoiceBalances,navigate,onInvoice,printPlan,row,number,count,today,customer,invoiceName,printReceipt,info,receipts,close,pay,children,onInfo,onReceiptInfo,onFiles,onAmount,pending,disabled}:Props){
+export function InstallmentView({dialogTitle,resetDialog,invoiceBalances,navigate,onInvoice,printPlan,row,number,count,today,customer,invoiceName,printReceipt,info,receipts,close,pay,children,onInfo,onReceiptInfo,onFiles,onAmount,pending,disabled}:Props){
   const backToken=useRef("");
   const [page,setPage]=useState(false);
   const [tab,setTab]=useState(0);
@@ -50,7 +51,7 @@ export function InstallmentView({invoiceBalances,navigate,onInvoice,printPlan,ro
   },[page,tab,current?.entry.id]);
   const [notice,setNotice]=useState("");
   const [busy,setBusy]=useState(false);
-  useEffect(()=>{menu.current?.showModal()},[]);
+  useEffect(()=>{menu.current?.showModal()},[dialogTitle]);
   useEffect(()=>{
     if(!page)return;
     const old=document.body.style.overflow;
@@ -111,12 +112,13 @@ export function InstallmentView({invoiceBalances,navigate,onInvoice,printPlan,ro
   };
   const payLabel=row.paid?"إكمال التسديد":"تسديد القسط";
   return createPortal(<>
-    <dialog ref={menu} dir="rtl" aria-label="إجراءات القسط" onCancel={()=>{if(!page)close()}}
+    <dialog key={dialogTitle||"actions"} ref={menu} dir="rtl" aria-label={dialogTitle||"إجراءات القسط"} onCancel={()=>{if(!page)close()}}
       onClick={e=>{if(e.target===e.currentTarget){const b=e.currentTarget.getBoundingClientRect();if(e.clientX<b.left||e.clientX>b.right||e.clientY<b.top||e.clientY>b.bottom){if(page)e.currentTarget.close();else close()}}}}
       className="m-auto max-h-[86dvh] w-[94vw] max-w-sm overflow-y-auto overscroll-contain rounded-2xl bg-white p-4 text-sm text-slate-900 shadow-xl backdrop:bg-slate-950/40">
-      <div className={line+" border-b pb-2"}><h3 className="font-extrabold">إجراءات القسط {number}</h3>
+      <div className={line+" border-b pb-2"}><h3 className="font-extrabold">{dialogTitle||"إجراءات القسط "+number}</h3>
         <button type="button" aria-label="إغلاق" className="rounded-full bg-slate-100 p-2" onClick={()=>page?menu.current?.close():close()}><X size={18}/></button></div>
-      <div className="mt-2 divide-y divide-slate-100">
+      <div className={dialogTitle?"mt-3":"mt-2 divide-y divide-slate-100"}>
+        {!dialogTitle && <>
         <button type="button" className={action+" bg-blue-50 !text-blue-700"} onClick={()=>show()}><Eye/>عرض</button>
         {pay&&row.remaining>0&&<button type="button" disabled={disabled||busy} className={action} onClick={pay}><Wallet/>{payLabel}</button>}
         {onAmount&&!disabled&&row.remaining>0&&<button type="button" className={action} onClick={()=>{close();onAmount(row.id)}}><Pencil/>تعديل مبلغ القسط</button>}
@@ -125,9 +127,10 @@ export function InstallmentView({invoiceBalances,navigate,onInvoice,printPlan,ro
           if(printable.current)try{await printPlan(printable.current)}catch{setNotice("تعذرت الطباعة")}
         }}><Printer/>طباعة تفاصيل القسط</button>}
         <button type="button" className={action} onClick={share}><Share2/>مشاركة تفاصيل القسط</button>
+        </>}
         {children}
       </div>
-      {notice&&<p role="status">{notice}</p>}
+      {!dialogTitle&&notice&&<p role="status">{notice}</p>}
       <div className="fixed -left-[9999px] top-0" aria-hidden="true"><div ref={printable} dir="rtl" style={{whiteSpace:"pre-line",padding:24,width:320}}>{details}</div></div>
     </dialog>
     {page&&<div dir="rtl" ref={sheet} tabIndex={-1} role="main" aria-label="تفاصيل القسط"
@@ -135,7 +138,7 @@ export function InstallmentView({invoiceBalances,navigate,onInvoice,printPlan,ro
       <div className="mx-auto max-w-2xl space-y-4 px-4 pb-32 pt-4" style={{paddingTop:"calc(12px + env(safe-area-inset-top))"}}>
         <header className={line}>
           <button type="button" className="flex items-center gap-2 py-2 font-bold text-blue-700" onClick={close}><ArrowRight size={18}/>جدول الأقساط</button>
-          <button type="button" aria-label="إجراءات" disabled={busy} onClick={()=>menu.current?.showModal()} className="rounded-xl border bg-white p-2"><MoreVertical size={20}/></button>
+          <button type="button" aria-label="إجراءات" disabled={busy} onClick={()=>dialogTitle?resetDialog?.():menu.current?.showModal()} className="rounded-xl border bg-white p-2"><MoreVertical size={20}/></button>
         </header>
         <div>
           <h2 className="text-2xl font-black">{title}</h2>
