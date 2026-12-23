@@ -296,8 +296,25 @@ export function InstallmentPlanEditor({ focusId, actionHost, agreement, payments
     <section aria-labelledby="editable-installments-title" className="space-y-4 rounded-2xl border border-blue-200 bg-white p-3 text-slate-900 sm:p-5">
       <h4 id="editable-installments-title" className="flex items-center gap-2 text-base font-extrabold text-indigo-950"><Pencil size={18} aria-hidden="true"/>الأقساط غير المسددة</h4>
       <p className="rounded-lg bg-blue-50 p-2 text-xs font-semibold text-blue-900">التعديل هنا يخص الأقساط غير المسددة فقط. لا تتغير مبالغ أو مواعيد أو تسلسل الأقساط المسددة كلياً أو جزئياً.</p>
-      <div className="grid grid-cols-2 gap-x-2 gap-y-4 text-xs font-bold sm:gap-x-4 sm:text-sm [&>label]:min-w-0 [&_input]:h-11 [&_select]:h-11 [&_input]:text-right [&_input]:tabular-nums [&_input]:focus:border-blue-500 [&_select]:focus:border-blue-500">
-        <label>مبلغ القسط<input aria-label="مبلغ القسط في الاتفاقية" disabled={adjustableBalance<=0} className={field+" !bg-blue-50"} type="number" min="0.01" step="0.01"
+      <div role="group" aria-label="ضبط الأقساط غير المسددة" className="contents">
+      <div aria-label="متابعة توزيع الأقساط" className="sticky top-0 z-10 mt-4 space-y-2 rounded-t-2xl border border-b-0 border-[#93c5fd] bg-[#e8f2ff] px-3 pt-3 pb-2 sm:px-4 sm:pt-4">
+        <dl className="grid grid-cols-[repeat(3,minmax(0,1fr))] gap-2 text-center text-xs font-bold sm:text-sm">
+          <div className="min-w-0"><dt>المطلوب توزيعه</dt><dd className="mt-1 break-words tabular-nums text-indigo-950"><bdi>{money(adjustableBalance/100)}</bdi></dd></div>
+          <div className="min-w-0"><dt>المبلغ الموزع</dt><dd className="mt-1 break-words tabular-nums text-indigo-950"><bdi>{money(distributedAmount/100)}</bdi></dd></div>
+          <div className="min-w-0"><dt>{difference<0?"الزيادة في التوزيع":"المتبقي للتوزيع"}</dt><dd className={"mt-1 break-words tabular-nums "+(difference?"text-rose-700":"text-emerald-700")}><bdi>{money(Math.abs(difference)/100)}</bdi></dd></div>
+        </dl>
+        <div role="progressbar" aria-label="نسبة توزيع مبلغ الأقساط غير المسددة" aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(distributionPercent)}
+          className="h-2 overflow-hidden rounded-full bg-[#cbdcf1]">
+          <div className={"h-full rounded-full "+(difference<0?"bg-rose-500":difference===0?"bg-emerald-500":"bg-blue-500")} style={{width:distributionPercent+"%"}}/>
+        </div>
+        <div role="status" className={`flex items-center justify-center gap-1 rounded-md px-2 py-1 text-xs font-bold ${difference||error?"bg-rose-50 text-rose-800":"bg-emerald-50 text-emerald-800"}`}>
+          {!difference&&!error&&<Check size={16} aria-hidden="true"/>}
+          {difference>0?"باقي مبلغ يحتاج إلى توزيع":difference<0?"المبلغ الموزع أكبر من المطلوب":error?"راجع بيانات الأقساط":"التوزيع مكتمل"}
+        </div>
+      </div>
+        <div className="rounded-b-2xl border border-t-0 border-[#93c5fd] bg-[#e8f2ff] px-3 pb-3 sm:px-4 sm:pb-4">
+      <div className="grid grid-cols-2 gap-x-2 gap-y-4 border-t border-[#b9d5f4] pt-3 text-xs font-bold text-blue-900 sm:gap-x-4 sm:text-sm [&>label]:min-w-0 [&_input]:h-11 [&_select]:h-11 [&_input]:border-[#b9d5f4] [&_select]:border-[#b9d5f4] [&_input]:text-right [&_input]:tabular-nums [&_input]:focus:border-blue-500 [&_select]:focus:border-blue-500">
+        <label>مبلغ القسط<input aria-label="مبلغ القسط في الاتفاقية" disabled={adjustableBalance<=0} className={field} type="number" min="0.01" step="0.01"
           placeholder={editable.length?"متفاوت":"مبلغ القسط"} value={amountInput ?? commonAmount}
           onFocus={e=>{setAmountInput(commonAmount);e.currentTarget.select()}} onChange={e=>setAmountInput(e.target.value)}
           onBlur={commitAmount} onKeyDown={e=>{if(e.key==="Enter"){e.preventDefault();e.currentTarget.blur()}}} /></label>
@@ -320,19 +337,6 @@ export function InstallmentPlanEditor({ focusId, actionHost, agreement, payments
         <label>{lockedCount?"بدء الأقساط القابلة للتعديل":"تاريخ بدء الأقساط"}<input disabled={firstEditable<0} className={field} type="date" value={rows[firstEditable]?.dueDate || (!lockedCount?firstDue:"")}
           onChange={e=>resetDates(e.target.value)} /></label>
       </div>
-      <div aria-label="متابعة توزيع الأقساط" className="sticky top-0 z-10 space-y-2 rounded-xl border border-blue-200 bg-white p-2 shadow-sm sm:p-3">
-        <dl className="grid grid-cols-[repeat(3,minmax(0,1fr))] gap-2 text-center text-xs font-bold sm:text-sm">
-          <div className="min-w-0"><dt>المطلوب توزيعه</dt><dd className="mt-1 break-words tabular-nums text-indigo-950"><bdi>{money(adjustableBalance/100)}</bdi></dd></div>
-          <div className="min-w-0"><dt>المبلغ الموزع</dt><dd className="mt-1 break-words tabular-nums text-indigo-950"><bdi>{money(distributedAmount/100)}</bdi></dd></div>
-          <div className="min-w-0"><dt>{difference<0?"الزيادة في التوزيع":"المتبقي للتوزيع"}</dt><dd className={"mt-1 break-words tabular-nums "+(difference?"text-rose-700":"text-emerald-700")}><bdi>{money(Math.abs(difference)/100)}</bdi></dd></div>
-        </dl>
-        <div role="progressbar" aria-label="نسبة توزيع مبلغ الأقساط غير المسددة" aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(distributionPercent)}
-          className="h-2 overflow-hidden rounded-full bg-slate-100">
-          <div className={"h-full rounded-full "+(difference<0?"bg-rose-500":difference===0?"bg-emerald-500":"bg-blue-500")} style={{width:distributionPercent+"%"}}/>
-        </div>
-        <div role="status" className={`flex items-center justify-center gap-1 rounded-md px-2 py-1 text-xs font-bold ${difference||error?"bg-rose-50 text-rose-800":"bg-emerald-50 text-emerald-800"}`}>
-          {!difference&&!error&&<Check size={16} aria-hidden="true"/>}
-          {difference>0?"باقي مبلغ يحتاج إلى توزيع":difference<0?"المبلغ الموزع أكبر من المطلوب":error?"راجع بيانات الأقساط":"التوزيع مكتمل"}
         </div>
       </div>
     {!editable.length&&adjustableBalance<=0&&<p className="text-slate-600 text-sm">لا توجد أقساط غير مسددة قابلة للتعديل.</p>}

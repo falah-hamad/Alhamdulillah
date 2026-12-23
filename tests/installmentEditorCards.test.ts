@@ -100,3 +100,17 @@ test("invoice gross total stays distinct from financed amount after discount and
   assert.match(markup,/مبلغ التقسيط<\/dt><dd[^>]*><bdi>400,000 د.ع/);
   assert.match(markup,/المتبقي من دين الفاتورة<\/dt><dd[^>]*><bdi>240,000 د.ع/);
 });
+
+test("distribution strip and shared controls form one blue group, before individual rows",()=>{
+  const {editable}=sections(render(payments));
+  const group=editable.indexOf('aria-label="ضبط الأقساط غير المسددة"');
+  const strip=editable.indexOf('aria-label="متابعة توزيع الأقساط"');
+  const amount=editable.indexOf('aria-label="مبلغ القسط في الاتفاقية"');
+  const count=editable.indexOf("عدد الأقساط غير المسددة<input");
+  const rate=editable.indexOf("معدل السداد<select");
+  const start=editable.indexOf("بدء الأقساط القابلة للتعديل");
+  const individual=editable.indexOf('aria-label="القسط 3"');
+  assert.ok(group>=0&&group<strip&&strip<amount&&amount<count&&count<rate&&rate<start&&start<individual);
+  assert.match(editable.slice(group,individual),/rounded-t-2xl[^"]*bg-\[#e8f2ff\]/);
+  assert.match(editable.slice(group,individual),/rounded-b-2xl[^"]*bg-\[#e8f2ff\]/);
+});
