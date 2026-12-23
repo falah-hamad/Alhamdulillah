@@ -63,3 +63,40 @@ test("all fully paid rows remain protected with zero editable count",()=>{
   assert.match(editable,/لا توجد أقساط غير مسددة قابلة للتعديل/);
   assert.match(protectedCard!,/400,000 د.ع/);
 });
+
+test("invoice amount is read-only and paid card precedes editable distribution",()=>{
+  const markup=render(payments);
+  assert.match(markup,/إجمالي مبلغ الفاتورة<input[^>]+readOnly=""[^>]+value="400,000 د.ع"/);
+  assert.ok(markup.indexOf('aria-labelledby="installment-details-title"')<markup.indexOf('aria-labelledby="protected-installments-title"'));
+  assert.ok(markup.indexOf('aria-labelledby="protected-installments-title"')<markup.indexOf('aria-labelledby="editable-installments-title"'));
+  assert.match(markup,/الأقساط المسددة \(2\)/);
+  assert.match(markup,/المتبقي من دين الفاتورة<\/dt><dd[^>]*><bdi>240,000 د.ع/);
+  const {editable}=sections(markup);
+  assert.match(editable,/المطلوب توزيعه<\/dt><dd[^>]*><bdi>200,000 د.ع/);
+  assert.match(editable,/المبلغ الموزع<\/dt><dd[^>]*><bdi>200,000 د.ع/);
+  assert.match(editable,/المتبقي للتوزيع<\/dt><dd[^>]*><bdi>0 د.ع/);
+  assert.match(editable,/role="progressbar"[^>]+aria-valuenow="100"/);
+});
+
+test("distribution bar reflects deficit, excess and separate remaining invoice debt",()=>{
+  function renderWith(amount:number){
+    const changed={...agreement,installments:agreement.installments.map((row,i)=>i===3?{...row,amount}:row)};
+    return renderToStaticMarkup(createElement(InstallmentPlanEditor,{agreement:changed,payments,invoiceTotal:400000,discountAmount:0,onApply:()=>{},onClose:()=>{}}));
+  }
+  const deficit=renderWith(70000);
+  assert.match(deficit,/المتبقي للتوزيع<\/dt><dd[^>]*><bdi>30,000 د.ع/);
+  assert.match(deficit,/role="progressbar"[^>]+aria-valuenow="85"/);
+  assert.match(deficit,/المتبقي من دين الفاتورة<\/dt><dd[^>]*><bdi>240,000 د.ع/);
+  const excess=renderWith(120000);
+  assert.match(excess,/الزيادة في التوزيع<\/dt><dd[^>]*><bdi>20,000 د.ع/);
+  assert.match(excess,/role="progressbar"[^>]+aria-valuenow="100"/);
+  assert.match(excess,/المبلغ الموزع أكبر من المطلوب/);
+});
+
+test("invoice gross total stays distinct from financed amount after discount and down payment",()=>{
+  const discounted={...agreement,invoiceTotal:500000,discountAmount:50000,netTotal:450000,downPayment:50000};
+  const markup=renderToStaticMarkup(createElement(InstallmentPlanEditor,{agreement:discounted,payments,invoiceTotal:500000,discountAmount:50000,onApply:()=>{},onClose:()=>{}}));
+  assert.match(markup,/إجمالي مبلغ الفاتورة<input[^>]+readOnly=""[^>]+value="500,000 د.ع"/);
+  assert.match(markup,/مبلغ التقسيط<\/dt><dd[^>]*><bdi>400,000 د.ع/);
+  assert.match(markup,/المتبقي من دين الفاتورة<\/dt><dd[^>]*><bdi>240,000 د.ع/);
+});

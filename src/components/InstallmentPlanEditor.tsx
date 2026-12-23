@@ -201,7 +201,12 @@ export function InstallmentPlanEditor({ focusId, actionHost, agreement, payments
     let j=0;
     setDraft(current=>Array.from({length:n},(_,i)=>lockedAt(i)?{amount:String(open[i].amount),fixedDate:open[i].dueDate}:{...current[i],...amounts[j++]}));
   };
-  const difference = adjustableBalance - editable.reduce((sum, row) => sum + cents(row.amount), 0);
+  const distributedAmount = editable.reduce((sum, row) => sum + cents(row.amount), 0);
+  const difference = adjustableBalance - distributedAmount;
+  const invoiceBalance = financed - paid;
+  const distributionPercent = adjustableBalance > 0 && Number.isFinite(distributedAmount)
+    ? Math.max(0,Math.min(100,distributedAmount/adjustableBalance*100))
+    : adjustableBalance===0&&distributedAmount===0?100:0;
   const invalidDate = !start || rows.some((row, i) => !row.dueDate || row.dueDate < (i ? rows[i - 1].dueDate : start));
   const invalidAmount = rows.some(row => !Number.isFinite(row.amount) || row.amount <= 0 || cents(row.amount) / 100 !== row.amount);
   const proposed=rows.map((row,i)=>({id:ids[i]||"new-draft-"+i,amount:row.amount,dueDate:row.dueDate}));
@@ -253,10 +258,41 @@ export function InstallmentPlanEditor({ focusId, actionHost, agreement, payments
         <FileText aria-hidden="true" className="h-5 w-5 shrink-0 text-blue-600"/>معلومات اتفاقية التقسيط
       </h4>
       <div className="grid grid-cols-2 gap-x-2 gap-y-4 text-xs font-bold sm:gap-x-4 sm:text-sm [&>label]:min-w-0 [&_input]:h-11 [&_select]:h-11 [&_input]:text-right [&_input]:tabular-nums [&_input]:focus:border-blue-500 [&_select]:focus:border-blue-500">
-        <label>مبلغ الاتفاقية<input className={field+" !bg-blue-50 text-indigo-950"} readOnly value={money(financed / 100)} /></label>
+        <label>إجمالي مبلغ الفاتورة<input className={field+" !bg-blue-50 text-indigo-950"} readOnly value={money(invoiceTotal)} /></label>
         <label>الدفعة المقدمة<input className={field+" read-only:!bg-slate-50"} type="number" readOnly={paid>0} min="0" step="0.01" value={down} onChange={e=>{setAmountError("");setDown(e.target.value)}} /></label>
       </div>
+      <dl className="grid grid-cols-2 gap-2 rounded-xl bg-slate-50 p-3 text-center text-xs font-bold sm:text-sm">
+        <div><dt>مبلغ التقسيط</dt><dd className="mt-1 text-slate-900"><bdi>{money(financed/100)}</bdi></dd></div>
+        <div><dt>{invoiceBalance<0?"زيادة في تسديد الفاتورة":"المتبقي من دين الفاتورة"}</dt><dd className="mt-1 text-indigo-950"><bdi>{money(Math.abs(invoiceBalance)/100)}</bdi></dd></div>
+      </dl>
     </section>
+    {!!lockedCount&&<section aria-labelledby="protected-installments-title" className="overflow-hidden rounded-2xl border border-slate-300 bg-slate-100 text-slate-800">
+      <h4 id="protected-installments-title">
+        <button type="button" aria-expanded={protectedExpanded} aria-controls="protected-installments-list" onClick={()=>setProtectedExpanded(value=>!value)}
+          className="flex w-full items-center justify-between gap-2 p-3 text-start font-extrabold sm:p-5">
+          <span className="flex items-center gap-2"><Lock size={18} aria-hidden="true"/>الأقساط المسددة ({lockedCount})</span>
+          <ChevronDown size={20} aria-hidden="true" className={protectedExpanded?"rotate-180":""}/>
+        </button>
+      </h4>
+      <dl className="grid grid-cols-[repeat(3,minmax(0,1fr))] gap-2 border-t border-slate-200 px-3 py-3 text-center text-xs font-bold sm:px-5 sm:text-sm">
+        <div className="min-w-0"><dt>إجمالي مبالغها</dt><dd className="mt-1 break-words tabular-nums"><bdi>{money(lockedTotal/100)}</bdi></dd></div>
+        <div className="min-w-0"><dt>المسدد منها</dt><dd className="mt-1 break-words tabular-nums text-emerald-800"><bdi>{money(lockedPaid/100)}</bdi></dd></div>
+        <div className="min-w-0"><dt>المتبقي عليها</dt><dd className="mt-1 break-words tabular-nums"><bdi>{money((lockedTotal-lockedPaid)/100)}</bdi></dd></div>
+      </dl>
+      <div id="protected-installments-list" hidden={!protectedExpanded} className="space-y-2 px-3 pb-3 sm:px-5 sm:pb-5">
+        <p className="text-xs font-semibold text-slate-600">للعرض فقط. تبقى ضمن الاتفاقية ولا تشملها التعديلات.</p>
+        {protectedRows.map(({row,index})=><div key={row.id} aria-label={"القسط "+(index+1)} className="space-y-2 rounded-xl border border-slate-300 bg-slate-200/70 p-3">
+          <div className="flex items-center justify-between gap-2 font-bold"><span className="flex items-center gap-1"><Lock size={15} aria-hidden="true"/>القسط {index+1}</span><span className="text-xs">{row.remaining>0?"مسدد جزئياً":"مسدد بالكامل"}</span></div>
+          <dl className="grid grid-cols-2 gap-2 text-xs">
+            <div><dt>مبلغ القسط</dt><dd className="font-bold tabular-nums"><bdi>{money(row.amount)}</bdi></dd></div>
+            <div><dt>تاريخ الاستحقاق</dt><dd className="font-bold tabular-nums"><bdi>{row.dueDate}</bdi></dd></div>
+            <div><dt>المسدد</dt><dd className="font-bold tabular-nums"><bdi>{money(row.allocated/100)}</bdi></dd></div>
+            <div><dt>المتبقي</dt><dd className="font-bold tabular-nums"><bdi>{money(row.remaining)}</bdi></dd></div>
+          </dl>
+          <p className="text-xs font-semibold text-slate-700">{installmentLockMessage(row)}</p>
+        </div>)}
+      </div>
+    </section>}
     <section aria-labelledby="editable-installments-title" className="space-y-4 rounded-2xl border border-blue-200 bg-white p-3 text-slate-900 sm:p-5">
       <h4 id="editable-installments-title" className="flex items-center gap-2 text-base font-extrabold text-indigo-950"><Pencil size={18} aria-hidden="true"/>الأقساط غير المسددة</h4>
       <p className="rounded-lg bg-blue-50 p-2 text-xs font-semibold text-blue-900">التعديل هنا يخص الأقساط غير المسددة فقط. لا تتغير مبالغ أو مواعيد أو تسلسل الأقساط المسددة كلياً أو جزئياً.</p>
@@ -284,14 +320,20 @@ export function InstallmentPlanEditor({ focusId, actionHost, agreement, payments
         <label>{lockedCount?"بدء الأقساط القابلة للتعديل":"تاريخ بدء الأقساط"}<input disabled={firstEditable<0} className={field} type="date" value={rows[firstEditable]?.dueDate || (!lockedCount?firstDue:"")}
           onChange={e=>resetDates(e.target.value)} /></label>
       </div>
-      <dl className="grid grid-cols-2 divide-x divide-x-reverse border-t border-slate-200 pt-4 text-center text-xs font-bold sm:text-sm">
-        <div className="min-w-0"><dt>مبلغ الأقساط غير المسددة</dt><dd className="mt-1 break-words tabular-nums text-indigo-950"><bdi>{money(adjustableBalance/100)}</bdi></dd></div>
-        <div className="min-w-0"><dt>المبلغ الموزع عليها</dt><dd className="mt-1 break-words tabular-nums text-indigo-950"><bdi>{money(editable.reduce((sum,row)=>sum+cents(row.amount),0)/100)}</bdi></dd></div>
-      </dl>
-      <div role="status" className={`flex items-center justify-center gap-2 rounded-lg border px-2 py-2 font-bold ${difference||error ? "border-rose-200 bg-rose-50 text-rose-800" : "border-emerald-200 bg-emerald-50 text-emerald-800"}`}>
-        {!difference&&!error&&<Check size={18} aria-hidden="true"/>}
-        {difference > 0 ? <>النقص في التوزيع: <bdi>{money(difference / 100)}</bdi></> :
-          difference < 0 ? <>الزيادة في التوزيع: <bdi>{money(-difference / 100)}</bdi></> : error ? "راجع بيانات الأقساط" : "التوزيع مكتمل"}
+      <div aria-label="متابعة توزيع الأقساط" className="sticky top-0 z-10 space-y-2 rounded-xl border border-blue-200 bg-white p-2 shadow-sm sm:p-3">
+        <dl className="grid grid-cols-[repeat(3,minmax(0,1fr))] gap-2 text-center text-xs font-bold sm:text-sm">
+          <div className="min-w-0"><dt>المطلوب توزيعه</dt><dd className="mt-1 break-words tabular-nums text-indigo-950"><bdi>{money(adjustableBalance/100)}</bdi></dd></div>
+          <div className="min-w-0"><dt>المبلغ الموزع</dt><dd className="mt-1 break-words tabular-nums text-indigo-950"><bdi>{money(distributedAmount/100)}</bdi></dd></div>
+          <div className="min-w-0"><dt>{difference<0?"الزيادة في التوزيع":"المتبقي للتوزيع"}</dt><dd className={"mt-1 break-words tabular-nums "+(difference?"text-rose-700":"text-emerald-700")}><bdi>{money(Math.abs(difference)/100)}</bdi></dd></div>
+        </dl>
+        <div role="progressbar" aria-label="نسبة توزيع مبلغ الأقساط غير المسددة" aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(distributionPercent)}
+          className="h-2 overflow-hidden rounded-full bg-slate-100">
+          <div className={"h-full rounded-full "+(difference<0?"bg-rose-500":difference===0?"bg-emerald-500":"bg-blue-500")} style={{width:distributionPercent+"%"}}/>
+        </div>
+        <div role="status" className={`flex items-center justify-center gap-1 rounded-md px-2 py-1 text-xs font-bold ${difference||error?"bg-rose-50 text-rose-800":"bg-emerald-50 text-emerald-800"}`}>
+          {!difference&&!error&&<Check size={16} aria-hidden="true"/>}
+          {difference>0?"باقي مبلغ يحتاج إلى توزيع":difference<0?"المبلغ الموزع أكبر من المطلوب":error?"راجع بيانات الأقساط":"التوزيع مكتمل"}
+        </div>
       </div>
     {!editable.length&&adjustableBalance<=0&&<p className="text-slate-600 text-sm">لا توجد أقساط غير مسددة قابلة للتعديل.</p>}
     {focusId&&<p className="rounded-xl bg-blue-50 p-3 text-sm">عدّل مبلغ القسط المحدد، ثم عدّل الفرق يدوياً في قسط آخر ليطابق المجموع مبلغ الاتفاقية.</p>}
@@ -340,33 +382,6 @@ export function InstallmentPlanEditor({ focusId, actionHost, agreement, payments
     </div>
     {error && <p className="text-rose-700">{error}</p>}
     </section>
-    {!!lockedCount&&<section aria-labelledby="protected-installments-title" className="overflow-hidden rounded-2xl border border-slate-300 bg-slate-100 text-slate-800">
-      <h4 id="protected-installments-title">
-        <button type="button" aria-expanded={protectedExpanded} aria-controls="protected-installments-list" onClick={()=>setProtectedExpanded(value=>!value)}
-          className="flex w-full items-center justify-between gap-2 p-3 text-start font-extrabold sm:p-5">
-          <span className="flex items-center gap-2"><Lock size={18} aria-hidden="true"/>الأقساط المحمية ({lockedCount})</span>
-          <ChevronDown size={20} aria-hidden="true" className={protectedExpanded?"rotate-180":""}/>
-        </button>
-      </h4>
-      <dl className="grid grid-cols-[repeat(3,minmax(0,1fr))] gap-2 border-t border-slate-200 px-3 py-3 text-center text-xs font-bold sm:px-5 sm:text-sm">
-        <div className="min-w-0"><dt>إجمالي مبالغها</dt><dd className="mt-1 break-words tabular-nums"><bdi>{money(lockedTotal/100)}</bdi></dd></div>
-        <div className="min-w-0"><dt>المسدد منها</dt><dd className="mt-1 break-words tabular-nums text-emerald-800"><bdi>{money(lockedPaid/100)}</bdi></dd></div>
-        <div className="min-w-0"><dt>المتبقي عليها</dt><dd className="mt-1 break-words tabular-nums"><bdi>{money((lockedTotal-lockedPaid)/100)}</bdi></dd></div>
-      </dl>
-      <div id="protected-installments-list" hidden={!protectedExpanded} className="space-y-2 px-3 pb-3 sm:px-5 sm:pb-5">
-        <p className="text-xs font-semibold text-slate-600">للعرض فقط. تبقى ضمن الاتفاقية ولا تشملها التعديلات.</p>
-        {protectedRows.map(({row,index})=><div key={row.id} aria-label={"القسط "+(index+1)} className="space-y-2 rounded-xl border border-slate-300 bg-slate-200/70 p-3">
-          <div className="flex items-center justify-between gap-2 font-bold"><span className="flex items-center gap-1"><Lock size={15} aria-hidden="true"/>القسط {index+1}</span><span className="text-xs">{row.remaining>0?"مسدد جزئياً":"مسدد بالكامل"}</span></div>
-          <dl className="grid grid-cols-2 gap-2 text-xs">
-            <div><dt>مبلغ القسط</dt><dd className="font-bold tabular-nums"><bdi>{money(row.amount)}</bdi></dd></div>
-            <div><dt>تاريخ الاستحقاق</dt><dd className="font-bold tabular-nums"><bdi>{row.dueDate}</bdi></dd></div>
-            <div><dt>المسدد</dt><dd className="font-bold tabular-nums"><bdi>{money(row.allocated/100)}</bdi></dd></div>
-            <div><dt>المتبقي</dt><dd className="font-bold tabular-nums"><bdi>{money(row.remaining)}</bdi></dd></div>
-          </dl>
-          <p className="text-xs font-semibold text-slate-700">{installmentLockMessage(row)}</p>
-        </div>)}
-      </div>
-    </section>}
     {actionHost ? createPortal(actions,actionHost) : actions}
   </section>;
 }
