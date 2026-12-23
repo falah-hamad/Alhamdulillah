@@ -1,6 +1,7 @@
 import { Printer, Download } from "lucide-react";
 import { printElement, exportElementToPDF } from "../utils/printUtils";
 import { ReceiptLedger } from "./ReceiptLedger";
+import { FreeSettlementCards } from "./FreeSettlementCards";
 import { money, type CashReceiptDetails } from "../lib/receiptHistory";
 import { CashReceiptForm, CashSettlementCard, type CashReceiptAction } from "./CashSettlementCard";
 import { useLayoutEffect, useRef, useState, type ReactNode } from "react";
@@ -64,15 +65,14 @@ type Props = {
   disabled: boolean;
   onEdit: (open: boolean) => void;
   onPay: (id?:string,remaining?:number) => void;
-  dueOptions:ReactNode;receiptDate:string;onReceiptDate:(date:string)=>void;
-  method?:string; cashDate?:string; paymentOptions?:ReactNode;
-  onMethod:(v:string)=>void;onCashDate:(v:string)=>void;
+  method?:string; cashDate?:string;
+  onReceiptFiles:(id:string,files:File[])=>Promise<void>;
   onUpdate: (payments: Payment[]) => void;
   children: (history: (id: string) => void, actionHost: HTMLDivElement | null) => ReactNode;
 };
 
 export function InvoiceSettlements({
-  title,dueOptions,receiptDate,onReceiptDate,priorCredit=0,method,cashDate,paymentOptions,onMethod,onCashDate,
+  title,priorCredit=0,method,cashDate,onReceiptFiles,
   cash, cashWarning, saving, dirty, usingSavedTotal, onSave, onCancel, freeMode,
   cancelled, onSaveCash, cashReceiver,
   onMode,
@@ -103,8 +103,7 @@ export function InvoiceSettlements({
   const saleLabel = cash ? "البيع النقدي" : fixed ? "البيع بالتقسيط" : "البيع الآجل";
   const tabs = [
     ...(fixed ? [["schedule","جدول اتفاقية الأقساط"]] : [
-      cash ? ["full","تسديد كامل"] : ["add","إضافة تسديد"],
-      ...(!cash ? [["method","طريقة الدفع"],["date","تاريخ التسديد"],["due","تاريخ الاستحقاق"]] : []),
+      cash ? ["full","تسديد كامل"] : ["add","التسديد"],
     ]),
     ["history","سجل التسديدات"],
     ["summary","ملخص الفاتورة"]
@@ -207,14 +206,6 @@ export function InvoiceSettlements({
       </div>
       {usingSavedTotal&&<p className="text-sm text-amber-800">التسديد على صافي الفاتورة المحفوظ قبل تعديلاتك الحالية.</p>}
       {editing && active!=="schedule"&&<button type="button" className={main} onClick={()=>navigate("schedule")}>العودة إلى جدول الأقساط</button>}
-      {active==="method"&&(cash?
-        <label className="flex items-center justify-between">طريقة الدفع<select disabled={!pending} className="w-1/2 rounded-lg border bg-white p-2" value={method||"نقداً"} onChange={e=>onMethod(e.target.value)}><option>نقداً</option><option>تحويل</option><option>بطاقة</option></select></label>:paymentOptions)}
-      {active==="date"&&<label className="flex items-center justify-between">تاريخ التسديد
-        <input type="date" className="min-w-0 rounded-lg border p-2" disabled={cash&&!pending}
-          value={cash?cashDate||payments.find(p=>p.directCash&&!p.cancelledAt)?.date||new Date().toLocaleDateString("sv-SE"):receiptDate}
-          onChange={e=>cash?onCashDate(e.target.value):onReceiptDate(e.target.value)}/>
-      </label>}
-      {active==="due"&&<div className="space-y-3">{dueOptions}</div>}
       {active==="full"&&(cashWarning?<p role="alert">{cashWarning}</p>:pending?<div className="space-y-3 rounded-xl border border-blue-200 bg-blue-50 p-3">
         <p className="text-center font-bold">تسديد كامل المتبقي <bdi>{money(recorded.balance)}</bdi></p>
         <p className="text-sm text-blue-800">المبلغ يُحسب تلقائياً، ويصبح المتبقي صفراً بعد تأكيد القبض.</p>
@@ -223,7 +214,11 @@ export function InvoiceSettlements({
         disabled={disabled||saving} onAction={action=>{navigate("history");setReceiptAction(action)}}/>)}
       {cashFormOpen&&pending&&<CashReceiptForm amount={recorded.balance} method={method} date={cashDate}
         receivedBy={cashReceiver} saving={saving} onConfirm={async details=>{const ok=await onSaveCash(details);if(ok)setCashFormOpen(false);return ok}} onClose={()=>setCashFormOpen(false)}/>}
-      {active==="add"&&<button type="button" className={main} disabled={disabled||saving||recorded.balance<=0} onClick={()=>onPay()}>＋ إضافة تسديد</button>}
+      {active==="add"&&<FreeSettlementCards summary={recorded} gross={total} discount={discount} priorCredit={priorCredit}
+        payments={payments} cancelled={cancelled} disabled={disabled||saving} onAdd={()=>onPay()}
+        onAction={setReceiptAction}
+        onNote={(id,note)=>onUpdate(payments.map(p=>p.id===id?{...p,notes:note}:p))}
+        onFiles={onReceiptFiles}/> }
       {fixed && (
         <div hidden={active !== "schedule"} className="space-y-3">
           {children((id) => navigate("history", id), actionHost)}
@@ -268,8 +263,9 @@ export function InvoiceSettlements({
         </div>
       )}
       {active === "history" && pending && <p className="text-sm">يعرض السجل الوصولات المحفوظة فقط. احفظ التغييرات لتحديثه.</p>}
-      {active === "history" && (
+      {(active === "history" || active === "add") && (
         <ReceiptLedger
+          actionsOnly={active==="add"}
           title={title}
           agreement={agreement}
           fixed={fixed}
@@ -279,6 +275,7 @@ export function InvoiceSettlements({
           requestedReceipt={receiptAction}
           clearFilter={() => navigate("history")}
           summary={recorded}
+          priorCredit={priorCredit}
           onPay={()=>onPay()}
           onUpdate={onUpdate}
           disabled={disabled || editing || saving || pending}

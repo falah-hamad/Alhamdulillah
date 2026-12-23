@@ -59,6 +59,8 @@ type Props = {
   payments: Payment[];
   cancelled: Payment[];
   summary: ReturnType<typeof settlementSummary>;
+  priorCredit?:number;
+  actionsOnly?:boolean;
   filter: string;
   requestedReceipt?:CashReceiptAction;
   clearFilter: () => void;
@@ -77,7 +79,7 @@ export function ReceiptLedger({
   fixed,
   payments,
   cancelled,
-  summary,
+  summary, priorCredit=0, actionsOnly=false,
   filter, requestedReceipt,
   clearFilter,
   onPay,
@@ -105,7 +107,7 @@ export function ReceiptLedger({
   const plans = agreement ? visibleInstallments(allocateInstallmentPayments(agreement, payments)) : [];
   const pinned = agreement ? pinPayments(agreement, payments) : payments;
   const selected = plans.findIndex((r) => r.id === filter);
-  const rows = receiptRows([...pinned, ...cancelled], summary.net - (agreement?.downPayment || 0)).map(
+  const rows = receiptRows([...pinned, ...cancelled], (Math.round(summary.net*100)-Math.round((agreement?.downPayment||0)*100)-Math.round(priorCredit*100))/100).map(
     (row) => {
       const { p } = row;
       const parts = plans.flatMap((r, i) => {
@@ -240,7 +242,8 @@ export function ReceiptLedger({
     ["عدد التسديدات", summary.receipts, "bg-violet-50 text-violet-900"],
   ];
   return (
-    <div className="min-w-0 space-y-3 rounded-xl border border-slate-200 bg-white p-2 text-sm text-slate-800 sm:p-4">
+    <div className={actionsOnly?"contents":"min-w-0 space-y-3 rounded-xl border border-slate-200 bg-white p-2 text-sm text-slate-800 sm:p-4"}>
+      {!actionsOnly&&<>
       <div className="grid grid-cols-2 gap-2 lg:grid-cols-4">
         {cards.map(([name, value, color]) => (
           <div key={name} className={"rounded-xl p-2.5 " + color}>
@@ -453,6 +456,7 @@ export function ReceiptLedger({
         المبالغ بالدينار العراقي. اضغط على أي تسديد لعرض الوصل والإجراءات. الأرصدة حسب تاريخ التسديد قبل
         التصفية.
       </p>
+      </>}
       <dialog
         dir="rtl"
         ref={dialog}
