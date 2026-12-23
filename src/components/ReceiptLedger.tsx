@@ -96,6 +96,7 @@ export function ReceiptLedger({
   const [id, setId] = useState("");
   const [edit, setEdit] = useState({ amount: "", date: "", time: "", method: "", receivedBy: "", notes: "" });
   const dialog = useRef<HTMLDialogElement>(null);
+  const printedRequest=useRef<CashReceiptAction|undefined>(undefined);
   const hold = useRef<ReturnType<typeof setTimeout>>();
   function stop() {
     clearTimeout(hold.current);
@@ -166,7 +167,7 @@ export function ReceiptLedger({
   useEffect(()=>{
     if(!requestedReceipt)return;
     const entry=rows.find(r=>r.p.id===requestedReceipt.id);
-    if(entry)open(entry.p,requestedReceipt.section);
+    if(entry)open(entry.p,requestedReceipt.section==="print"?"receipt":requestedReceipt.section);
   },[requestedReceipt]);
   const receipt =
     current && payment
@@ -199,6 +200,11 @@ export function ReceiptLedger({
         setNotice("تعذّرت العملية على هذا الجهاز. افتح الوصل لنسخ النص.");
     }
   }
+  useEffect(()=>{
+    if(requestedReceipt?.section!=="print"||printedRequest.current===requestedReceipt||id!==requestedReceipt.id||view!=="receipt"||!payment||payment.cancelledAt)return;
+    printedRequest.current=requestedReceipt;
+    void output("print");
+  },[requestedReceipt,id,view,payment]);
   function save() {
     if (!payment || disabled || payment.cancelledAt) return;
     const amount = Number(edit.amount);
