@@ -189,3 +189,13 @@ test("financial sheet includes the advance once and only active receipts", () =>
   const free = settlementSummary(850000,50000,active);
   assert.deepEqual([free.net, free.paid, free.balance], [800000,180000,620000]);
 });
+
+test("batch cancellation only accepts receipts on the selected installment and preserves unrelated receipts",()=>{
+  const rows = [...payments,{...payments[1],id:"other",installmentId:"3",installmentAllocations:undefined}];
+  assert.equal(cancelInstallmentPayment(agreement,rows,"2",[]),null);
+  assert.equal(cancelInstallmentPayment(agreement,rows,"2",["first","other"]),null);
+  assert.equal(cancelInstallmentPayment(agreement,rows,"2",["second","missing"]),null);
+  const result=cancelInstallmentPayment(agreement,rows,"2",["first","second"]);
+  assert.deepEqual(result?.map(r=>r.id),["other"]);
+  assert.deepEqual(cancelInstallmentPayment(agreement,payments,"2",["first","second"]),[]);
+});
