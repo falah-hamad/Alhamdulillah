@@ -204,10 +204,10 @@ function previewAccountingInstallmentIncrease(rows: AccountingSheetRow[], extras
   const { total, discountAmount, netTotal } = sheetTotals(rows, extras);
   if (agreement && total > agreement.invoiceTotal) {
     const financed = Math.round((netTotal - agreement.downPayment) * 100);
-    const paid = (extras?.installmentPayments || []).filter(p => !p.cancelledAt).reduce((sum, payment) => sum + Math.round(payment.amount * 100), 0);
-    const open = allocateInstallmentPayments(agreement, extras?.installmentPayments || [])
-      .filter(item => item.remaining > 0);
-    const balance = financed - paid;
+    const allocated = allocateInstallmentPayments(agreement, (extras?.installmentPayments || []).filter(p=>!p.cancelledAt));
+    const open = allocated.filter(item => item.remaining > 0 && item.allocated === 0);
+    const fixed = allocated.filter(item=>!open.some(r=>r.id===item.id)).reduce((sum,item)=>sum+Math.round(item.amount*100),0);
+    const balance = financed - fixed;
     if (!open.length || balance < open.length) {
       return { extras, blocked: true };
     }
@@ -5782,7 +5782,7 @@ onReceiptDate={date=>{
                                         onReceiptInfo={(id,patch)=>setAccountingInvoiceExtrasDraft(current=>({
                                           ...current,installmentPayments:(current.installmentPayments||[]).map(p=>p.id===id?{...p,...patch}:p)
                                         }))}
-                                        onAmount={id=>{setFocusInstallment(id);setIsInstallmentAgreementFormOpen(true)}}
+                                        onAmount={id=>{if(installmentRows.find(r=>r.id===id)?.allocated){showToast("ألغِ تسديدات القسط أولاً.");return;}setFocusInstallment(id);setIsInstallmentAgreementFormOpen(true)}}
                                         agreement={displayedInstallmentAgreement}
                                         payments={accountingInvoiceExtrasDraft.installmentPayments || []}
                                         paymentDisabled={!adjustmentAvailable}
@@ -5795,7 +5795,7 @@ onReceiptDate={date=>{
                                         onDateChange={(id, dueDate) => {
                                           const updated = changeInstallmentBalance(displayedInstallmentAgreement,
                                             accountingInvoiceExtrasDraft.installmentPayments || [], { action: "date", installmentId: id, dueDate });
-                                          if (!updated) return;
+                                          if (!updated) {showToast("لا يمكن تغيير الموعد بما يغيّر قسطاً مقفلاً أو تسلسله.");return;}
                                           setAccountingInvoiceExtrasDraft(current => ({
                                             ...current, installmentAgreement: updated.agreement, installmentPayments: updated.payments,
                                           }));

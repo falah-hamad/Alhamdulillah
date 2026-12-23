@@ -121,8 +121,8 @@ export function InstallmentView({dialogTitle,resetDialog,invoiceBalances,navigat
         {!dialogTitle && <>
         <button type="button" className={action+" bg-blue-50 !text-blue-700"} onClick={()=>show()}><Eye/>عرض</button>
         {pay&&row.remaining>0&&<button type="button" disabled={disabled||busy} className={action} onClick={pay}><Wallet/>{payLabel}</button>}
-        {onAmount&&!disabled&&row.remaining>0&&<button type="button" className={action} onClick={()=>{close();onAmount(row.id)}}><Pencil/>تعديل مبلغ القسط</button>}
-        <button type="button" className={action} onClick={()=>show(3)}><Bell/>تذكير بالقسط</button>
+        {onAmount&&!disabled&&row.paid===0&&row.remaining>0&&<button type="button" className={action} onClick={()=>{close();onAmount(row.id)}}><Pencil/>تعديل مبلغ القسط</button>}
+        {row.remaining>0&&<button type="button" className={action} onClick={()=>show(3)}><Bell/>تذكير بالقسط</button>}
         {printPlan&&<button type="button" disabled={pending} className={action+" disabled:opacity-40"} onClick={async()=>{
           if(printable.current)try{await printPlan(printable.current)}catch{setNotice("تعذرت الطباعة")}
         }}><Printer/>طباعة تفاصيل القسط</button>}
@@ -218,7 +218,7 @@ export function InstallmentView({dialogTitle,resetDialog,invoiceBalances,navigat
         </section>
         {notice&&<p role="status">{notice}</p>}
         {pending&&<button type="button" disabled={busy} className="rounded-lg bg-amber-50 p-2 text-amber-900" onClick={close}>تغييرات غير محفوظة · ارجع للجدول واضغط «حفظ التغييرات»</button>}
-        <nav className="flex overflow-x-auto border-b border-slate-300">{tabs.map((t,i)=>i>0&&<button key={t} type="button" aria-pressed={tab===i}
+        <nav className="flex overflow-x-auto border-b border-slate-300">{tabs.map((t,i)=>i>0&&(i!==3||row.remaining>0)&&<button key={t} type="button" aria-pressed={tab===i}
           onClick={e=>{setTab(tab===i?0:i);setNotice("");e.currentTarget.scrollIntoView({inline:"nearest",block:"nearest"})}}
           className={"whitespace-nowrap border-b-[3px] px-3 py-3 font-bold "+(tab===i?"border-blue-600 text-blue-700":"border-transparent text-slate-600")}>{t}</button>)}</nav>
         {tab!==0&&<section key={row.id} className="space-y-3 rounded-2xl border bg-white p-4">
@@ -229,7 +229,7 @@ export function InstallmentView({dialogTitle,resetDialog,invoiceBalances,navigat
           {onInfo&&<fieldset disabled={disabled||busy} className="min-w-0 space-y-2">
             {tab===1&&<label className="block">ملاحظات القسط
               <textarea className="mt-2 w-full rounded-xl border p-3" rows={4} maxLength={2000} value={info.note||""} onChange={e=>set({note:e.target.value})}/></label>}
-            {tab===3&&<div>موعد التذكير
+            {tab===3&&row.remaining>0&&<div>موعد التذكير
           <input type="datetime-local" aria-label="تذكير بالقسط" className="mt-2 w-full min-w-0 rounded-lg border p-2" value={info.reminder||""} onChange={e=>set({reminder:e.target.value})}/>
           {info.reminder&&<><button type="button" className={action} onClick={calendar}>تنزيل تذكير للتقويم</button><button type="button" className="text-red-700" onClick={()=>set({reminder:""})}>إلغاء التذكير</button></>}
             </div>}

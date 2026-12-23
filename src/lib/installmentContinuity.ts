@@ -47,8 +47,34 @@ export function restoreSplitInstallments(extras:AccountingInvoiceExtras):Account
 // Payments stay pinned to the same IDs. Only the user-edited open rows can change.
 export function editedSchedule(existing:(Row & {remaining:number;allocated:number})[], edits:Row[]) {
   const open=existing.filter(r=>r.remaining>0);
-  if(open.some((r,i)=>r.allocated>0 && (!edits[i] || cents(edits[i].amount)<r.allocated)))return null;
+  if(open.some((r,i)=>r.allocated>0 && (!edits[i] || cents(edits[i].amount)!==cents(r.amount) || edits[i].dueDate!==r.dueDate)))return null;
   const closed=existing.filter(r=>r.remaining===0).map(({allocated,remaining,...row})=>row);
   const revised=edits.map((edit,i)=>({...edit,id:open[i]?.id??edit.id}));
   return [...closed,...revised].sort((a,b)=>a.dueDate.localeCompare(b.dueDate));
+}
+
+// Paid allocations lock the entire installment, not merely the paid portion.
+export const isInstallmentLocked = (row: {allocated:number}) => row.allocated > 0;
+export const installmentLockMessage = (row:{allocated:number;remaining:number}) =>
+  row.remaining > 0
+    ? "لا يمكن تعديل هذا القسط لأنه مسدد جزئياً. يرجى إلغاء جميع تسديداته أولاً."
+    : "لا يمكن تعديل هذا القسط لأنه مسدد بالكامل. يرجى إلغاء التسديد أولاً.";
+
+export function lockedScheduleEdit(existing:(Row & {allocated:number;remaining:number})[], proposed:Row[]) {
+  const originalIds=new Set(existing.map(r=>r.id));
+  if(new Set(proposed.map(r=>r.id)).size!==proposed.length) return null;
+  if(proposed.some((r,i)=>!r.dueDate || !Number.isFinite(r.amount) || r.amount<=0 ||
+    cents(r.amount)/100!==r.amount || (i>0&&r.dueDate<proposed[i-1].dueDate))) return null;
+  for(const [i,row] of existing.entries()){
+    if(!isInstallmentLocked(row))continue;
+    const target=proposed[i];
+    if(!target||target.id!==row.id||target.dueDate!==row.dueDate||cents(target.amount)!==cents(row.amount))return null;
+  }
+  // Retain metadata on existing records; only the explicitly edited amount/date can change.
+  return proposed.map(r=>{
+    const old=originalIds.has(r.id)?existing.find(item=>item.id===r.id):undefined;
+    if(!old)return r;
+    const {allocated,remaining,...base}=old;
+    return isInstallmentLocked(old)?base:{...base,amount:r.amount,dueDate:r.dueDate};
+  });
 }

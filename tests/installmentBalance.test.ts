@@ -18,21 +18,15 @@ const payments: AccountingInvoicePaymentEntry[] = [
   { id: "second", amount: 30000, date: "2026-12-12", installmentId: "2" },
 ];
 
-test("manual date changes leave old payments on their original rows", () => {
-  const result = changeInstallmentBalance(agreement, payments, {
-    action: "date", installmentId:"2",dueDate:"2026-12-31",
-  });
+test("manual date change rejects paid installments while preserving old receipts", () => {
+  assert.equal(changeInstallmentBalance(agreement, payments, {action:"date",installmentId:"2",dueDate:"2026-12-31"}),null);
+  assert.equal(changeInstallmentBalance(agreement, payments, {action:"date",installmentId:"1",dueDate:"2027-01-02"}),null);
+  const result=changeInstallmentBalance(agreement,payments,{action:"date",installmentId:"3",dueDate:"2027-04-01"});
   assert.ok(result);
-  const rows = allocateInstallmentPayments(result.agreement, result.payments);
-  assert.deepEqual(rows.filter(row => row.remaining > 0).map(row => [row.dueDate, row.remaining]), [
-    ["2026-12-31", 40000], ["2027-03-01", 100000],
-  ]);
-  assert.equal(rows.find(row => row.id === "2")?.allocated, 6000000);
-  assert.equal(rows.reduce((sum, row) => sum + row.amount, 0), agreement.financedAmount);
-  assert.deepEqual(result.payments.map(({ id, amount, date }) => ({ id, amount, date })),
-    payments.map(({ id, amount, date }) => ({ id, amount, date })));
-  const afterDeletion = allocateInstallmentPayments(result.agreement, result.payments.filter(payment => payment.id !== "first"));
-  assert.equal(afterDeletion.reduce((sum, row) => sum + row.remaining, 0), 270000);
+  const rows=allocateInstallmentPayments(result.agreement,result.payments);
+  assert.deepEqual(rows.map(r=>r.remaining),[0,40000,100000]);
+  assert.equal(rows[2].dueDate,"2027-04-01");
+  assert.equal(changeInstallmentBalance(agreement,payments,{action:"date",installmentId:"3",dueDate:"2026-12-31"}),null);
 });
 
 test("editing an eight-installment agreement preserves the third partial installment", () => {
@@ -131,16 +125,14 @@ for (const installmentId of ["1", "2", "3"]) {
   });
 }
 
-test("changing the due date preserves partial payments", () => {
-  const result = changeInstallmentBalance(agreement, payments, {
-    action: "date", installmentId: "2", dueDate: "2027-04-01",
-  });
-  assert.ok(result);
-  const rows = allocateInstallmentPayments(result.agreement, result.payments);
-  assert.equal(rows.find(row => row.id === "2")?.remaining, 40000);
-  assert.equal(rows.find(row => row.id === "3")?.remaining, 100000);
+test("cancel all receipts on a partially paid installment to unlock its date", () => {
+  const entries=[{id:"a",installmentId:"2",amount:1000,date:"2026-12-22"},{id:"b",installmentId:"2",amount:2000,date:"2026-12-22"}];
+  assert.equal(changeInstallmentBalance(agreement,entries,{action:"date",installmentId:"2",dueDate:"2027-02-02"}),null);
+  const one=cancelInstallmentPayment(agreement,entries,"2","a")!;
+  assert.equal(changeInstallmentBalance(agreement,one,{action:"date",installmentId:"2",dueDate:"2027-02-02"}),null);
+  const all=cancelInstallmentPayment(agreement,one,"2","b")!;
+  assert.ok(changeInstallmentBalance(agreement,all,{action:"date",installmentId:"2",dueDate:"2027-02-02"}));
 });
-
 
 test("five separate receipts settle one installment and partly pay two others", () => {
   const plan = { ...agreement, installmentCount: 8, financedAmount: 800000, netTotal: 800000, invoiceTotal: 800000,

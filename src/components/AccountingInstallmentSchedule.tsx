@@ -1,3 +1,4 @@
+import {isInstallmentLocked, installmentLockMessage, lockedScheduleEdit} from "../lib/installmentContinuity";
 import {installmentReceipts, invoiceWindow} from "../lib/receiptTimeline";
 import {InstallmentView,type DetailActions} from "./InstallmentView";
 import { installmentCadence } from "../lib/unifiedInstallments";
@@ -46,12 +47,15 @@ export function changeInstallmentBalance(
   payments: AccountingInvoicePaymentEntry[],
   adjustment: { action: "date"; installmentId: string; dueDate: string },
 ) {
-  const rows = visibleInstallments(allocateInstallmentPayments(agreement, payments));
+  const rows = visibleInstallments(allocateInstallmentPayments(agreement, payments.filter(p=>!p.cancelledAt)));
   let installments = agreement.installments;
   if (adjustment.action === "date") {
     const source = rows.find(row => row.id === adjustment.installmentId);
-    if (!source?.remaining || !adjustment.dueDate) return null;
+    if (!source?.remaining || isInstallmentLocked(source) || !adjustment.dueDate) return null;
     installments = installments.map(item => item.id === source.id ? { ...item, dueDate: adjustment.dueDate } : item);
+    const active=rows.filter(r=>r.amount>0&&!r.id.startsWith("previous-"));
+    const sorted=installments.filter(r=>active.some(a=>a.id===r.id)).sort((a,b)=>a.dueDate.localeCompare(b.dueDate));
+    if(!lockedScheduleEdit(active,sorted))return null;
     if (rows[0].id === source.id) {
       agreement = { ...agreement, firstDueDate: rows[1] && rows[1].dueDate < adjustment.dueDate ? rows[1].dueDate : adjustment.dueDate };
     }
@@ -352,7 +356,8 @@ export function AccountingInstallmentSchedule({ onHistory, agreement, payments, 
               </button>
             </>
           )}
-          {!correction && selected.remaining > 0 && !paymentDisabled && <>
+          {!correction && selected.paid>0 && <p className="rounded-lg bg-slate-100 p-3 text-xs text-slate-700">{installmentLockMessage(selected)}</p>}
+          {!correction && selected.paid===0 && selected.remaining > 0 && !paymentDisabled && <>
             {onDateChange && <details>
               <summary className={actionStyle + " cursor-pointer list-none [&::-webkit-details-marker]:hidden"}><CalendarDays aria-hidden="true" className="text-indigo-600" />تغيير موعد الاستحقاق</summary>
               <label className="block px-4"><span className="sr-only">موعد الاستحقاق</span>
