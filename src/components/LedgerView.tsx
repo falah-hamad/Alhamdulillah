@@ -17,6 +17,7 @@ import { SheetPicker, SheetName, ReferenceNotice, ReferenceSummaryRow } from "./
 import { inSummary,sheetLineAmount,sheetTotals } from "../lib/sheetReferences";
 import { cashBlockReason, settleCash, changeSaleMode, updateCashReceipts, type CashReceiptDetails } from "../lib/receiptHistory";
 import { InvoiceSettlements, invoiceSummaryRows, settlementSummary } from "./InvoiceSettlements";
+import { InvoicePaymentFields, invoicePaymentDialogClass } from "./InvoicePaymentFields";
 import { InstallmentPlanEditor } from "./InstallmentPlanEditor";
 import { AccountingInstallmentSchedule, pinPayments, allocateInstallmentPayments, changeInstallmentBalance, visibleInstallments } from "./AccountingInstallmentSchedule";
 import React, { useState, useEffect, useLayoutEffect, useMemo, useRef } from "react";
@@ -5814,23 +5815,15 @@ onReceiptDate={date=>{
                                       <button type="button" className="rounded-xl border border-blue-200 px-3 py-2 font-bold text-blue-700" onClick={() => openPaymentForm()}>إضافة تسديد عام</button>
                                     </div>}
                                     <dialog ref={paymentDialog} dir="rtl" aria-labelledby="invoice-payment-title" onClose={resetPaymentForm}
-                                      className="m-auto max-h-[85dvh] w-[94vw] max-w-lg overflow-y-auto overscroll-contain rounded-2xl bg-white p-4 text-slate-900 shadow-xl backdrop:bg-slate-900/50">
+                                      className={invoicePaymentDialogClass}>
                                       <h3 id="invoice-payment-title" className="mb-3 text-lg font-extrabold">
                                         {selectedInstallment ? (selectedInstallment.allocated > 0 ? "إكمال تسديد القسط" : "تسديد القسط") + " " + (selectedInstallmentIndex + 1) : "تسديد عام للفاتورة"}
                                       </h3>
                                       {!selectedInstallment && displayedInstallmentAgreement &&
                                       <p className="mb-3 rounded-xl bg-indigo-50 p-3">تُحتسب هذه الدفعة على الأقساط غير المكتملة، بدءاً بأقدم موعد استحقاق.</p>}
                                     {selectedInstallment && <p className="mb-3 rounded-xl bg-indigo-50 p-3 font-bold text-indigo-900">المتبقي على القسط {selectedInstallment.remaining.toLocaleString("en-US")} د.ع</p>}
-                                    <div className="grid grid-cols-2 gap-3">
-                                      <label className="grid min-w-0 gap-1 text-sm col-span-2">مبلغ التسديد<input id="accounting-invoice-payment-amount" aria-label="مبلغ التسديد" type="number" min="0" step="0.01" value={accountingInvoicePaymentDraft.amount} onChange={e => setAccountingInvoicePaymentDraft(current => ({ ...current, amount: e.target.value }))} className="min-w-0 rounded-xl border border-slate-200 px-2 py-2.5 text-base" placeholder="مبلغ التسديد" /></label>
-                                      <label className="grid min-w-0 gap-1 text-sm ">تاريخ التسديد<input aria-label="تاريخ التسديد" type="date" value={accountingInvoicePaymentDraft.date} onChange={e => setAccountingInvoicePaymentDraft(current => ({ ...current, date: e.target.value }))} className="min-w-0 rounded-xl border border-slate-200 px-2 py-2.5 text-base" /></label>
-                                      <label className="grid min-w-0 gap-1 text-sm ">طريقة التسديد<input value={accountingInvoicePaymentDraft.method} onChange={e => setAccountingInvoicePaymentDraft(current => ({ ...current, method: e.target.value }))} className="min-w-0 rounded-xl border border-slate-200 px-2 py-2.5 text-base" placeholder="طريقة التسديد" /></label>
-                                      {accountEntityLabel !== "المورد" && <>
-                                        <label className="grid min-w-0 gap-1 text-sm">وقت التسديد<input className="min-w-0 rounded-xl border p-2" type="time" value={accountingInvoicePaymentDraft.time} onChange={e => setAccountingInvoicePaymentDraft(current => ({...current,time:e.target.value}))}/></label>
-                                        <label className="grid min-w-0 gap-1 text-sm">مستلم المبلغ<input className="min-w-0 rounded-xl border p-2" value={accountingInvoicePaymentDraft.receivedBy} onChange={e => setAccountingInvoicePaymentDraft(current => ({...current,receivedBy:e.target.value}))}/></label>
-                                      </>}
-                                    </div>
-                                    <label className="grid min-w-0 gap-1 text-sm mt-3">ملاحظة (اختياري)<input value={accountingInvoicePaymentDraft.notes} onChange={e => setAccountingInvoicePaymentDraft(current => ({ ...current, notes: e.target.value }))} className="w-full rounded-xl border border-slate-200 px-2 py-2.5 text-base" placeholder="ملاحظة (اختياري)" /></label>
+                                    <InvoicePaymentFields value={accountingInvoicePaymentDraft} showReceiver={accountEntityLabel !== "المورد"}
+                                      onChange={(key,value)=>setAccountingInvoicePaymentDraft(current=>({...current,[key]:value}))}/>
                                     {selectedInstallment && enteredInstallmentAmount > 0 && remainingOnSelected > 0 && (
                                       <p className="mt-3 text-sm font-bold text-indigo-900" role="status">المتبقي على نفس القسط بعد التسديد {remainingOnSelected.toLocaleString("en-US")} د.ع</p>
                                     )}

@@ -1,9 +1,9 @@
 import { useLayoutEffect, useRef, useState } from "react";
-import { Banknote, CalendarDays, Check, Clock, Lock, MoreVertical, Printer, Receipt, UserRound, Wallet, StickyNote } from "lucide-react";
+import { Banknote, CalendarDays, Check, Clock, MoreVertical, Printer, Receipt, UserRound, Wallet, StickyNote } from "lucide-react";
 import type { AccountingInvoicePaymentEntry as Payment } from "../types";
 import { money, receiptNumber, type CashReceiptDetails } from "../lib/receiptHistory";
 
-const field = "min-w-0 w-full rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-base font-normal";
+import { InvoicePaymentFields, invoicePaymentDialogClass } from "./InvoicePaymentFields";
 export type CashReceiptAction = { id: string; section: "actions" | "receipt" | "cancel" | "print" };
 
 export function CashReceiptForm({ amount, method, date, receivedBy, saving, onConfirm, onClose }: {
@@ -16,7 +16,7 @@ export function CashReceiptForm({ amount, method, date, receivedBy, saving, onCo
   onClose: () => void;
 }) {
   const dialog=useRef<HTMLDialogElement>(null);
-  useLayoutEffect(()=>{dialog.current?.showModal()},[]);
+  useLayoutEffect(()=>{dialog.current?.showModal();dialog.current?.querySelector<HTMLElement>("#cash-receipt-title")?.focus({preventScroll:true})},[]);
   const now = new Date();
   const [draft, setDraft] = useState<CashReceiptDetails>({
     expectedAmount: amount, date: date || now.toLocaleDateString("sv-SE"),
@@ -34,29 +34,16 @@ export function CashReceiptForm({ amount, method, date, receivedBy, saving, onCo
     else setError("لم يُحفظ التسديد. راجع المبلغ أو حاول مجدداً.");
   }
   return <dialog ref={dialog} onClose={onClose} dir="rtl" aria-labelledby="cash-receipt-title"
-    className="m-auto max-h-[85dvh] w-[94vw] max-w-lg overflow-y-auto rounded-2xl bg-white p-4 text-slate-900 shadow-xl backdrop:bg-slate-900/50">
-    <fieldset disabled={saving} className="space-y-3">
-      <h3 id="cash-receipt-title" className="text-lg font-extrabold">تسديد كامل للفاتورة</h3>
-      <label className="grid gap-1 text-sm font-bold">مبلغ التسديد
-        <span className="flex items-center gap-2 rounded-xl border border-blue-200 bg-blue-50 px-3">
-          <Lock size={16} className="shrink-0 text-blue-700"/>
-          <input readOnly aria-label="مبلغ التسديد الكامل" value={money(amount)}
-            className="min-w-0 flex-1 bg-transparent py-3 text-base font-extrabold text-blue-950 outline-none" />
-        </span>
-      </label>
-      <p className="text-xs text-slate-600">يُحسب المبلغ تلقائياً من الرصيد المحفوظ. لا يمكن تعديله.</p>
-      <div className="grid grid-cols-2 gap-3">
-        <label className="grid min-w-0 gap-1 text-sm">تاريخ التسديد<input type="date" className={field} value={draft.date} onChange={e=>set("date",e.target.value)} /></label>
-        <label className="grid min-w-0 gap-1 text-sm">طريقة التسديد<select className={field} value={draft.method} onChange={e=>set("method",e.target.value)}>{[...new Set(["نقداً","تحويل","بطاقة",draft.method])].map(v=><option key={v}>{v}</option>)}</select></label>
-        <label className="grid min-w-0 gap-1 text-sm">وقت التسديد<input type="time" className={field} value={draft.time} onChange={e=>set("time",e.target.value)} /></label>
-        <label className="grid min-w-0 gap-1 text-sm">مستلم المبلغ<input className={field} value={draft.receivedBy} onChange={e=>set("receivedBy",e.target.value)} /></label>
-      </div>
-      <label className="grid gap-1 text-sm">ملاحظة (اختياري)<input className={field} value={draft.notes} onChange={e=>set("notes",e.target.value)} /></label>
+    className={invoicePaymentDialogClass}>
+    <fieldset disabled={saving} className="min-w-0">
+      <h3 id="cash-receipt-title" tabIndex={-1} className="mb-3 text-lg font-extrabold outline-none">تسديد كامل للفاتورة</h3>
+      <InvoicePaymentFields fixedAmount={amount} value={{...draft,amount:""}}
+        onChange={(key,value)=>{if(key!=="amount")set(key,value)}}/>
       {Math.round(amount*100)!==Math.round(draft.expectedAmount*100)&&<p role="alert" className="text-rose-700">تغيّر مبلغ الفاتورة. أغلق النافذة وافتحها من جديد.</p>}
       {error&&<p role="alert" className="text-rose-700">{error}</p>}
-      <div className="flex flex-wrap gap-2">
-        <button type="button" disabled={!valid||saving} onClick={()=>void submit()} className="rounded-xl bg-blue-600 px-4 py-3 font-bold text-white disabled:opacity-50">تأكيد التسديد الكامل</button>
-        <button type="button" onClick={()=>dialog.current?.close()} className="rounded-xl border px-4 py-3 font-bold">إلغاء</button>
+      <div className="mt-4 flex flex-wrap gap-2">
+        <button type="button" disabled={!valid||saving} onClick={()=>void submit()} className="rounded-xl bg-blue-600 px-4 py-2.5 font-bold text-white disabled:opacity-50">تأكيد التسديد الكامل</button>
+        <button type="button" onClick={()=>dialog.current?.close()} className="rounded-xl border px-4 py-2">إلغاء</button>
       </div>
     </fieldset>
   </dialog>;
