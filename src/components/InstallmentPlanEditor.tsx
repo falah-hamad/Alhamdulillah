@@ -1,6 +1,6 @@
 import { isInstallmentLocked, installmentLockMessage, lockedScheduleEdit } from "../lib/installmentContinuity";
 import { createPortal } from "react-dom";
-import { FileText, Check, Lock, Pencil, ArrowUp, ArrowDown } from "lucide-react";
+import { FileText, Check, Lock, Pencil, ArrowUp, ArrowDown, ChevronDown } from "lucide-react";
 import { useState, useEffect, useRef } from "react";
 import { advance, buildUnifiedInstallments, installmentCadence, installmentsByAmount, periodBetween, reopenUnifiedInstallments, type InstallmentDraftRow } from "../lib/unifiedInstallments";
 export { periodBetween } from "../lib/unifiedInstallments";
@@ -86,7 +86,10 @@ export function InstallmentPlanEditor({ focusId, actionHost, agreement, payments
   const historical = agreement?.installments.filter(row=>!open.some(r=>r.id===row.id)) ?? [];
   const lockedAt = (i:number)=>open[i]?.allocated>0;
   const lockedTotal = open.reduce((n,row)=>n+(isInstallmentLocked(row)?cents(row.amount):0),0);
-  const lockedCount = open.filter(isInstallmentLocked).length;
+  const protectedRows = open.map((row,index)=>({row,index})).filter(({row})=>isInstallmentLocked(row));
+  const lockedCount = protectedRows.length;
+  const lockedPaid = protectedRows.reduce((sum,{row})=>sum+row.allocated,0);
+  const [protectedExpanded,setProtectedExpanded]=useState(true);
   const lastLocked = open.reduce((last,row,i)=>isInstallmentLocked(row)?i:last,-1);
   const [ids,setIds]=useState(open.map(r=>r.id));
   const focusInput=useRef<HTMLInputElement>(null);
@@ -112,7 +115,7 @@ export function InstallmentPlanEditor({ focusId, actionHost, agreement, payments
   const initialStart=firstDate && previousStart > firstDate ? firstDate : previousStart;
   const [start,setStart]=useState(initialStart);
   const [count,setCount]=useState(String(open.length || 3));
-  const originalCadence = installmentCadence(open.map(row=>row.dueDate), initialStart);
+  const originalCadence = installmentCadence(open.filter(row=>!isInstallmentLocked(row)).map(row=>row.dueDate), lockedCount?undefined:initialStart);
   const [period,setPeriod]=useState(originalCadence.kind === "regular" ? {every:String(originalCadence.every),unit:originalCadence.unit as string} : {every:firstStep?.every || "1",unit:firstStep?.unit || initialUnit});
   const [firstDue,setFirstDue]=useState(firstDate || advance(initialStart,1,initialUnit));
   const [amountInput,setAmountInput]=useState<string|null>(null);
@@ -153,8 +156,9 @@ export function InstallmentPlanEditor({ focusId, actionHost, agreement, payments
   const rows = buildUnifiedInstallments(draft, Number(count), start, balance, {firstDate:firstDue,period});
   const editable = rows.filter((_,i)=>!lockedAt(i));
   const firstEditable = rows.findIndex((_,i)=>!lockedAt(i));
+  const minEditableCount = Math.max(agreement ? (adjustableBalance>0?1:0) : 2,lastLocked+1-lockedCount);
   const commonAmount = editable.length && editable.every((row,i)=>i===editable.length-1 ? row.amount<=editable[0].amount || row.automatic && editable.every(r=>r.automatic) : row.amount===editable[0].amount) ? String(editable[0].amount) : "";
-  const actualCadence = installmentCadence(rows.map(row=>row.dueDate));
+  const actualCadence = installmentCadence(editable.map(row=>row.dueDate));
   const rateValue = actualCadence.kind === "mixed" ? "mixed" : actualCadence.kind === "same-day" ? "same-day"
     : actualCadence.kind === "regular" ? actualCadence.every+"-"+actualCadence.unit : period.every+"-"+period.unit;
   const resetDates=(date:string,nextPeriod=period)=>{
@@ -162,17 +166,20 @@ export function InstallmentPlanEditor({ focusId, actionHost, agreement, payments
     setFirstDue(firstEditable===0?date:firstDue);
     if(date<start && firstEditable===0)setStart(date);
     setPeriod(nextPeriod);
-    setDraft(current=>Array.from({length:Number(count)},(_,i)=>{
-      if(lockedAt(i))return {amount:String(open[i].amount),fixedDate:open[i].dueDate};
-      return {amount:current[i]?.amount,fixedDate:advance(date,(i-firstEditable)*Number(nextPeriod.every),nextPeriod.unit)};
-    }));
+    setDraft(current=>{
+      let editableIndex=0;
+      return Array.from({length:Number(count)},(_,i)=>{
+        if(lockedAt(i))return {amount:String(open[i].amount),fixedDate:open[i].dueDate};
+        return {amount:current[i]?.amount,fixedDate:advance(date,editableIndex++*Number(nextPeriod.every),nextPeriod.unit)};
+      });
+    });
   };
   const distributeCount=(value:string)=>{
     setAmountError("");
-    const n=Number(value);
+    const n=Number(value)+lockedCount;
     if(value!==""&&Number.isInteger(n)&&n<lastLocked+1){setAmountError("لا يمكن تقليل عدد الأقساط بما يغيّر تسلسل الأقساط المقفلة.");return;}
-    setCount(value);
-    if(Number.isInteger(n)&&n>=1&&n<=60){
+    setCount(value===""?"":String(n));
+    if(value!==""&&Number.isInteger(n)&&n>=1&&n<=60){
       setIds(current=>current.slice(0,n));
       setDraft(current=>Array.from({length:n},(_,i)=>lockedAt(i)?{amount:String(open[i].amount),fixedDate:open[i].dueDate}:{...current[i],amount:undefined}));
     }
@@ -194,15 +201,16 @@ export function InstallmentPlanEditor({ focusId, actionHost, agreement, payments
     let j=0;
     setDraft(current=>Array.from({length:n},(_,i)=>lockedAt(i)?{amount:String(open[i].amount),fixedDate:open[i].dueDate}:{...current[i],...amounts[j++]}));
   };
-  const difference = balance - rows.reduce((sum, row) => sum + cents(row.amount), 0);
+  const difference = adjustableBalance - editable.reduce((sum, row) => sum + cents(row.amount), 0);
   const invalidDate = !start || rows.some((row, i) => !row.dueDate || row.dueDate < (i ? rows[i - 1].dueDate : start));
   const invalidAmount = rows.some(row => !Number.isFinite(row.amount) || row.amount <= 0 || cents(row.amount) / 100 !== row.amount);
   const proposed=rows.map((row,i)=>({id:ids[i]||"new-draft-"+i,amount:row.amount,dueDate:row.dueDate}));
   const lockedValid=!agreement||lockedScheduleEdit(open,proposed)!==null;
-  const error = amountError || (!lockedValid
+  const error = amountError || (!Number.isInteger(Number(count)) || !rows.length || Number(count)-lockedCount<minEditableCount
+    ? `اختر عدد الأقساط غير المسددة من ${minEditableCount} إلى ${60-lockedCount}`
+    : !lockedValid
     ? "تحقق من تسلسل الأقساط ومواعيدها؛ لا يمكن تغيير قسط مقفل."
     : balance <= 0 || Number(down) < 0 || cents(Number(down)) / 100 !== Number(down) ? "تحقق من الرصيد والدفعة المقدمة"
-    : !rows.length || (!agreement && rows.length < 2) ? "اختر عدد الأقساط من 2 إلى 60"
     : invalidDate ? "تحقق من تاريخ البداية ورتّب تواريخ الأقساط"
     : invalidAmount ? "أدخل مبلغاً موجباً لكل قسط"
     : difference ? "يجب أن يطابق مجموع الأقساط الرصيد المتبقي" : "");
@@ -240,78 +248,84 @@ export function InstallmentPlanEditor({ focusId, actionHost, agreement, payments
               className="min-h-10 rounded-lg border border-rose-200 bg-white px-3 text-rose-700">إلغاء</button>
           </div>;
   return <section id="installment-plan" dir="rtl" className="min-w-0 space-y-4 text-sm">
-    <section aria-labelledby="installment-details-title" className="space-y-4 rounded-2xl border border-blue-200 bg-white p-3 text-slate-900 sm:p-5">
+    <section aria-labelledby="installment-details-title" className="space-y-3 text-slate-900">
       <h4 id="installment-details-title" className="flex items-center gap-2 text-base font-extrabold text-indigo-950 sm:text-lg">
         <FileText aria-hidden="true" className="h-5 w-5 shrink-0 text-blue-600"/>معلومات اتفاقية التقسيط
       </h4>
       <div className="grid grid-cols-2 gap-x-2 gap-y-4 text-xs font-bold sm:gap-x-4 sm:text-sm [&>label]:min-w-0 [&_input]:h-11 [&_select]:h-11 [&_input]:text-right [&_input]:tabular-nums [&_input]:focus:border-blue-500 [&_select]:focus:border-blue-500">
         <label>مبلغ الاتفاقية<input className={field+" !bg-blue-50 text-indigo-950"} readOnly value={money(financed / 100)} /></label>
         <label>الدفعة المقدمة<input className={field+" read-only:!bg-slate-50"} type="number" readOnly={paid>0} min="0" step="0.01" value={down} onChange={e=>{setAmountError("");setDown(e.target.value)}} /></label>
+      </div>
+    </section>
+    <section aria-labelledby="editable-installments-title" className="space-y-4 rounded-2xl border border-blue-200 bg-white p-3 text-slate-900 sm:p-5">
+      <h4 id="editable-installments-title" className="flex items-center gap-2 text-base font-extrabold text-indigo-950"><Pencil size={18} aria-hidden="true"/>الأقساط غير المسددة</h4>
+      <p className="rounded-lg bg-blue-50 p-2 text-xs font-semibold text-blue-900">التعديل هنا يخص الأقساط غير المسددة فقط. لا تتغير مبالغ أو مواعيد أو تسلسل الأقساط المسددة كلياً أو جزئياً.</p>
+      <div className="grid grid-cols-2 gap-x-2 gap-y-4 text-xs font-bold sm:gap-x-4 sm:text-sm [&>label]:min-w-0 [&_input]:h-11 [&_select]:h-11 [&_input]:text-right [&_input]:tabular-nums [&_input]:focus:border-blue-500 [&_select]:focus:border-blue-500">
         <label>مبلغ القسط<input aria-label="مبلغ القسط في الاتفاقية" disabled={adjustableBalance<=0} className={field+" !bg-blue-50"} type="number" min="0.01" step="0.01"
-          placeholder={rows.length?"متفاوت":"مبلغ القسط"} value={amountInput ?? commonAmount}
+          placeholder={editable.length?"متفاوت":"مبلغ القسط"} value={amountInput ?? commonAmount}
           onFocus={e=>{setAmountInput(commonAmount);e.currentTarget.select()}} onChange={e=>setAmountInput(e.target.value)}
           onBlur={commitAmount} onKeyDown={e=>{if(e.key==="Enter"){e.preventDefault();e.currentTarget.blur()}}} /></label>
-        <label>عدد الأقساط<input className={field} type="number" disabled={adjustableBalance<=0} min={Math.max(agreement ? 1 : 2,lastLocked+1)} max="60" value={count}
+        <label>عدد الأقساط غير المسددة<input className={field} type="number" disabled={adjustableBalance<=0} min={minEditableCount} max={60-lockedCount} value={count===""?"":String(Number(count)-lockedCount)}
           onChange={e=>distributeCount(e.target.value)} /></label>
-        <label>معدل السداد<select disabled={firstEditable<0} className={field} value={rateValue} onChange={e=>{
+        <label>معدل السداد<select disabled={firstEditable<0} className={field} value={firstEditable<0?"none":rateValue} onChange={e=>{
           const [every,unit]=e.target.value.split("-");
           if(unit)resetDates(rows[firstEditable]?.dueDate || firstDue,{every,unit});
         }}>
+          {firstEditable<0&&<option value="none">—</option>}
           {rateValue==="mixed" && <option value="mixed" disabled>مختلط</option>}
           {rateValue==="same-day" && <option value="same-day" disabled>في اليوم نفسه</option>}
           {!["mixed","same-day","1-days","1-weeks","2-weeks","1-months","3-months","6-months","1-years"].includes(rateValue) &&
-            <option value={rateValue}>{cadenceLabel(rows.map(row=>row.dueDate),start)}</option>}
+            <option value={rateValue}>{cadenceLabel(editable.map(row=>row.dueDate),lockedCount?"":start)}</option>}
           <option value="1-days">يومياً</option><option value="1-weeks">أسبوعياً</option>
           <option value="2-weeks">كل أسبوعين</option><option value="1-months">شهرياً</option>
           <option value="3-months">كل 3 أشهر</option><option value="6-months">كل 6 أشهر</option>
           <option value="1-years">سنوياً</option>
         </select></label>
-        <label>{lockedCount?"بدء الأقساط القابلة للتعديل":"تاريخ بدء الأقساط"}<input disabled={firstEditable<0} className={field} type="date" value={rows[firstEditable]?.dueDate || rows[0]?.dueDate || firstDue}
+        <label>{lockedCount?"بدء الأقساط القابلة للتعديل":"تاريخ بدء الأقساط"}<input disabled={firstEditable<0} className={field} type="date" value={rows[firstEditable]?.dueDate || (!lockedCount?firstDue:"")}
           onChange={e=>resetDates(e.target.value)} /></label>
       </div>
       <dl className="grid grid-cols-2 divide-x divide-x-reverse border-t border-slate-200 pt-4 text-center text-xs font-bold sm:text-sm">
-        <div className="min-w-0"><dt>المتبقي للتقسيط</dt><dd className="mt-1 break-words tabular-nums text-indigo-950"><bdi>{money((financed-paid)/100)}</bdi></dd></div>
-        <div className="min-w-0"><dt>مجموع المتبقي على الأقساط</dt><dd className="mt-1 break-words tabular-nums text-indigo-950"><bdi>{money((financed-paid-difference)/100)}</bdi></dd></div>
+        <div className="min-w-0"><dt>مبلغ الأقساط غير المسددة</dt><dd className="mt-1 break-words tabular-nums text-indigo-950"><bdi>{money(adjustableBalance/100)}</bdi></dd></div>
+        <div className="min-w-0"><dt>المبلغ الموزع عليها</dt><dd className="mt-1 break-words tabular-nums text-indigo-950"><bdi>{money(editable.reduce((sum,row)=>sum+cents(row.amount),0)/100)}</bdi></dd></div>
       </dl>
       <div role="status" className={`flex items-center justify-center gap-2 rounded-lg border px-2 py-2 font-bold ${difference||error ? "border-rose-200 bg-rose-50 text-rose-800" : "border-emerald-200 bg-emerald-50 text-emerald-800"}`}>
         {!difference&&!error&&<Check size={18} aria-hidden="true"/>}
         {difference > 0 ? <>النقص في التوزيع: <bdi>{money(difference / 100)}</bdi></> :
           difference < 0 ? <>الزيادة في التوزيع: <bdi>{money(-difference / 100)}</bdi></> : error ? "راجع بيانات الأقساط" : "التوزيع مكتمل"}
       </div>
-    </section>
-    {!!lockedCount&&<p className="rounded-xl bg-slate-100 p-3 text-sm text-slate-700">🔒 {lockedCount} قسط مقفل. توزيع المبالغ والمواعيد يخص الأقساط غير المسددة فقط؛ لا يتغير تسلسل الأقساط المقفلة.</p>}
+    {!editable.length&&adjustableBalance<=0&&<p className="text-slate-600 text-sm">لا توجد أقساط غير مسددة قابلة للتعديل.</p>}
     {focusId&&<p className="rounded-xl bg-blue-50 p-3 text-sm">عدّل مبلغ القسط المحدد، ثم عدّل الفرق يدوياً في قسط آخر ليطابق المجموع مبلغ الاتفاقية.</p>}
     <div className="space-y-2">
       {rows.map((row, i) => {
         const base = i ? rows[i - 1].dueDate : start;
         const item = draft[i] ?? {};
-        const locked=lockedAt(i);
-        return <div key={ids[i]||i} aria-label={"القسط "+(i+1)} className={"space-y-2 rounded-xl p-3 "+(locked?"border border-slate-300 bg-slate-200/70":"bg-slate-50")}>
+        if(lockedAt(i))return null;
+        return <div key={ids[i]||i} aria-label={"القسط "+(i+1)} className="space-y-2 rounded-xl bg-slate-50 p-3">
           <div className="flex justify-between font-bold">
-            <span className="flex items-center gap-1">{locked?<Lock size={15}/>:<Pencil size={15}/>} القسط {i+1}</span>
-            <span className="text-xs">{locked?(open[i].remaining>0?"مسدد جزئياً":"مسدد بالكامل"):"قابل للتعديل"}</span>
-            {!locked && rows.length > (agreement ? 1 : 2) && <button type="button" disabled={i<=lastLocked} title={i<=lastLocked?"حذف هذا القسط يغيّر تسلسل قسط مقفل":undefined} aria-label={`حذف القسط ${i+1}`} className="text-rose-700 disabled:text-slate-400" onClick={() => remove(i)}>حذف</button>}
+            <span className="flex items-center gap-1"><Pencil size={15}/> القسط {i+1}</span>
+            <span className="text-xs">قابل للتعديل</span>
+            {rows.length > (agreement ? 1 : 2) && <button type="button" disabled={i<=lastLocked} title={i<=lastLocked?"حذف هذا القسط يغيّر تسلسل قسط مقفل":undefined} aria-label={`حذف القسط ${i+1}`} className="text-rose-700 disabled:text-slate-400" onClick={() => remove(i)}>حذف</button>}
           </div>
           <div className="grid grid-cols-2 gap-2 text-xs sm:grid-cols-[1fr_1.1fr_1.4fr] sm:text-base [&>label]:min-w-0 [&>label>input]:h-11 [&>label>input]:px-1">
-            <label>مبلغ القسط<input ref={focusId&&ids[i]===focusId&&!locked?focusInput:undefined} disabled={locked} className={field} type="number" min="0" step="0.01"
+            <label>مبلغ القسط<input ref={focusId&&ids[i]===focusId?focusInput:undefined} className={field} type="number" min="0" step="0.01"
               value={item.amount ?? row.amount} placeholder={String(row.amount)}
               onFocus={e=>e.currentTarget.select()} onChange={e=>update(i,{amount:e.target.value})} /></label>
-            <PeriodField disabled={locked} every={row.period.every} unit={row.period.unit}
+            <PeriodField every={row.period.every} unit={row.period.unit}
               change={(every,unit)=>update(i,{period:{every,unit},fixedDate:undefined})} />
-            <label className="col-span-2 sm:col-span-1">تاريخ الاستحقاق<input disabled={locked} className={field} type="date"
+            <label className="col-span-2 sm:col-span-1">تاريخ الاستحقاق<input className={field} type="date"
               min={base || undefined} value={row.dueDate} onChange={e=>{
                 const date=e.target.value;
                 if(date && base && date>=base)update(i,{fixedDate:date,period:periodBetween(base,date,row.period.unit)});
               }} /></label>
           </div>
-          {!locked&&i<=lastLocked&&<p className="text-xs text-slate-600">الحذف غير متاح هنا لأنه يغيّر رقم قسط مقفل بعده.</p>}
-          {locked?<p className="text-xs font-semibold text-slate-700">{installmentLockMessage(open[i])}</p>:<div className="flex gap-3 text-xs text-blue-700">
+          {i<=lastLocked&&<p className="text-xs text-slate-600">الحذف غير متاح هنا لأنه يغيّر رقم قسط مقفل بعده.</p>}
+          <div className="flex gap-3 text-xs text-blue-700">
             {[-1,1].map(delta=>{const j=i+delta;return <button key={delta} type="button" disabled={j<0||j>=rows.length||lockedAt(j)} aria-label={delta<0?"نقل القسط لأعلى":"نقل القسط لأسفل"} className="flex items-center gap-1 disabled:opacity-40" onClick={()=>{
               if(j<0||j>=rows.length||lockedAt(j))return;
               setIds(old=>{const next=Array.from({length:rows.length},(_,k)=>old[k]||"");[next[i],next[j]]=[next[j],next[i]];return next});
               setDraft(old=>{const next=Array.from({length:rows.length},(_,k)=>({...old[k]}));next[i]={amount:String(rows[j].amount),fixedDate:rows[i].dueDate};next[j]={amount:String(rows[i].amount),fixedDate:rows[j].dueDate};return next});
             }}>{delta<0?<ArrowUp size={15}/>:<ArrowDown size={15}/>} {delta<0?"نقل لأعلى":"نقل لأسفل"}</button>})}
-          </div>}
+          </div>
         </div>;
       })}
     </div>
@@ -325,6 +339,34 @@ export function InstallmentPlanEditor({ focusId, actionHost, agreement, payments
         <button type="button" className="font-bold text-indigo-700" onClick={()=>{setAmountError("");setDraft(current=>current.map((row,i)=>lockedAt(i)?{amount:String(open[i].amount),fixedDate:open[i].dueDate}:row && {...row,amount:undefined}))}}>توزيع المبلغ بالتساوي</button>}
     </div>
     {error && <p className="text-rose-700">{error}</p>}
+    </section>
+    {!!lockedCount&&<section aria-labelledby="protected-installments-title" className="overflow-hidden rounded-2xl border border-slate-300 bg-slate-100 text-slate-800">
+      <h4 id="protected-installments-title">
+        <button type="button" aria-expanded={protectedExpanded} aria-controls="protected-installments-list" onClick={()=>setProtectedExpanded(value=>!value)}
+          className="flex w-full items-center justify-between gap-2 p-3 text-start font-extrabold sm:p-5">
+          <span className="flex items-center gap-2"><Lock size={18} aria-hidden="true"/>الأقساط المحمية ({lockedCount})</span>
+          <ChevronDown size={20} aria-hidden="true" className={protectedExpanded?"rotate-180":""}/>
+        </button>
+      </h4>
+      <dl className="grid grid-cols-[repeat(3,minmax(0,1fr))] gap-2 border-t border-slate-200 px-3 py-3 text-center text-xs font-bold sm:px-5 sm:text-sm">
+        <div className="min-w-0"><dt>إجمالي مبالغها</dt><dd className="mt-1 break-words tabular-nums"><bdi>{money(lockedTotal/100)}</bdi></dd></div>
+        <div className="min-w-0"><dt>المسدد منها</dt><dd className="mt-1 break-words tabular-nums text-emerald-800"><bdi>{money(lockedPaid/100)}</bdi></dd></div>
+        <div className="min-w-0"><dt>المتبقي عليها</dt><dd className="mt-1 break-words tabular-nums"><bdi>{money((lockedTotal-lockedPaid)/100)}</bdi></dd></div>
+      </dl>
+      <div id="protected-installments-list" hidden={!protectedExpanded} className="space-y-2 px-3 pb-3 sm:px-5 sm:pb-5">
+        <p className="text-xs font-semibold text-slate-600">للعرض فقط. تبقى ضمن الاتفاقية ولا تشملها التعديلات.</p>
+        {protectedRows.map(({row,index})=><div key={row.id} aria-label={"القسط "+(index+1)} className="space-y-2 rounded-xl border border-slate-300 bg-slate-200/70 p-3">
+          <div className="flex items-center justify-between gap-2 font-bold"><span className="flex items-center gap-1"><Lock size={15} aria-hidden="true"/>القسط {index+1}</span><span className="text-xs">{row.remaining>0?"مسدد جزئياً":"مسدد بالكامل"}</span></div>
+          <dl className="grid grid-cols-2 gap-2 text-xs">
+            <div><dt>مبلغ القسط</dt><dd className="font-bold tabular-nums"><bdi>{money(row.amount)}</bdi></dd></div>
+            <div><dt>تاريخ الاستحقاق</dt><dd className="font-bold tabular-nums"><bdi>{row.dueDate}</bdi></dd></div>
+            <div><dt>المسدد</dt><dd className="font-bold tabular-nums"><bdi>{money(row.allocated/100)}</bdi></dd></div>
+            <div><dt>المتبقي</dt><dd className="font-bold tabular-nums"><bdi>{money(row.remaining)}</bdi></dd></div>
+          </dl>
+          <p className="text-xs font-semibold text-slate-700">{installmentLockMessage(row)}</p>
+        </div>)}
+      </div>
+    </section>}
     {actionHost ? createPortal(actions,actionHost) : actions}
   </section>;
 }
