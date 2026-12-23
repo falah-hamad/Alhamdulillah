@@ -167,7 +167,7 @@ export function AccountingInstallmentSchedule({ onHistory, agreement, payments, 
     .map(entry => ({ entry, portion: paymentPortion(entry, selectedId) }))
     .filter(receipt => receipt.portion > 0) : [];
   const receipt = receipts.find(item => item.entry.id === correction?.id);
-  const chosenIds = new Set(correction?.ids);
+  const chosenIds = new Set<string>(correction?.ids ?? []);
   const chosen = receipts.filter(r => chosenIds.has(r.entry.id));
   const allChosen = receipts.length > 0 && chosen.length === receipts.length;
   const cancellation = correction?.cancel && chosen.length && !paymentDisabled
@@ -258,7 +258,7 @@ export function AccountingInstallmentSchedule({ onHistory, agreement, payments, 
                         (active ? "border-blue-600 bg-blue-50 text-blue-800" : "border-slate-200 bg-white text-slate-900")}
                       onClick={() => {
                         if (!correction.cancel) return setCorrection({...correction,id:entry.id,amount:String(portion)});
-                        const next = new Set(chosenIds);
+                        const next = new Set<string>(chosenIds);
                         if (active) next.delete(entry.id);
                         else next.add(entry.id);
                         setCorrection({...correction,ids:[...next]});
