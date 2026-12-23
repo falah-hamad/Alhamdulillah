@@ -15,7 +15,7 @@ import {approveCredit} from "../lib/clientAccounts";
 import {customerSources} from "../lib/sheetReferences";
 import { SheetPicker, SheetName, ReferenceNotice, ReferenceSummaryRow } from "./SheetPicker";
 import { inSummary,sheetLineAmount,sheetTotals } from "../lib/sheetReferences";
-import { recordReceiptChanges, cashBlockReason, settleCash, changeSaleMode } from "../lib/receiptHistory";
+import { cashBlockReason, settleCash, changeSaleMode, updateCashReceipts, type CashReceiptDetails } from "../lib/receiptHistory";
 import { InvoiceSettlements, invoiceSummaryRows, settlementSummary } from "./InvoiceSettlements";
 import { InstallmentPlanEditor } from "./InstallmentPlanEditor";
 import { AccountingInstallmentSchedule, pinPayments, allocateInstallmentPayments, changeInstallmentBalance, visibleInstallments } from "./AccountingInstallmentSchedule";
@@ -1377,7 +1377,7 @@ ${folderCustomers
     });
   };
   const changeReceipts = (updated: AccountingInvoicePaymentEntry[]) => {
-    setAccountingInvoiceExtrasDraft(current => recordReceiptChanges(current.settlementMode==="cash"?changeSaleMode(current,"free",new Date().toISOString()):current, updated, new Date().toISOString()));
+    setAccountingInvoiceExtrasDraft(current => updateCashReceipts(current, updated, new Date().toISOString()));
   };
   const recordedSummary = settlementSummary(paymentInvoiceTotal, paymentDiscount,
     accountingInvoiceExtrasDraft.installmentPayments || [], displayedInstallmentAgreement);
@@ -1429,18 +1429,19 @@ ${folderCustomers
     setIsInstallmentAgreementFormOpen(false);setFocusInstallment("");
     setPaymentRevision(n=>n+1);
   };
-  const saveSettlement=async (draft: SettlementExtras=paymentDraft)=>{
+  const saveSettlement=async (draft: SettlementExtras=paymentDraft,cashReceipt?:CashReceiptDetails)=>{
     if(savingSheet.current||!selectedCustomer||!activeAccountingSheet||!updateCustomer)return false;
     const at=new Date().toISOString();
     let details=withSettlement(activeAccountingSheet.invoiceExtras||{},draft);
     if(details.settlementMode==="cash"){
       if(cashWarning){showToast(cashWarning);return false}
-      if(cashPending&&!window.confirm("تأكيد تسديد "+recordedSummary.balance.toLocaleString("en-US")+" د.ع؟"))return false;
+      if(cashPending&&!cashReceipt){showToast("أكمل بيانات سند القبض أولاً.");return false;}
+      if(cashReceipt&&Math.round(cashReceipt.expectedAmount*100)!==Math.round(recordedSummary.balance*100)){showToast("تغيّر الرصيد. راجع المبلغ قبل تأكيد التسديد.");return false;}
     }
     savingSheet.current=true;
     setIsSavingAccountingInvoiceExtras(true);
     try{
-      if(details.settlementMode==="cash")details=settleCash(details,cashNet,at,auth.currentUser?.displayName||"");
+      if(details.settlementMode==="cash")details=settleCash(details,cashNet,at,auth.currentUser?.displayName||"",cashReceipt);
       if(details.installmentAgreement)details={...details,installmentAgreement:recordPlanChanges(savedAccountingExtras.installmentAgreement,details.installmentAgreement,at,auth.currentUser?.displayName||"")};
       const sheets=currentAccountingSheets.map(s=>s.id===activeAccountingSheet.id?{...s,invoiceExtras:{...details,updatedAt:at}}:s);
       if(!checkSheetCredit(selectedCustomer,sheets))return false;
@@ -5733,7 +5734,7 @@ ${folderCustomers
                                     saving={isSavingAccountingInvoiceExtras || isUploadingAccountingInvoiceAttachment}
                                     dirty={paymentDirty}
                                     usingSavedTotal={invoiceTotals.netTotal!==paymentNet}
-                                    onSave={()=>void saveSettlement()} onCancel={cancelSettlement}
+                                    onSave={()=>void saveSettlement()} onSaveCash={details=>saveSettlement(paymentDraft,details)} cashReceiver={auth.currentUser?.displayName||""} onCancel={cancelSettlement}
                                     freeMode={accountingInvoiceExtrasDraft.settlementMode === "free"}
                                     cancelled={accountingInvoiceExtrasDraft.cancelledPayments || []}
 onMode={mode=>setAccountingInvoiceExtrasDraft(current=>changeSaleMode(current,mode,new Date().toISOString()))}

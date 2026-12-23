@@ -63,18 +63,42 @@ export function cashBlockReason(extras:AccountingInvoiceExtras, net:number){
  const paid=(extras.installmentPayments||[]).reduce((n,p)=>n+(p.cancelledAt?0:Math.round(p.amount*100)),Math.round((extras.installmentAgreement?.downPayment||0)*100));
  return paid>Math.round(net*100)?"المسدّد يتجاوز الصافي. راجع التسديدات قبل الحفظ.":"";
 }
-export function settleCash(extras:AccountingInvoiceExtras,net:number,at:string,receivedBy:string){
+export type CashReceiptDetails = {
+  expectedAmount: number;
+  date: string;
+  time: string;
+  method: string;
+  receivedBy: string;
+  notes: string;
+};
+
+export function settleCash(extras:AccountingInvoiceExtras,net:number,at:string,receivedBy:string,details?:CashReceiptDetails){
  const reason=cashBlockReason(extras,net);
  if(reason)throw new Error(reason);
  const x=extras.installmentAgreement?changeSaleMode(extras,"cash",at):extras;
  const entries=x.installmentPayments||[];
  const due=entries.reduce((balance,p)=>balance-(p.cancelledAt?0:Math.round(p.amount*100)),Math.round(net*100));
  const now=new Date(at);
- const method=x.paymentMethod||"نقداً";
+ if(details && (Math.round(details.expectedAmount*100)!==due || !details.date || !details.time || !details.method.trim() || !details.receivedBy.trim())) {
+   throw new Error("راجع مبلغ التسديد وبيانات الوصل قبل الحفظ.");
+ }
+ const method=details?.method||x.paymentMethod||"نقداً";
  const receipt:Payment={directCash:true,id:"invoice-payment-"+crypto.randomUUID(),amount:due/100,
- date:x.cashDate||now.toLocaleDateString("sv-SE"),time:now.toTimeString().slice(0,5),recordedAt:at,receivedBy,method,notes:"تسديد كامل المتبقي"};
- return recordReceiptChanges({...x,settlementMode:"cash",paymentMethod:method,paymentStatus:"مدفوعة",dueDate:""},due>0?[...entries,receipt]:entries,at);
+ date:details?.date||x.cashDate||now.toLocaleDateString("sv-SE"),time:details?.time||now.toTimeString().slice(0,5),recordedAt:at,receivedBy:details?.receivedBy??receivedBy,method,notes:details?.notes??"تسديد كامل المتبقي"};
+ return recordReceiptChanges({...x,settlementMode:"cash",paymentMethod:method,paymentStatus:"مدفوعة",...(details?{cashDate:details.date}:{}),dueDate:""},due>0?[...entries,receipt]:entries,at);
 }
 export function leaveCash(extras:AccountingInvoiceExtras,at:string){
  return changeSaleMode(extras,"free",at);
+}
+
+
+// Editing receipt details is not a change in the original sale terms.
+// A void or amount correction may leave an outstanding balance.
+export function updateCashReceipts(extras:AccountingInvoiceExtras,next:Payment[],at:string):AccountingInvoiceExtras {
+  const previous=extras.installmentPayments||[];
+  const unchangedAmounts=previous.length===next.length && previous.every(p=>next.some(n=>
+    n.id===p.id && Math.round(n.amount*100)===Math.round(p.amount*100) && n.cancelledAt===p.cancelledAt));
+  const updated=recordReceiptChanges(extras,next,at);
+  if(extras.settlementMode!=="cash"||unchangedAmounts)return updated;
+  return changeSaleMode(updated,"free",at);
 }

@@ -19,6 +19,7 @@ import type {
   AccountingInvoicePaymentEntry as Payment,
 } from "../types";
 import type { settlementSummary } from "./InvoiceSettlements";
+import type { CashReceiptAction } from "./CashSettlementCard";
 import {
   pinPayments,
   allocateInstallmentPayments,
@@ -59,6 +60,7 @@ type Props = {
   cancelled: Payment[];
   summary: ReturnType<typeof settlementSummary>;
   filter: string;
+  requestedReceipt?:CashReceiptAction;
   clearFilter: () => void;
   onPay: () => void;
   onUpdate: (updated: Payment[]) => void;
@@ -76,7 +78,7 @@ export function ReceiptLedger({
   payments,
   cancelled,
   summary,
-  filter,
+  filter, requestedReceipt,
   clearFilter,
   onPay,
   onUpdate,
@@ -161,6 +163,11 @@ export function ReceiptLedger({
     });
     dialog.current?.showModal();
   }
+  useEffect(()=>{
+    if(!requestedReceipt)return;
+    const entry=rows.find(r=>r.p.id===requestedReceipt.id);
+    if(entry)open(entry.p,requestedReceipt.section);
+  },[requestedReceipt]);
   const receipt =
     current && payment
       ? [
@@ -195,6 +202,7 @@ export function ReceiptLedger({
   function save() {
     if (!payment || disabled || payment.cancelledAt) return;
     const amount = Number(edit.amount);
+    if(payment.directCash && amount!==payment.amount){setNotice("مبلغ التسديد الكامل ثابت. ألغِ التسديد لتصحيح المبلغ.");return;}
     const target = plans.find((r) => r.id === payment.installmentId);
     const max = payment.amount + Math.min(summary.balance, target?.remaining ?? summary.balance);
     if (
@@ -474,6 +482,10 @@ export function ReceiptLedger({
                 {receipt}
               </div>
             </div>
+            {view === "receipt" && <div className="mt-2 flex flex-wrap gap-2">
+              <button type="button" className={tool+" flex items-center gap-2"} onClick={()=>output("print")}><Printer size={16}/>طباعة الوصل</button>
+              <button type="button" className={tool+" flex items-center gap-2"} onClick={()=>output("share")}><Share2 size={16}/>مشاركة الوصل</button>
+            </div>}
             {view === "actions" && (
               <>
                 <button type="button" className={action} onClick={() => setView("details")}>
@@ -569,6 +581,7 @@ export function ReceiptLedger({
                     <input
                       className={field}
                       type={type}
+                      readOnly={k==="amount"&&!!payment.directCash}
                       step={k === "amount" ? "0.01" : undefined}
                       value={edit[k]}
                       onChange={(e) => setEdit({ ...edit, [k]: e.target.value })}
@@ -597,8 +610,10 @@ export function ReceiptLedger({
                 </p>
                 <button
                   type="button"
-                  className="w-full rounded-xl bg-rose-700 p-3 font-bold text-white"
+                  className="w-full rounded-xl bg-rose-700 p-3 font-bold text-white disabled:opacity-50"
+                  disabled={disabled||!!payment.cancelledAt}
                   onClick={() => {
+                    if(disabled||payment.cancelledAt)return;
                     dialog.current?.close();
                     onUpdate(pinned.filter((p) => p.id !== id));
                   }}
