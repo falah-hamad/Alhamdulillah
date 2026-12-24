@@ -28,6 +28,7 @@ import {
 } from "./AccountingInstallmentSchedule";
 import { money, receiptNumber, receiptRows, describe } from "../lib/receiptHistory";
 import { printElement } from "../utils/printUtils";
+import { FreeSettlementPaymentCard } from "./FreeSettlementCards";
 
 const labels = [
   "ت",
@@ -62,6 +63,8 @@ type Props = {
   summary: ReturnType<typeof settlementSummary>;
   priorCredit?:number;
   actionsOnly?:boolean;
+  freeDetails?:boolean;
+  onReceiptFiles?:(id:string,files:File[])=>Promise<void>;
   filter: string;
   requestedReceipt?:CashReceiptAction;
   clearFilter: () => void;
@@ -80,7 +83,7 @@ export function ReceiptLedger({
   fixed,
   payments,
   cancelled,
-  summary, priorCredit=0, actionsOnly=false,
+  summary, priorCredit=0, actionsOnly=false, freeDetails=false, onReceiptFiles,
   filter, requestedReceipt,
   clearFilter,
   onPay,
@@ -573,8 +576,11 @@ export function ReceiptLedger({
               }}>تطبيق الموضع</button>
               <p className="text-xs text-slate-500">اضغط حفظ التغييرات بعد تطبيق الموضع لتثبيته.</p>
             </div>}
-            {view === "details" && (
-              <dl>
+            {view === "details" && (freeDetails&&onReceiptFiles?
+              <FreeSettlementPaymentCard row={current} disabled={disabled||!!payment.cancelledAt}
+                onNote={(id,note)=>{if(!disabled&&!payment.cancelledAt)onUpdate(pinned.map(p=>p.id===id?{...p,notes:note}:p))}}
+                onFiles={onReceiptFiles}/>
+              :<dl>
                 {current.cells.map((value, i) => (
                   <div key={i} className="flex justify-between gap-3 border-b p-2">
                     <dt>{labels[i]}</dt>

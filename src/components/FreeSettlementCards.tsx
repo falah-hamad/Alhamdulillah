@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { MoreVertical, Paperclip, Plus, Receipt } from "lucide-react";
+import { Columns3, MoreVertical, Paperclip, Plus, Receipt } from "lucide-react";
 import type { AccountingInvoicePaymentEntry as Payment } from "../types";
 import { money, receiptNumber, receiptRows } from "../lib/receiptHistory";
 import { safeDocumentUrl } from "../lib/documentTemplates";
@@ -18,8 +18,6 @@ type Props = {
   disabled: boolean;
   onAdd: () => void;
   onAction: (action: CashReceiptAction) => void;
-  onNote: (id: string, note: string) => void;
-  onFiles: (id: string, files: File[]) => Promise<void>;
 };
 
 export function freeSettlementRows(payments: Payment[], cancelled: Payment[], opening: number, priorCredit=0) {
@@ -37,8 +35,8 @@ function MoneyStrip({fields}:{fields:{label:string;amount:number;green?:boolean}
   </dl>;
 }
 
-function PaymentCard({row,disabled,onAction,onNote,onFiles}:{
-  row:Row;disabled:boolean;onAction:Props["onAction"];onNote:Props["onNote"];onFiles:Props["onFiles"];
+export function FreeSettlementPaymentCard({row,disabled,onAction,onNote,onFiles}:{
+  row:Row;disabled:boolean;onAction?:Props["onAction"];onNote:(id:string,note:string)=>void;onFiles:(id:string,files:File[])=>Promise<void>;
 }) {
   const {p,number,before,after}=row;
   const [error,setError]=useState("");
@@ -63,8 +61,8 @@ function PaymentCard({row,disabled,onAction,onNote,onFiles}:{
         <span className="grid size-8 shrink-0 place-items-center rounded-lg bg-blue-50 text-blue-700"><Receipt size={17}/></span>
         <h4 className="font-extrabold text-slate-900">تسديد {number}</h4>
       </div>
-      <button type="button" aria-label={"إجراءات تسديد "+number} onClick={()=>onAction({id:p.id,section:"actions"})}
-        className="grid size-9 shrink-0 place-items-center rounded-lg border border-slate-200 bg-white text-slate-600"><MoreVertical size={19}/></button>
+      {onAction&&<button type="button" aria-label={"إجراءات تسديد "+number} onClick={()=>onAction({id:p.id,section:"actions"})}
+        className="grid size-9 shrink-0 place-items-center rounded-lg border border-slate-200 bg-white text-slate-600"><MoreVertical size={19}/></button>}
     </header>
     <MoneyStrip fields={[{label:"المتبقي قبل التسديد",amount:before},{label:"المسدّد",amount:p.amount,green:true},{label:"المتبقي بعد التسديد",amount:after}]}/>
     <dl className="grid grid-cols-2 gap-x-3 gap-y-2 sm:gap-y-2">
@@ -97,8 +95,63 @@ function PaymentCard({row,disabled,onAction,onNote,onFiles}:{
   </article>;
 }
 
-export function FreeSettlementCards({summary,gross,discount,priorCredit,payments,cancelled,disabled,onAdd,onAction,onNote,onFiles}:Props) {
+// This preference belongs to the compact active-payment table only, not the
+// comprehensive historical register. Store columns, never receipt data.
+export const freeReceiptColumns=[
+  {key:"before",label:"المتبقي قبل التسديد"},
+  {key:"paid",label:"المسدّد"},
+  {key:"after",label:"المتبقي بعد التسديد"},
+  {key:"method",label:"طريقة التسديد"},
+  {key:"date",label:"تاريخ التسديد"},
+  {key:"time",label:"وقت التسديد"},
+  {key:"receiver",label:"المستلم"},
+  {key:"receipt",label:"رقم الوصل"},
+  {key:"attachments",label:"المرفقات"},
+  {key:"notes",label:"الملاحظات"},
+] as const;
+type Column=(typeof freeReceiptColumns)[number]["key"];
+const columnKey="master.freeReceiptTable.columns.v1";
+const defaultColumns:Column[]=freeReceiptColumns.filter(c=>!["attachments","notes"].includes(c.key)).map(c=>c.key);
+export function normalizeFreeReceiptColumns(raw:unknown):Column[]{
+ if(!Array.isArray(raw))return [...defaultColumns];
+ const selected=freeReceiptColumns.filter(c=>raw.includes(c.key)).map(c=>c.key);
+ return selected.length?selected:[...defaultColumns];
+}
+function readColumns(){
+ try{return normalizeFreeReceiptColumns(JSON.parse(localStorage.getItem(columnKey)||"null"))}
+ catch{return [...defaultColumns]}
+}
+function columnValue(row:Row,key:Column){
+ const {p,before,after}=row;
+ switch(key){
+  case "before":return before.toLocaleString("en-US",{maximumFractionDigits:2});
+  case "paid":return p.amount.toLocaleString("en-US",{maximumFractionDigits:2});
+  case "after":return after.toLocaleString("en-US",{maximumFractionDigits:2});
+  case "method":return p.method;
+  case "date":return p.date;
+  case "time":return p.time;
+  case "receiver":return p.receivedBy;
+  case "receipt":return receiptNumber(p);
+  case "attachments":return String(p.attachments?.length||0);
+  case "notes":return p.notes;
+ }
+}
+export function FreeSettlementCards({summary,gross,discount,priorCredit,payments,cancelled,disabled,onAdd,onAction}:Props) {
+ const [shown,setShown]=useState(readColumns);
+ const [customize,setCustomize]=useState(false);
+ const columns=freeReceiptColumns.filter(c=>shown.includes(c.key));
+ function saveColumns(next:Column[]){
+  if(!next.length)return;
+  setShown(next);
+  try{localStorage.setItem(columnKey,JSON.stringify(next))}catch{}
+ }
   const rows=freeSettlementRows(payments,cancelled,summary.net,priorCredit);
+  // Keep the sequence, all three money columns and the action button visible
+  // on a typical mobile width. Widen cells for long values rather than clipping.
+  const baseWidths:Record<Column,number>={before:77,paid:70,after:77,method:90,date:102,time:68,receiver:104,receipt:140,attachments:70,notes:145};
+  const moneyKeys:Column[]=["before","paid","after"];
+  const widths=columns.map(c=>Math.max(baseWidths[c.key],moneyKeys.includes(c.key)?Math.max(0,...rows.map(r=>(columnValue(r,c.key)||"").length*8+8)):0));
+  const seqWidth=52,actionWidth=44;
   const ratio=summary.net>0?Math.max(0,Math.min(100,summary.paid/summary.net*100)):0;
   const status=summary.balance<=0?"مسددة بالكامل":summary.paid>0?"مسددة جزئياً":"غير مسددة";
   return <section aria-label="التسديد الآجل" className="space-y-3">
@@ -119,7 +172,47 @@ export function FreeSettlementCards({summary,gross,discount,priorCredit,payments
       <button type="button" disabled={disabled||summary.balance<=0} onClick={onAdd}
         className="flex w-full items-center justify-center gap-2 rounded-xl bg-blue-600 px-3 py-2.5 font-bold text-white disabled:opacity-50"><Plus size={18}/>إضافة تسديد</button>
     </article>
-    {rows.length?rows.map(row=><div key={row.p.id}><PaymentCard row={row} disabled={disabled} onAction={onAction} onNote={onNote} onFiles={onFiles}/></div>)
-      :<p className="rounded-xl border border-dashed border-slate-200 bg-white p-3 text-center text-sm text-slate-500">لا توجد تسديدات مسجّلة لهذه الفاتورة.</p>}
+    <section aria-label="جدول تسديدات الفاتورة" className="min-w-0 space-y-2 rounded-2xl border border-slate-200 bg-white p-2.5 shadow-sm sm:p-3">
+      <header className="flex flex-wrap items-center justify-between gap-2">
+        <h4 className="font-extrabold text-slate-900">جدول التسديدات</h4>
+        <button type="button" aria-label="تخصيص أعمدة التسديد" aria-expanded={customize} onClick={()=>setCustomize(v=>!v)}
+          className="flex items-center gap-1 rounded-lg border border-slate-200 px-2.5 py-2 text-xs font-bold text-slate-700"><Columns3 size={16}/>تخصيص الأعمدة</button>
+      </header>
+      {customize&&<fieldset className="space-y-2 rounded-xl border border-slate-200 bg-slate-50 p-3">
+        <legend className="px-1 text-xs font-bold">الأعمدة الظاهرة</legend>
+        <div className="grid grid-cols-2 gap-2 text-xs sm:grid-cols-3">
+          {freeReceiptColumns.map(c=><label key={c.key} className="flex min-w-0 items-center gap-2">
+            <input type="checkbox" checked={shown.includes(c.key)} disabled={shown.length===1&&shown.includes(c.key)}
+              onChange={e=>saveColumns(e.target.checked?[...shown,c.key]:shown.filter(k=>k!==c.key))}/>{c.label}
+          </label>)}
+        </div>
+        <button type="button" className="text-xs font-bold text-blue-700" onClick={()=>saveColumns([...defaultColumns])}>استعادة الأعمدة الافتراضية</button>
+      </fieldset>}
+      <div className="max-w-full overflow-x-auto rounded-lg border border-slate-200">
+        <table aria-label="جدول التسديدات" className="w-full table-fixed border-collapse text-center text-xs sm:text-sm" style={{minWidth:seqWidth+actionWidth+widths.reduce((n,w)=>n+w,0)}}>
+          <colgroup><col style={{width:seqWidth}}/>{columns.map((c,i)=><col key={c.key} style={{width:widths[i]}}/>)}<col style={{width:actionWidth}}/></colgroup>
+          <thead className="bg-slate-100 text-slate-700"><tr>
+            <th scope="col" className="px-1 py-2 leading-4 whitespace-normal" aria-label="تسلسل التسديد"><span className="block">تسلسل</span><span className="block">التسديد</span></th>
+            {columns.map(c=><th scope="col" key={c.key} aria-label={c.label} className="px-1 py-2 leading-4 whitespace-normal break-words">{c.key==="before"||c.key==="after"?<><span className="block whitespace-normal">{c.key==="before"?"المتبقي قبل":"المتبقي بعد"}</span><span className="block">التسديد</span></>:<span className="block whitespace-normal break-words">{c.label}</span>}</th>)}
+            <th scope="col" className="sticky left-0 z-10 bg-slate-100 px-0.5 py-2 text-[10px]">إجراءات</th>
+          </tr></thead>
+          <tbody>
+            {rows.map(row=><tr key={row.p.id} className="border-t border-slate-100 hover:bg-blue-50">
+              <th scope="row" className="px-1 py-2 font-bold text-blue-900">تسديد {row.number}</th>
+              {columns.map(c=><td key={c.key} className={"px-1 py-2.5 "+(["before","paid","after","date","time"].includes(c.key)?"whitespace-nowrap tabular-nums ":"break-words ")+(c.key==="paid"?"font-bold text-emerald-700":c.key==="receipt"||c.key==="notes"?"max-w-[180px] break-all":"")}>
+                <bdi>{columnValue(row,c.key)||"—"}</bdi>
+              </td>)}
+              <td className="sticky left-0 z-10 bg-white px-0.5 py-1">
+                <button type="button" aria-haspopup="dialog" aria-label={"إجراءات تسديد "+row.number}
+                  onClick={()=>onAction({id:row.p.id,section:"actions"})}
+                  className="inline-flex size-10 items-center justify-center rounded-xl bg-blue-50 text-blue-700 hover:bg-blue-100"><MoreVertical size={20}/></button>
+              </td>
+            </tr>)}
+            {!rows.length&&<tr><td colSpan={columns.length+2} className="p-4 text-slate-500">لا توجد تسديدات مسجّلة لهذه الفاتورة.</td></tr>}
+          </tbody>
+        </table>
+      </div>
+      <p className="text-xs text-slate-500">المبالغ بالدينار العراقي. مرّر الجدول أفقياً لباقي المعلومات أو اضغط (⋮) للإجراءات.</p>
+    </section>
   </section>;
 }

@@ -217,9 +217,7 @@ export function InvoiceSettlements({
         receivedBy={cashReceiver} saving={saving} onConfirm={async details=>{const ok=await onSaveCash(details);if(ok)setCashFormOpen(false);return ok}} onClose={()=>setCashFormOpen(false)}/>}
       {active==="add"&&<FreeSettlementCards summary={recorded} gross={total} discount={discount} priorCredit={priorCredit}
         payments={payments} cancelled={cancelled} disabled={disabled||saving} onAdd={()=>onPay()}
-        onAction={setReceiptAction}
-        onNote={(id,note)=>onUpdate(payments.map(p=>p.id===id?{...p,notes:note}:p))}
-        onFiles={onReceiptFiles}/> }
+        onAction={setReceiptAction}/> }
       {fixed && (
         <div hidden={active !== "schedule"} className="space-y-3">
           {children((id) => navigate("history", id), actionHost)}
@@ -267,6 +265,8 @@ export function InvoiceSettlements({
       {(active === "history" || active === "add") && (
         <ReceiptLedger
           actionsOnly={active==="add"}
+          freeDetails={!cash&&!fixed}
+          onReceiptFiles={onReceiptFiles}
           title={title}
           ledgerRows={ledgerRows}
           agreement={agreement}
