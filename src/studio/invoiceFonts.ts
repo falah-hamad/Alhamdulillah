@@ -25,6 +25,7 @@ if(typeof document!=="undefined"&&document.head&&!document.getElementById("maste
 export function usedFonts(d:Design){
  const names=new Set([d.font]);
  if(d.settlementDisplay&&d.settlementFont)names.add(d.settlementFont);
+ if(d.settlementDisplay)for(const f of d.settlementDesign?.fields||[])for(const style of [f.labelStyle,f.valueStyle])if(style.font)names.add(style.font);
  for(const b of d.blocks){
   if(b.hidden)continue;
   if(b.font)names.add(b.font);

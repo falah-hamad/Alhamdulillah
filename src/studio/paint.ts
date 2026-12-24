@@ -40,7 +40,7 @@ export async function readImage(f:Blob,budget=125000){
 }
 // Re-encode only oversized embedded pictures when their combined size exceeds storage.
 export async function compactPictures(d:Design,limit:number){
- const inline=[d.picture,d.waterImage,...d.blocks.map(b=>b.src)].filter(v=>v?.startsWith("data:image/"));
+ const inline=[d.picture,d.waterImage,d.settlementDesign?.image||"",...d.blocks.map(b=>b.src)].filter(v=>v?.startsWith("data:image/"));
  const size=new Blob([JSON.stringify(d)]).size;
  if(size<=limit||!inline.length)return d;
  const room=limit-size+inline.reduce((n,s)=>n+s.length,0);
@@ -60,7 +60,7 @@ export async function compactPictures(d:Design,limit:number){
   left-=cache.get(src)!.length
  }
  const reduce=(src:string)=>cache.get(src)||src;
- return {...d,picture:reduce(d.picture),waterImage:reduce(d.waterImage),blocks:d.blocks.map(b=>({...b,src:reduce(b.src)}))}
+ return {...d,picture:reduce(d.picture),waterImage:reduce(d.waterImage),settlementDesign:d.settlementDesign?{...d.settlementDesign,image:reduce(d.settlementDesign.image)}:null,blocks:d.blocks.map(b=>({...b,src:reduce(b.src)}))}
 }
 function code(ctx:CanvasRenderingContext2D,value:string,w:number,h:number,qr:boolean){
  ctx.fillStyle="white";ctx.fillRect(0,0,w,h);ctx.fillStyle="#000";

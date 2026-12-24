@@ -5,6 +5,7 @@ import type { PrintableDocument, PrintKind } from "../lib/templatePrintData";
 import {getInvoiceLedgerTotals} from "../lib/debtLedgerSources";
 import {invoiceName} from "../lib/unifiedInvoices";
 import {customerSources,sheetTotals, sourcePaid, statementPaid,statementAmount,sheetLineAmount} from "../lib/sheetReferences";
+import {normalizeReceiptDesign,type ReceiptDesign} from "./receiptDesign";
 import {dayTime,selectedSettlementFields,type SettlementTimeline,type ReceiptMovement} from "./settlementPresentation";
 import {allocateInstallmentPayments} from "../components/AccountingInstallmentSchedule";
 
@@ -39,7 +40,7 @@ export function design(){
   sections:false,headMode:"الأولى",footMode:"الأخيرة",headPages:"1",footPages:"1",summaryMode:"الأخيرة",summaryBottom:false,
   numberStyle:"رقم من المجموع",numberAlign:"center",numberSize:9,splitRows:false,
   settlementDisplay:false,settlementLayout:"داخل الجدول",settlementRepeat:"بعد كل تسديد",settlementFields:"رقم التسديد|تاريخ التسديد|المجموع|المسدّد|المتبقي قبل التسديد|المتبقي بعد التسديد",
-  settlementBg:"#e8f2ff",settlementColor:"#1e3a5f",settlementBorder:"#9bb9df",settlementFont:"",settlementSize:10,settlementRadius:1,settlementGap:1,settlementBold:true,
+  settlementDesign:null as ReceiptDesign|null,settlementBg:"#e8f2ff",settlementColor:"#1e3a5f",settlementBorder:"#9bb9df",settlementFont:"",settlementSize:10,settlementRadius:1,settlementGap:1,settlementBold:true,
   pageNumbers:true,footer:9,head:0,carry:false,gray:false,blocks:[] as Block[]};
 }
 export type Design=ReturnType<typeof design> & { invoiceSchema?:"sheet"|"invoice" };
@@ -186,6 +187,7 @@ export function parseDesign(raw:string):Design{
    }return base;
  }
  const d=read(design(),data);
+ d.settlementDesign=normalizeReceiptDesign(data.settlementDesign,d);
  if(!["داخل الجدول","أفقي","عمودي"].includes(d.settlementLayout)||
  !["بعد كل تسديد","نهاية الكشف","بعد كل تسديد ونهاية الكشف"].includes(d.settlementRepeat)||
  !selectedSettlementFields(d.settlementFields).length||d.settlementSize<6||d.settlementSize>30||

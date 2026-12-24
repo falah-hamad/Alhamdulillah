@@ -15,7 +15,8 @@ import { templateDesign,isInvoiceKind,savePrintDesign } from "./invoiceDesign";
 import {bounds,translate,handles,resizeBox,units,contexts,type Rect} from "./geometry";
 import {Glyph,group,officeTabs,labelOf} from "./Commands";
 import {cellStyle} from "./model";
-import {settlementFields,selectedSettlementFields} from "./settlementPresentation";
+import {defaultReceiptDesign,normalizeReceiptDesign,reorderReceipt,toggleReceiptField,editReceiptText,receiptModes,receiptField, type ReceiptDesign,type ReceiptSelection,type ReceiptText,type ReceiptPart,type ReceiptMode} from "./receiptDesign";
+import {settlementFields,selectedSettlementFields,type SettlementField} from "./settlementPresentation";
 import {Move,RotateCw,Paintbrush} from "lucide-react";
 import {createPortal} from "react-dom";
 import Toolbox,{Rail,icons} from "./Toolbox";
@@ -23,7 +24,7 @@ type Panel="zones"|"context"|"all"|"detail";
 import React,{useEffect,useRef,useState} from "react";
 import {Undo2,Redo2,Save,Eye,FileText,ImagePlus,Table2,Receipt,User,Type,Braces,QrCode,PenLine,EyeOff,Lock,Unlock,LayoutGrid,Plus,Palette,Layers,Search,ChevronUp,ChevronDown,Printer,X,Maximize2,Minimize2} from "lucide-react";
 import {block,column,dimensions,kinds,palettes,papers,parseDesign,preset,resize,sample,uid,values,type Block,type Design,type Doc,type ElementKind} from "./model";
-import {attachBelow,tableEnds,tables,source,invoiceColumns,type Paper} from "./layout";
+import {attachBelow,tableEnds,tables,source,invoiceColumns,type Paper,type Box} from "./layout";
 import {download,output,paint,plan,readImage,compactPictures,type Output} from "./paint";
 import {tabNames,tabs,type Tab} from "./tabs";
 import type {SystemSettings} from "../types";
@@ -59,6 +60,9 @@ export default function Studio({kind,settings,account,initial,documents,docId,cl
  const saved=settings.documentTemplates?.print||[],key="master-studio:"+JSON.stringify([account||"local",kind]);
  const [t,setT]=useState(initial),[d,set]=useState<Design>(()=>fitSheet(initial.design?templateDesign(initial,kind):enableZones(templateDesign(initial,kind))));
  const [zone,setZone]=useState<Zone|null>(null);
+ const [receiptSelection,setReceiptSelection]=useState<ReceiptSelection|null>(null);
+ const [receiptTab,setReceiptTab]=useState("التخطيط");
+ const receiptDrag=useRef<{pointer:number;startX:number;startY:number;next:ReceiptDesign;make:(dx:number,dy:number)=>ReceiptDesign}|null>(null);
  const lastTap=useRef({at:0,x:0,y:0});
  const [tab,main]=useState<Tab>("التنسيق"),[sub,section]=useState(initial.id?"الحفظ":"جديد");
  const [ids,select]=useState<string[]>([]),[multi,multiple]=useState(false),[col,pickCol]=useState(0);
@@ -127,10 +131,12 @@ export default function Studio({kind,settings,account,initial,documents,docId,cl
   patch({blocks:d.blocks.map((b:Block)=>target.includes(b.id)&&(!b.locked||"locked" in x||"hidden" in x)?{...b,...x}:b)})
  }
  function nav(name:Tab,part=""){
+  setReceiptSelection(null);
   setMode("");setSectionName(part==="الحفظ"?"إدارة القالب":part);focusGroup("");setPanel("detail");main(name);section(part||tabs[name][0]);expand(true);view(false);
   multiple(false);
  }
  function choose(b:Block,columnIndex?:number,rowIndex?:number){
+  setReceiptSelection(null);
   if(d.sections&&zone)setZone(areaOf(b));
   setMode("");if(b.id!==ids[0]||!isTable||!contextual)setSectionName("");
   setScope(rowIndex===undefined?"جدول":"خلية");
@@ -141,6 +147,7 @@ export default function Studio({kind,settings,account,initial,documents,docId,cl
   setPanel(next.length?"context":"detail")
  }
  function chooseAfterInsert(b:Block){
+  setReceiptSelection(null);
   setMode("");setSectionName("");setScope("جدول");setExtent(null);focusGroup("");select([b.id]);setRow(0);setTool(b.type==="custom"?"تخطيط الجدول":"");setPanel("context");expand(true)
  }
  function add(type:ElementKind,text="",extra:Partial<Block>={}){
@@ -351,28 +358,30 @@ export default function Studio({kind,settings,account,initial,documents,docId,cl
   return <>
    {toggle("عرض التسديدات مع حركات الحساب",d.settlementDisplay,v=>{
      if(v&&!hasTable){status("أدرج جدول البنود أولاً");return}
-     patch({settlementDisplay:v})
+     patch({settlementDisplay:v,...(v&&!d.settlementDesign?{settlementDesign:defaultReceiptDesign(d)}:{})});if(!v)setReceiptSelection(null)
    })}
    {d.settlementDisplay&&<>
     {mainTable&&!mainTable.locked&&doc.extra?.headers.includes("تاريخ الشراء")&&toggle("إظهار تاريخ المشتريات",mainTable.only.split("|").includes("تاريخ الشراء"),v=>toggleExtraColumn(mainTable,"تاريخ الشراء",v))}
-    {list("نمط العرض",d.settlementLayout,["داخل الجدول","أفقي","عمودي"],settlementLayout=>patch({settlementLayout}))}
+    {button("تحرير تصميم التسديد",()=>openReceiptEditor())}
+    {!d.settlementDesign&&list("نمط العرض",d.settlementLayout,["داخل الجدول","أفقي","عمودي"],settlementLayout=>patch({settlementLayout}))}
     {list("مكان العرض",d.settlementRepeat,["بعد كل تسديد","نهاية الكشف","بعد كل تسديد ونهاية الكشف"],settlementRepeat=>patch({settlementRepeat}))}
    </>}
    <small>تنسيق للطباعة والمعاينة فقط، لا يغيّر التسديدات أو الأرصدة.</small>
   </>
  }
  if(n===9&&sub==="بيانات التسديدات الظاهرة"){
-  const active=selectedSettlementFields(d.settlementFields);
+  const active=d.settlementDesign?.fields.map(f=>f.key)||selectedSettlementFields(d.settlementFields);
   return d.settlementDisplay?<>
     {settlementFields.map(k=>toggle(k,active.includes(k),v=>{
       const next=v?[...active,k]:active.filter(x=>x!==k);
       if(!next.length){status("اختر معلومة واحدة على الأقل");return}
-      patch({settlementFields:next.join("|")})
+      if(d.settlementDesign)changeReceipt(toggleReceiptField(d.settlementDesign,k,v,d));else patch({settlementFields:next.join("|")})
     }))}
   </>:<small>فعّل عرض التسديدات أولاً.</small>
  }
  if(n===9&&sub==="تنسيق عرض التسديدات"){
-  return d.settlementDisplay?<>
+  return d.settlementDisplay?d.settlementDesign?<>{button("تحرير تصميم التسديد",()=>openReceiptEditor())}<small>اضغط عنواناً أو قيمة في الورقة لتنسيقهما مباشرة.</small></>:<>
+    {button("تحرير تصميم التسديد",()=>openReceiptEditor())}
     {dc("خلفية التسديد","settlementBg")}{dc("لون النص","settlementColor")}{dc("لون الحدود","settlementBorder")}
     {<InvoiceFontPicker title="خط التسديد" value={d.settlementFont} change={settlementFont=>patch({settlementFont})}/>}
     {num("حجم الخط",d.settlementSize,settlementSize=>patch({settlementSize}),6,30,1)}
@@ -556,7 +565,7 @@ export default function Studio({kind,settings,account,initial,documents,docId,cl
  const picked=d.blocks.filter(a=>ids.includes(a.id));
  const contextTabs=isTable&&picked.length===1?["تصميم الجدول","تخطيط الجدول"]:picked.length===1&&selected&&["text","field"].includes(selected.type)?[...contexts(selected,1),"تنسيق مربع النص"]:contexts(selected,picked.length),context=contextTabs.includes(tool)?tool:contextTabs[0];
  const contextual=panel==="context"&&!!context;
- const activeTab=panel==="zones"?zone||zones[1]:contextual?context:panel==="all"?"":tab;
+ const activeTab=receiptSelection?"تنسيق التسديد":panel==="zones"?zone||zones[1]:contextual?context:panel==="all"?"":tab;
  const textOnly=picked.length>0&&picked.every(a=>a.type==="text"||a.type==="field");
  function paste(items:Block[]){
   if(!items.length)return;
@@ -595,6 +604,7 @@ export default function Studio({kind,settings,account,initial,documents,docId,cl
   return ()=>{document.removeEventListener("copy",copy);document.removeEventListener("cut",copy);document.removeEventListener("paste",receive)}
  });
  function dismiss(){
+  setReceiptSelection(null);
   write("");
   setMode("");setSectionName("");select([]);multiple(false);setTool("");setPanel("detail");focusGroup("");showTable(false)
  }
@@ -891,6 +901,7 @@ export default function Studio({kind,settings,account,initial,documents,docId,cl
   return {...b,zone:target,placement:"flow",x:0,y:0,page:1}
  }
  function enterZone(z:Zone){
+  setReceiptSelection(null);
   const next=enableZones(d);
   if(!d.sections){
    try{plan(next,doc,settings);change(next)}catch(e){status(String(e));return}
@@ -930,7 +941,142 @@ export default function Studio({kind,settings,account,initial,documents,docId,cl
    </>)}</>}
   </Rail>
  }
+ function changeReceipt(r:ReceiptDesign){
+  const next=normalizeReceiptDesign(r,d)!;
+  patch({settlementDesign:next,settlementFields:next.fields.map(f=>f.key).join("|")});
+ }
+ function openReceiptEditor(hit:ReceiptSelection={part:"background"}){
+  if(!d.settlementDesign)changeReceipt(defaultReceiptDesign(d));
+  select([]);setZone(null);write("");multiple(false);setSectionName("");focusGroup("");setPanel("detail");
+  main("التسديدات والأقساط");setReceiptSelection(hit);setReceiptTab(hit.field?"تنسيق المحدد":"التخطيط");expand(true);view(false);
+ }
+ function receiptTools(){
+  const r=d.settlementDesign||defaultReceiptDesign(d),hit=receiptSelection||{part:"background"};
+  const f=r.fields.find(f=>f.key===hit.field),part=hit.part==="label"?"label":"value",style=f?.[part==="label"?"labelStyle":"valueStyle"];
+  const change=(v:Partial<ReceiptDesign>)=>changeReceipt({...r,...v});
+  const chooseField=(k:SettlementField,part:ReceiptPart="value")=>{setReceiptSelection({field:k,part,instance:receiptSelection?.instance});setReceiptTab("تنسيق المحدد")};
+  const fieldPatch=(v:Partial<NonNullable<typeof f>>)=>{if(f)change({fields:r.fields.map(a=>a.key===f.key?{...a,...v}:a)})};
+  const partPatch=(v:Partial<ReceiptText>)=>{if(f)changeReceipt(editReceiptText(r,f.key,part,v))};
+  const paintColor=(label:string,value:string,fn:(v:string)=>void)=><LedgerColorPicker label={label} value={value} defaultColor="" gradients={false} onChange={fn} preview={v=>{if(v===null){tryTint(null);return}samplingColor.current=true;try{fn(v)}finally{samplingColor.current=false}}}/>;
+  const alignLabels=["يمين","وسط","يسار"],aligns=["right","center","left"] as const;
+  const tabs=["البيانات","التخطيط","تنسيق المحدد","الخلفية والحدود"];
+  let content:React.ReactNode;
+  if(receiptTab==="البيانات")content=<>
+    {group("الحقول الظاهرة",settlementFields.map(k=>toggle(k,r.fields.some(a=>a.key===k),v=>{
+      const next=toggleReceiptField(r,k,v,d);if(next===r){status("اختر معلومة واحدة على الأقل");return}
+      changeReceipt(next);if(!v&&hit.field===k)setReceiptSelection({part:"background"})
+    })))}
+    {group("الترتيب",r.fields.map((a,i)=><div key={a.key} className="receipt-order-line">
+      <button type="button" onClick={()=>chooseField(a.key)}>{i+1}. {a.label||a.key}</button>
+      <button type="button" aria-label={"تقديم "+a.key} disabled={i===0} onClick={()=>changeReceipt(reorderReceipt(r,a.key,-1))}>↑</button>
+      <button type="button" aria-label={"تأخير "+a.key} disabled={i===r.fields.length-1} onClick={()=>changeReceipt(reorderReceipt(r,a.key,1))}>↓</button>
+    </div>))}
+  </>;
+  else if(receiptTab==="التخطيط")content=<>
+    {group("طريقة العرض",<>{button("نمط كشف مختصر",()=>{
+        const keys=["المتبقي قبل التسديد","المسدّد","المتبقي بعد التسديد"] as const;
+        const fields=keys.map((k,i)=>{
+         const f=receiptField(k,i,d);
+         return {...f,label:i===0?"المجموع قبل التسديد":i===1?"التسديد":"المتبقي",
+          labelStyle:{...f.labelStyle,size:12,edges:i===2?"أعلى":"تلقائي"},
+          valueStyle:{...f.valueStyle,size:13,align:"right" as const,edges:i===2?"أعلى":"تلقائي"}}
+        });
+        changeReceipt({...r,mode:"جدول عمودي",fields,hiddenFields:[],showLabels:true,width:100,align:"right",labelWidth:35,rowHeight:6,bg:"#dff6ef",lineColor:"#168776",outer:false,horizontal:false,vertical:false,radius:1.5,padding:1.5,gap:1,image:"",shape:"مستطيل"});
+        setReceiptSelection({part:"background"})
+      })}
+      {list("نمط التصميم",r.mode,[...receiptModes],v=>change({mode:v as ReceiptMode}))}
+      {toggle("إظهار رؤوس الحقول",r.showLabels,v=>{change({showLabels:v});if(!v&&hit.part==="label")setReceiptSelection({field:hit.field,part:"value"})})}
+      {list("مكان العرض",d.settlementRepeat,["بعد كل تسديد","نهاية الكشف","بعد كل تسديد ونهاية الكشف"],settlementRepeat=>patch({settlementRepeat}))}</>)}
+    {group("المقاسات",<>{num("عرض الشريط %",r.width,v=>change({width:v}),30,100,1)}
+      {list("محاذاة الشريط",alignLabels[aligns.indexOf(r.align)],alignLabels,v=>change({align:aligns[alignLabels.indexOf(v)]}))}
+      {r.mode==="جدول عمودي"&&<>{num("عرض عمود العناوين %",r.labelWidth,v=>change({labelWidth:v}),8,92,1)}{list("مكان عمود القيم",r.valueFirst?"يمين":"يسار",["يمين","يسار"],v=>change({valueFirst:v==="يمين"}))}</>}
+      {r.mode!=="تصميم حر"&&r.mode!=="جدول عمودي"&&num("الأعمدة في السطر",r.columns,v=>change({columns:v}),1,6,1)}
+      {r.mode==="تصميم حر"?num("ارتفاع التصميم mm",r.height,v=>change({height:v}),5,250,1):num("ارتفاع الصف mm",r.rowHeight,v=>change({rowHeight:v}),2,100,.5)}
+      {num("الحشوة mm",r.padding,v=>change({padding:v}),0,8,.5)}{num("التباعد mm",r.gap,v=>change({gap:v}),0,8,.5)}</>)}
+    {group("تحديد عنصر",r.fields.map(a=>button(a.label||a.key,()=>chooseField(a.key),a.key===hit.field)))}
+  </>;
+  else if(receiptTab==="تنسيق المحدد")content=f&&style?<>
+    {group("العنصر المحدد",<>{list("الحقل",f.key,r.fields.map(a=>a.key),v=>chooseField(v as SettlementField,part))}
+      {button("العنوان",()=>chooseField(f.key,"label"),part==="label",!r.showLabels)}
+      {button("القيمة",()=>chooseField(f.key,"value"),part==="value")}
+      {part==="label"&&<label>اسم العنوان<input aria-label="اسم عنوان التسديد" value={f.label} onChange={e=>fieldPatch({label:e.target.value})}/></label>}
+      {button("إخفاء الحقل",()=>{if(r.fields.length===1){status("اختر معلومة واحدة على الأقل");return}changeReceipt(toggleReceiptField(r,f.key,false,d));setReceiptSelection({part:"background"})})}</>)}
+    {group("الخط",<><InvoiceFontPicker title="خط المحدد" value={style.font} change={font=>partPatch({font})}/>
+      {num("حجم خط المحدد",style.size,size=>partPatch({size}),4,40,1)}
+      {toggle("غامق",style.bold,bold=>partPatch({bold}))}{toggle("مائل",style.italic,italic=>partPatch({italic}))}
+      {toggle("تسطير",style.underline,underline=>partPatch({underline}))}
+      {paintColor("لون نص المحدد",style.color,color=>partPatch({color}))}{paintColor("خلفية المحدد",style.bg,bg=>partPatch({bg}))}
+      {list("محاذاة المحدد",alignLabels[aligns.indexOf(style.align)],alignLabels,v=>partPatch({align:aligns[alignLabels.indexOf(v)]}))}</>)}
+    {group("حدود المحدد",<>{button("تلقائي",()=>partPatch({edges:"تلقائي"}),style.edges==="تلقائي")}{button("بدون حدود",()=>partPatch({edges:"بدون"}),style.edges==="بدون")}
+      {["أعلى","أسفل","يمين","يسار"].map(edge=>toggle(edge,style.edges.split(" ").includes(edge),v=>{
+       const current=style.edges.split(" ").filter(x=>["أعلى","أسفل","يمين","يسار"].includes(x));
+       partPatch({edges:(v?[...current,edge]:current.filter(x=>x!==edge)).join(" ")||"بدون"})
+      }))}</>)}
+    {group("الحجم والموقع",r.mode==="تصميم حر"?<>
+      {num("الموقع من اليسار %",style.x,x=>partPatch({x}),0,100-style.w,1)}
+      {num("الموقع من الأعلى mm",style.y,y=>partPatch({y}),0,250,1)}
+      {num("عرض المحدد %",style.w,w=>partPatch({w}),4,100,1)}
+      {num("ارتفاع المحدد mm",style.h,h=>partPatch({h}),2,150,1)}
+      <small>اسحب المقبض الأزرق للتحريك أو تغيير العرض.</small>
+    </>:<>
+      {r.mode==="جدول عمودي"?num("عرض عمود العناوين %",r.labelWidth,v=>change({labelWidth:v}),8,92,1):num("وزن عرض هذا العمود",f.weight,weight=>fieldPatch({weight}),.15,12,.25)}
+      {r.mode!=="جدول عمودي"&&part==="label"?num("ارتفاع رأس الحقل mm",f.labelHeight,labelHeight=>fieldPatch({labelHeight}),0,100,.5):num("ارتفاع صف الحقل mm",f.rowHeight,rowHeight=>fieldPatch({rowHeight}),0,100,.5)}
+      {button("تقديم",()=>changeReceipt(reorderReceipt(r,f.key,-1)),false,r.fields[0].key===f.key)}
+      {button("تأخير",()=>changeReceipt(reorderReceipt(r,f.key,1)),false,r.fields.at(-1)?.key===f.key)}
+    </>)}
+  </>:group("اختر عنواناً أو قيمة",r.fields.map(a=>button(a.label||a.key,()=>chooseField(a.key))));
+  else content=<>
+    {group("خلفية الشريط",<>{paintColor("لون الخلفية",r.bg,bg=>change({bg}))}
+      {list("الشكل",r.shape,["مستطيل","بيضاوي"],v=>change({shape:v as ReceiptDesign["shape"]}))}
+      {num("استدارة الزوايا",r.radius,radius=>change({radius}),0,15,.5)}
+      {upload("إدراج صورة خلفية",image=>change({image}))}
+      {r.image&&<>{list("طريقة عرض الصورة",r.imageFit,["احتواء","تمديد"],v=>change({imageFit:v as ReceiptDesign["imageFit"]}))}{button("إزالة الصورة",()=>change({image:""}))}</>}</>)}
+    {group("الحدود",<>{toggle("الإطار الخارجي",r.outer,outer=>change({outer}))}
+      {toggle("الخطوط الأفقية",r.horizontal,horizontal=>change({horizontal}))}
+      {toggle("الخطوط العمودية",r.vertical,vertical=>change({vertical}))}
+      {paintColor("لون الحدود",r.lineColor,lineColor=>change({lineColor}))}{num("سماكة الحدود",r.lineWidth,lineWidth=>change({lineWidth}),.1,3,.1)}</>)}
+  </>;
+  return <div className="receipt-designer-tools">
+    <div className="receipt-selection-bar"><strong>{f?(part==="label"?"عنوان: ":"قيمة: ")+f.label:"تصميم شريط التسديد"}</strong><small>يتكرر هذا التصميم عند كل تسديد</small><button type="button" onClick={dismiss} aria-label="إنهاء تنسيق التسديد"><X size={16}/></button></div>
+    <Rail label="أدوات التسديد" variant="ps-secondary" active={receiptTab}>{tabs.map(name=><button key={name} type="button" aria-pressed={name===receiptTab} onClick={()=>setReceiptTab(name)}>{name}</button>)}</Rail>
+    <Rail label="تنسيق شريط التسديد" variant="ps-body ps-office ps-emerald" key={receiptTab}>{content}</Rail>
+  </div>;
+ }
+ function startReceiptDrag(e:React.PointerEvent<HTMLButtonElement>,q:Box,action:"move"|"width"|"height",groupBox:Box){
+  const r=d.settlementDesign,hit=q.receipt,field=r?.fields.find(f=>f.key===hit?.field);
+  if(!r||!hit||!field||!paper||hit.part==="background")return;
+  const element=e.currentTarget.closest(".ps-paper")?.getBoundingClientRect();
+  if(!element)return;
+  e.stopPropagation();e.preventDefault();e.currentTarget.setPointerCapture(e.pointerId);
+  const part=hit.part,style=part==="label"?field.labelStyle:field.valueStyle;
+  const inner=groupBox.w-2*Math.min(r.padding,groupBox.w/8);
+  const make=(px:number,py:number):ReceiptDesign=>{
+   const dx=px*paper.width/element.width,dy=py*paper.height/element.height;
+   if(r.mode==="تصميم حر")return editReceiptText(r,field.key,part,action==="move"?{x:style.x+dx*100/inner,y:style.y+dy}:action==="width"?{w:style.w+dx*100/inner}:{h:style.h+dy});
+   if(action==="height")return {...r,fields:r.fields.map(f=>f.key===field.key?{...f,[r.mode!=="جدول عمودي"&&part==="label"?"labelHeight":"rowHeight"]:Math.max(2,Math.min(100,q.h+dy))}:f)};
+   if(r.mode==="جدول عمودي")return {...r,labelWidth:Math.max(8,Math.min(92,r.labelWidth+(r.valueFirst?1:-1)*dx*100/inner))};
+   // Resize only the selected column by changing its weight, leaving other columns
+   // and the total width intact. The handle sits at its physical left edge.
+   const peers=paper.boxes.filter(c=>c.receipt?.instance===hit.instance&&c.receipt?.part===part&&c.y===q.y&&c.receipt.field);
+   const total=peers.reduce((n,c)=>n+c.w,0),other=peers.filter(c=>c.receipt?.field!==field.key).reduce((n,c)=>n+(r.fields.find(f=>f.key===c.receipt?.field)?.weight||0),0);
+   if(other<=0||total<=0)return r;
+   const target=Math.max(total*.06,Math.min(total*.94,q.w-dx));
+   return {...r,fields:r.fields.map(f=>f.key===field.key?{...f,weight:Math.max(.15,Math.min(12,target*other/(total-target)))}:f)};
+  };
+  receiptDrag.current={pointer:e.pointerId,startX:e.clientX,startY:e.clientY,next:r,make};
+ }
+ function moveReceiptDrag(e:React.PointerEvent<HTMLButtonElement>){
+  const drag=receiptDrag.current;if(!drag||drag.pointer!==e.pointerId)return;
+  e.stopPropagation();drag.next=drag.make(e.clientX-drag.startX,e.clientY-drag.startY);
+  tryTint({...d,settlementDesign:drag.next});
+ }
+ function finishReceiptDrag(e:React.PointerEvent<HTMLButtonElement>,cancel=false){
+  const drag=receiptDrag.current;if(!drag||drag.pointer!==e.pointerId)return;
+  e.stopPropagation();receiptDrag.current=null;tryTint(null);
+  if(!cancel&&Math.hypot(e.clientX-drag.startX,e.clientY-drag.startY)>2)changeReceipt(drag.make(e.clientX-drag.startX,e.clientY-drag.startY));
+ }
  function visibleRibbon(){
+  if(receiptSelection)return receiptTools();
   if(panel==="zones")return zoneRibbon();
   const body=ribbon();
   const sections=new Map<string,React.ReactNode>();
@@ -1146,6 +1292,7 @@ export default function Studio({kind,settings,account,initial,documents,docId,cl
      return <button key={name} aria-pressed={activeTab===name} onClick={()=>{board.current?.querySelector?.(".ps-office .ps-track")?.scrollTo?.(0,0);nav(name)}}><Icon/>{({"التنسيق":"الرئيسية","إعداد الصفحة":"الصفحة","التصميم والسمات":"تصميم","العرض والمعاينة":"عرض","الطباعة والتصدير":"طباعة","التسديدات والأقساط":"التسديدات والأقساط"} as Record<string,string>)[name]||labelOf(name)}</button>
     })}
     {zone&&<button className="ps-contextual" aria-pressed={panel==="zones"} onClick={()=>enterZone(zone)}>{zone}</button>}
+    {receiptSelection&&<button className="ps-contextual" aria-pressed={true} onClick={()=>expand(true)}><Paintbrush/>تنسيق التسديد</button>}
     {contextTabs.map(name=><button key={name} className="ps-contextual" aria-pressed={activeTab===name} onClick={()=>{setMode("");setSectionName("");setTool(name);setPanel("context");expand(true);board.current?.querySelector?.(".ps-office .ps-track")?.scrollTo?.(0,0)}}><Paintbrush/>{name}</button>)}
    </Rail>
    <button aria-label={open?"طي الأدوات":"فتح الأدوات"} aria-expanded={open} onClick={()=>{setMode("");expand(!open)}}>{open?<ChevronUp/>:<ChevronDown/>}</button>
@@ -1192,7 +1339,13 @@ export default function Studio({kind,settings,account,initial,documents,docId,cl
  {d.blocks.length===0&&<button className="ps-empty" onClick={()=>{nav("إدراج")}}><Plus/> إضافة أول عنصر</button>}
  {safe&&<div className="ps-guide" style={{top:d.top/paper.height*100+"%",bottom:d.bottom/paper.height*100+"%",left:d.left/width*100+"%",right:d.right/width*100+"%"}}/>}
  {snap&&<div className="ps-grid" style={{backgroundSize:200/width+"% "+200/paper.height+"%"}}/>}
- {paper.boxes.map(({b,x,y,w,h,index,pos:slot,row:line},i)=>{
+ {paper.boxes.map((q,i)=>{
+   const {b,x,y,w,h,index,pos:slot,row:line,receipt}=q;
+   if(receipt){
+     const selectedPart=!!receiptSelection&&receiptSelection.part===receipt.part&&receiptSelection.field===receipt.field;
+     const style={top:y/paper.height*100+"%",left:x/width*100+"%",width:w/width*100+"%",height:h/paper.height*100+"%"};
+     return <button key={i} type="button" data-receipt-part={receipt.part} data-receipt-field={receipt.field||""} aria-label={receipt.field?(receipt.part==="label"?"عنوان ":"قيمة ")+receipt.field:"تحرير تصميم التسديد"} className={"ps-hit "+(selectedPart?"ps-receipt-picked":"")} style={style} onClick={e=>{e.stopPropagation();openReceiptEditor({part:receipt.part,field:receipt.field,instance:receipt.instance})}}/>
+   }
    const a=d.blocks.find((a:Block)=>a.id===b.id);if(!a)return null;
    if(a.type==="text"&&writing===a.id&&ids.includes(a.id)&&!a.locked)return <textarea key={a.id} autoFocus aria-label="تحرير النص مباشرة" defaultValue={a.text} dir={a.dir==="ltr"?"ltr":"rtl"}
     style={{position:"absolute",zIndex:8,top:y/paper.height*100+"%",left:x/width*100+"%",width:w/width*100+"%",height:h/paper.height*100+"%",minHeight:44,fontSize:16,fontFamily:a.font||d.font,color:"#17283a",background:"white",border:"2px solid #2563eb",userSelect:"text"}}
@@ -1208,6 +1361,22 @@ export default function Studio({kind,settings,account,initial,documents,docId,cl
    onPointerUp={()=>{cancelHold();if(suppress.current)setTimeout(()=>suppress.current=false,250)}} onClick={()=>{if(!suppress.current){if(on&&!multi&&!a.locked&&a.type==="text")write(a.id);else choose(a,index,line)}}}/>
    </React.Fragment>
  })}
+ {receiptSelection?.field&&d.settlementDesign&&(()=>{
+   const matches=paper.boxes.filter(v=>v.receipt?.field===receiptSelection.field&&v.receipt.part===receiptSelection.part);
+   const q=matches.find(v=>v.receipt?.instance===receiptSelection.instance)||matches[0];
+   if(!q)return null;
+   const band=paper.boxes.find(v=>v.receipt?.instance===q.receipt?.instance&&v.receipt?.part==="background"&&v.b.type!=="image");
+   if(!band)return null;
+   const free=d.settlementDesign.mode==="تصميم حر",vertical=d.settlementDesign.mode==="جدول عمودي";
+   const handle=(action:"move"|"width"|"height",px:number,py:number,label:string)=><button key={action} type="button" className={"receipt-handle receipt-"+action} aria-label={label} style={{left:px/width*100+"%",top:py/paper.height*100+"%"}} onClick={e=>e.stopPropagation()}
+     onPointerDown={e=>startReceiptDrag(e,q,action,band)} onPointerMove={moveReceiptDrag} onPointerUp={e=>finishReceiptDrag(e)} onPointerCancel={e=>finishReceiptDrag(e,true)}>{action==="move"?<Move size={14}/>:action==="width"?"↔":"↕"}</button>;
+   const widthAtRight=free||vertical&&(d.settlementDesign.valueFirst?q.receipt?.part==="label":q.receipt?.part==="value");
+   // Keep the two grips on opposite edges, otherwise a compact mobile row's
+   // height grip can cover the width grip and intercept the drag.
+   return <>{free&&handle("move",q.x+q.w/2,Math.max(0,q.y-5),"تحريك حقل التسديد")}
+   {(free||!vertical||d.settlementDesign.showLabels)&&handle("width",widthAtRight?q.x+q.w:q.x,q.y+q.h/2,"تغيير عرض حقل التسديد")}
+   {handle("height",widthAtRight?q.x+Math.min(q.w/5,4):q.x+q.w-Math.min(q.w/5,4),q.y+q.h,"تغيير ارتفاع حقل التسديد")}</>
+ })()}
  {selected&&box&&!multi&&(!isTable||ids.length>1)&&!["تنسيق الخلية","تنسيق الصف","تنسيق العمود"].includes(contextual?context:"")&&<div className="ps-outline" style={{left:100*box.x/width+"%",top:100*box.y/paper.height+"%",width:100*box.w/width+"%",height:100*box.h/paper.height+"%",transform:"rotate("+(ids.length===1?selected.angle:0)+"deg)"}}>
   <button className="ps-move" aria-label="تحريك المحدد" onPointerDown={e=>drag(e,d.blocks.find(a=>a.id===current[0])!)}><Move/></button>
   {ids.length===1&&!isTable&&<>

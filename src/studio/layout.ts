@@ -1,9 +1,10 @@
+import {type ReceiptDesign,type ReceiptText,type ReceiptSelection} from "./receiptDesign";
 import {settlementTimeline,selectedSettlementFields,type PaymentDisplay} from "./settlementPresentation";
 import {areaOf,matches,zones,numberSpace} from "./zones";
 import type { SystemSettings } from "../types";
 import {sample,dimensions,values,column,type Block,type Design,type Doc,type Cell,type DataTable} from "./model";
 
-export type Box={b:Block;x:number;y:number;w:number;h:number;lines:string[];endPos?:number;endRow?:number;pos?:number;last?:number;lastCol?:number;head?:boolean;index?:number;row?:number};
+export type Box={receipt?:ReceiptSelection & {instance:string};b:Block;x:number;y:number;w:number;h:number;lines:string[];endPos?:number;endRow?:number;pos?:number;last?:number;lastCol?:number;head?:boolean;index?:number;row?:number};
 export type Paper={width:number;height:number;boxes:Box[];headEnd?:number;footStart?:number};
 export const tables=["table","plan","payments","custom","totals"];
 export function source(b:Block,doc:Doc):DataTable{
@@ -68,7 +69,7 @@ export function tableEnds(pages:Paper[]){
  const ends=new Map<string,{page:number;top:number;bottom:number}>();
  pages.forEach((p,i)=>{
   for(const q of p.boxes){
-   if(q.b.type!=="table"||areaOf(q.b)!==zones[1])continue;
+   if((q.b.type!=="table"&&!q.receipt)||areaOf(q.b)!==zones[1])continue;
    const last=ends.get(q.b.id);
    if(!last||last.page!==i+1)ends.set(q.b.id,{page:i+1,top:q.y,bottom:q.y+q.h});
    else {last.bottom=Math.max(last.bottom,q.y+q.h);last.top=Math.min(last.top,q.y)}
@@ -88,7 +89,7 @@ type LayoutDesign=Design & {__settlementTable?:string|null};
 export function layout(d:LayoutDesign,doc:Doc,s:SystemSettings,ctx:Measure){
  if(d.__settlementTable===undefined){
   const mapped=invoiceColumns(d.invoiceSchema,doc),fields=values(doc,s);
-  const picked=d.settlementDisplay&&doc.settlementTimeline&&selectedSettlementFields(d.settlementFields).length?d.blocks.find(b=>b.type==="table"&&!b.hidden&&areaOf(b)===zones[1]&&source(b,mapped).headers.some((_,j)=>!b.columns[j]?.hidden)&&
+  const picked=d.settlementDisplay&&doc.settlementTimeline&&(d.settlementDesign?.fields.length||selectedSettlementFields(d.settlementFields).length)?d.blocks.find(b=>b.type==="table"&&!b.hidden&&areaOf(b)===zones[1]&&source(b,mapped).headers.some((_,j)=>!b.columns[j]?.hidden)&&
    ({"دائماً":true,"عند الخصم":!!fields["الخصم"],"عند وجود دين":Number(fields["المتبقي"])>0,"عند السداد الكامل":fields["المتبقي"]===0,"عند التقسيط":!!doc.plan?.rows.length,"عند وجود تسديد":!!doc.payments?.rows.length}[b.condition]??true)):undefined;
   d={...d,__settlementTable:picked?.id??null,blocks:picked?d.blocks.filter(b=>b.type!=="payments"):d.blocks};
  }
@@ -146,7 +147,7 @@ function flow(d:LayoutDesign,doc:Doc,s:SystemSettings,ctx:Measure,limits?:Limits
   page={width,height,boxes:[],headEnd:top,footStart:bottom};pages.push(page);y=top};
  next();
  const baseEnabled=(b:Block)=>!b.hidden&&({"دائماً":true,"عند الخصم":!!fields["الخصم"],"عند وجود دين":Number(fields["المتبقي"])>0,"عند السداد الكامل":fields["المتبقي"]===0,"عند التقسيط":!!doc.plan?.rows.length,"عند وجود تسديد":!!doc.payments?.rows.length}[b.condition]??true);
- const settlementTarget=d.settlementDisplay&&doc.settlementTimeline&&selectedSettlementFields(d.settlementFields).length?d.blocks.find(b=>b.id===d.__settlementTable&&b.type==="table"&&areaOf(b)===zones[1]&&baseEnabled(b)&&source(b,doc).headers.some((_,j)=>!b.columns[j]?.hidden)):undefined;
+ const settlementTarget=d.settlementDisplay&&doc.settlementTimeline&&(d.settlementDesign?.fields.length||selectedSettlementFields(d.settlementFields).length)?d.blocks.find(b=>b.id===d.__settlementTable&&b.type==="table"&&areaOf(b)===zones[1]&&baseEnabled(b)&&source(b,doc).headers.some((_,j)=>!b.columns[j]?.hidden)):undefined;
  const presentation=settlementTarget&&doc.settlementTimeline?settlementTimeline(doc.settlementTimeline):undefined;
  const enabled=(b:Block)=>baseEnabled(b)&&!(presentation&&b.type==="payments");
  const lines=(b:Block,t:string,w:number)=>{
@@ -224,7 +225,121 @@ function flow(d:LayoutDesign,doc:Doc,s:SystemSettings,ctx:Measure,limits?:Limits
    const each=d.settlementRepeat!=="نهاية الكشف";
    const finish=d.settlementRepeat==="بعد كل تسديد ونهاية الكشف";
    let started=false,headerPage:Paper|undefined;
+   // Measure every label and value separately. The same physical boxes are used by
+   // the Studio, paper view, printer and PDF renderer. No receipt is written here.
+   function designedPayment(r:ReceiptDesign,display:PaymentDisplay,summary:boolean){
+     const visible=r.fields.filter(f=>display.values[f.key]!==undefined);
+     if(!visible.length)return;
+     const bandW=w*r.width/100,bandX=x+(r.align==="right"?w-bandW:r.align==="center"?(w-bandW)/2:0);
+     const pad=Math.min(r.padding,bandW/8),inner=bandW-2*pad;
+     const groupId=summary?"summary":String(display.values["رقم التسديد"]||"receipt");
+     let serial=0;
+     const base:Block={...b,type:"text",text:"",src:"",bg:"",stroke:"",radius:0,angle:0,opacity:1,shadow:false,heading:false,
+      pad:Math.min(1,inner/20),padLeft:-1,padRight:-1,padTop:-1,padBottom:-1,spacing:1.3,paragraph:0,tracking:0,
+      wrap:true,vertical:"middle",dir:"rtl",customCSS:"",edges:"بدون",borderStyle:"متصل",line:r.lineWidth};
+     type Local=Omit<Box,"y"> & {y:number};
+     type Segment={cells:Local[];height:number};
+     const label=(f:typeof visible[number])=>f.label;
+     const val=(f:typeof visible[number])=>typeof display.values[f.key]==="number"?amount(display.values[f.key]!):format(display.values[f.key]!,d);
+     function cell(f:typeof visible[number],part:"label"|"value",style:ReceiptText,left:number,width:number,top=0,minimum=0,edges=""){
+       const border=style.edges==="تلقائي"?edges:style.edges==="بدون"?"":style.edges;
+       const cb:Block={...base,font:style.font,size:style.size,color:style.color,bg:style.bg,align:style.align,bold:style.bold,
+        italic:style.italic,underline:style.underline,stroke:border?r.lineColor:"",edges:border||"بدون"};
+       const ls=lines(cb,part==="label"?label(f):val(f),width);
+       const h=Math.max(minimum,ls.length*fontSize(cb)*cb.spacing+2*cb.pad);
+       return {b:cb,x:left,y:top,w:width,h,lines:ls,receipt:{field:f.key,part,instance:groupId}} satisfies Local
+     }
+     const segments:Segment[]=[];
+     function row(cells:Local[],minimum:number){const height=Math.max(minimum,...cells.map(c=>c.h));segments.push({height,cells:cells.map(c=>({...c,h:height}))})}
+     if(summary){
+       const title:Block={...base,font:r.fields[0].labelStyle.font,size:r.fields[0].labelStyle.size,bold:true,align:"right",color:r.lineColor};
+       const ls=lines(title,"ملخص التسديدات",inner);
+       const h=Math.max(r.rowHeight,ls.length*fontSize(title)*title.spacing+2*title.pad);
+       segments.push({height:h,cells:[{b:title,x:pad,y:0,w:inner,h,lines:ls,receipt:{part:"background",instance:groupId}}]});
+     }
+     if(r.mode==="تصميم حر"){
+       const cells=visible.flatMap(f=>(r.showLabels?["label","value"] as const:["value"] as const).map(part=>{
+         const style=part==="label"?f.labelStyle:f.valueStyle;
+         return cell(f,part,style,pad+inner*style.x/100,inner*style.w/100,style.y,style.h)
+       }));
+       const height=Math.max(r.height,...cells.map(c=>c.y+c.h));
+       if(cells.some((a,i)=>cells.slice(i+1).some(c=>a.x<c.x+c.w-.01&&a.x+a.w>c.x+.01&&a.y<c.y+c.h-.01&&a.y+a.h>c.y+.01)))warnings.add("بعض حقول التسديد في التصميم الحر متداخلة؛ راجع مواقعها وأحجامها.");
+       segments.push({height,cells});
+     }else if(r.mode==="جدول عمودي"){
+       for(const [i,f] of visible.entries()){
+         const lw=r.showLabels?inner*r.labelWidth/100:0,edges=r.horizontal&&i<visible.length-1?"أسفل":"";
+         const cells=[cell(f,"value",f.valueStyle,pad+(r.valueFirst?lw:0),inner-lw,0,0,edges+(r.vertical&&r.showLabels?(edges?" ":"")+(r.valueFirst?"يسار":"يمين"):""))];
+         if(r.showLabels)cells.push(cell(f,"label",f.labelStyle,pad+(r.valueFirst?0:inner-lw),lw,0,0,edges));
+         row(cells,f.rowHeight||r.rowHeight)
+       }
+     }else{
+       // Use fewer columns on narrow paper instead of squeezing text to invisibility.
+       const columns=Math.max(1,Math.min(r.columns,Math.floor(inner/23)||1));
+       for(let at=0;at<visible.length;at+=columns){
+         const chunk=visible.slice(at,at+columns),cards=r.mode==="بطاقات",gap=cards?Math.min(r.gap,inner/12):0;
+         const pool=inner-(chunk.length-1)*gap,total=chunk.reduce((n,f)=>n+f.weight,0);
+         let right=pad+inner;const slots=chunk.map((f,i)=>{
+           const cw=pool*f.weight/total;right-=cw;const slot={f,left:right,cw,edge:r.vertical&&i<chunk.length-1?"يسار":""};right-=gap;return slot
+         });
+         if(cards){
+           const pairs=slots.map(({f,left,cw})=>{
+             const a=r.showLabels?cell(f,"label",f.labelStyle,left,cw,0,f.labelHeight||r.rowHeight):null;
+             const c=cell(f,"value",f.valueStyle,left,cw,a?.h||0,f.rowHeight||r.rowHeight);
+             return {a,c,left,cw}
+           });
+           const head=Math.max(0,...pairs.map(p=>p.a?.h||0)),foot=Math.max(...pairs.map(p=>p.c.h));
+           const height=head+foot;
+           const cells:Local[]=pairs.flatMap(({a,c,left,cw})=>[
+             {b:{...base,type:"rect",bg:"",stroke:r.outer?(r.lineColor||"#00000000"):"#00000000",edges:"يمين يسار أعلى أسفل",radius:Math.min(r.radius,cw/2,height/2)},x:left,w:cw,y:0,h:height,lines:[],receipt:{part:"background",instance:groupId}},
+             ...(a?[{...a,h:head}]:[]),{...c,y:head,h:foot}]);
+           segments.push({height,cells})
+         }else{
+           if(r.showLabels)row(slots.map(({f,left,cw,edge})=>cell(f,"label",f.labelStyle,left,cw,0,0,[edge,r.horizontal?"أسفل":""].filter(Boolean).join(" "))),Math.max(r.rowHeight,...chunk.map(f=>f.labelHeight)));
+           row(slots.map(({f,left,cw,edge})=>cell(f,"value",f.valueStyle,left,cw,0,0,[edge,r.horizontal&&at+columns<visible.length?"أسفل":""].filter(Boolean).join(" "))),Math.max(r.rowHeight,...chunk.map(f=>f.rowHeight)));
+         }
+       }
+     }
+     const capacity=bottom-top-2*pad;
+     function draw(parts:Segment[]){
+       const height=parts.reduce((n,v)=>n+v.height,0)+2*pad;
+       if(y+height>bottom&&y>top)next();
+       if(height>bottom-y+.001)throw Error("تصميم التسديد أكبر من مساحة الورقة؛ قلّل الارتفاع أو اختر جدولاً.");
+       const instance=groupId+"-"+(++serial);
+       const background:Block={...base,type:r.shape==="بيضاوي"?"ellipse":"rect",bg:r.bg,stroke:r.outer?r.lineColor:"#00000000",edges:"يمين يسار أعلى أسفل",radius:Math.min(r.radius,height/2,bandW/2)};
+       page.boxes.push({b:background,lines:[],x:bandX,y,w:bandW,h:height,receipt:{part:"background",instance}});
+       if(r.image)page.boxes.push({b:{...base,type:"image",src:r.image,fit:r.imageFit},lines:[],x:bandX+pad,y:y+pad,w:inner,h:height-2*pad,receipt:{part:"background",instance}});
+       let offset=y+pad;
+       for(const part of parts){
+         for(const q of part.cells)page.boxes.push({...q,x:bandX+q.x,y:offset+q.y,receipt:q.receipt&&{...q.receipt,instance}});
+         offset+=part.height;
+       }
+       y+=height+Math.min(r.gap,Math.max(0,bottom-y-height));
+     }
+     if(segments.reduce((n,v)=>n+v.height,0)<=capacity){draw(segments);return}
+     if(r.mode==="تصميم حر")throw Error("تصميم التسديد الحر طويل جداً لهذه الورقة؛ قلّل أبعاده أو اختر جدولاً.");
+     // Keep each band together when possible. Oversized notes are continued on
+     // successive pages without truncation. For long cards use linear fragments.
+     let batch:Segment[]=[],used=0;
+     for(const segment of segments){
+       if(segment.height>capacity){
+         if(batch.length){draw(batch);batch=[];used=0}
+         const content=segment.cells.filter(q=>q.lines.length);
+         for(const q of content){
+           const step=fontSize(q.b)*q.b.spacing,limit=Math.max(1,Math.floor((capacity-2*q.b.pad)/step));
+           for(let i=0;i<q.lines.length;i+=limit){
+             const ls=q.lines.slice(i,i+limit),h=ls.length*step+2*q.b.pad;
+             draw([{height:h,cells:[{...q,y:0,h,lines:ls}]}])
+           }
+         }
+       }else{
+         if(used+segment.height>capacity&&batch.length){draw(batch);batch=[];used=0}
+         batch.push(segment);used+=segment.height;
+       }
+     }
+     if(batch.length)draw(batch)
+   }
    function displayPayment(display:PaymentDisplay,summary=false){
+     if(d.settlementDesign){designedPayment(d.settlementDesign,display,summary);return}
      const fields=selectedSettlementFields(d.settlementFields).filter(k=>display.values[k]!==undefined);
      if(!fields.length)return;
      const style={...b,align:"center",bold:d.settlementBold,size:Math.max(6,Math.min(30,d.settlementSize)),font:d.settlementFont||b.font,
@@ -238,7 +353,7 @@ function flow(d:LayoutDesign,doc:Doc,s:SystemSettings,ctx:Measure,limits?:Limits
      const chunks=inline?[ [items.join("  •  ")] ]:Array.from({length:Math.ceil(items.length/count)},(_,i)=>items.slice(i*count,(i+1)*count));
      for(const chunk of chunks){
        const cw=(w-gap*(chunk.length-1))/chunk.length;
-       const cells=chunk.map((t,i)=>({b:{...style,radius:inline?0:style.radius,align:inline?"right":"center"},x:x+w-(i+1)*cw-i*gap,w:cw,lines:lines(style,t,cw)}));
+       const cells=chunk.map((t,i)=>({b:{...style,radius:inline?0:style.radius,align:inline?"right":"center"},x:x+w-(i+1)*cw-i*gap,w:cw,lines:lines(style,t,cw),receipt:{part:"background" as const,instance:summary?"summary":String(display.values["رقم التسديد"]||"receipt")}}));
        const step=fontSize(style)*style.spacing;
        const height=Math.max(b.row,...cells.map(q=>q.lines.length*step+2*style.pad));
        if(y+height>bottom&&y>top)next();

@@ -1,3 +1,4 @@
+import {normalizeReceiptDesign} from "./receiptDesign";
 import {design as defaultsForSheet} from "./model";
 import type { PrintTemplate } from "../lib/documentTemplates";
 import type { PrintKind } from "../lib/templatePrintData";
@@ -9,7 +10,7 @@ type Branding = Pick<SystemSettings, "companyName" | "companyPhone" | "companyAd
 export type InvoicePrintSnapshot = { templateId: string; name: string; design: Design; branding: Branding };
 
 export function templateDesign(t:PrintTemplate,k:PrintKind){
- if(t.design)return {...defaultsForSheet(),...t.design,blocks:t.design.blocks.map(a=>({...block(a.type),...a}))};
+ if(t.design){const d={...defaultsForSheet(),...t.design,blocks:t.design.blocks.map(a=>({...block(a.type),...a}))};return {...d,settlementDesign:normalizeReceiptDesign(d.settlementDesign,d)}}
  const d=preset(k,t.color==="green"?"زمرد":t.color==="gray"?"كلاسيكي":"ماستر");
  if(t.title)d.blocks.find(b=>b.heading)!.text=t.title+" {{الرقم}}";
  if(t.footer)d.blocks.at(-1)!.text=t.footer;
