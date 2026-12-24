@@ -6,6 +6,7 @@ import {getInvoiceLedgerTotals} from "../lib/debtLedgerSources";
 import {invoiceName} from "../lib/unifiedInvoices";
 import {customerSources,sheetTotals, sourcePaid, statementPaid,statementAmount,sheetLineAmount} from "../lib/sheetReferences";
 import {normalizeReceiptDesign,type ReceiptDesign} from "./receiptDesign";
+import {invoiceReceiptPositions,recoverReceiptPositions} from "../lib/receiptPosition";
 import {dayTime,selectedSettlementFields,type SettlementTimeline,type ReceiptMovement} from "./settlementPresentation";
 import {allocateInstallmentPayments} from "../components/AccountingInstallmentSchedule";
 
@@ -127,11 +128,15 @@ export function sale(i:Invoice,c?:Customer,products:Product[]|Map<string,Product
  const paid=(i.items||[]).filter(x=>x.isPaymentRow||x.isSeparator&&x.paidAmount);
  const remaining=amount.remaining;
  const x=i.invoiceExtras;
- const receipts:ReceiptMovement[]=x?[...(x.installmentAgreement?.downPayment?[{id:"advance-"+x.installmentAgreement.id,amount:x.installmentAgreement.downPayment,date:x.installmentAgreement.createdAt?.slice(0,10)}]:[]),...(x.installmentPayments||[])]:paid.map((r,k)=>({id:r.id||"receipt-"+k,amount:r.isSeparator?r.paidAmount||0:statementAmount(r),date:r.paidDate,time:r.paidTime,recordedAt:r.createdAt,method:r.paymentMethod||r.method,notes:r.paidNote||r.details}));
+ const legacyPositions=invoiceReceiptPositions(i.items||[]);
+ const receipts:ReceiptMovement[]=x?[...(x.installmentAgreement?.downPayment?[{id:"advance-"+x.installmentAgreement.id,amount:x.installmentAgreement.downPayment,date:x.installmentAgreement.createdAt?.slice(0,10)}]:[]),...recoverReceiptPositions(x.installmentPayments||[],i.items||[]).map(p=>p.ledgerDateUnknown?{...p,date:undefined}:p)]:paid.map((r,k)=>{
+  const id=r.id||"receipt-"+(i.items||[]).indexOf(r);const position=legacyPositions.get(id);
+  return {id,amount:r.isSeparator?r.paidAmount||0:statementAmount(r),date:r.paidDate,time:r.paidTime,recordedAt:r.createdAt,method:r.paymentMethod||r.method,notes:r.paidNote||r.details,...(position?{ledgerAfterRowId:position.after}:{})}
+ });
  const recorded=receipts.filter(p=>!p.cancelledAt).reduce((sum,p)=>sum+p.amount,0);
  if(amount.paid>recorded+.005)receipts.push({id:"historical-"+i.id,amount:amount.paid-recorded});
- const timeline:SettlementTimeline={lines:items.map((r,index)=>({index,amount:statementAmount(r),discount:r.isDiscountRow?Math.abs(statementAmount(r)):0,at:r.createdAt||(!x&&!statement?i.date:undefined)})),receipts,net:amount.sales,paid:amount.paid,discount:discount+(x?Math.max(0,items.reduce((sum,r)=>sum+statementAmount(r),0)-amount.sales):0),
- untimedAdjustment:!!x?.discountValue||items.some(r=>!!r.sheetReference)};
+ const timeline:SettlementTimeline={lines:items.map((r,index)=>({index,id:r.id||"line-"+index,amount:statementAmount(r),discount:r.isDiscountRow?Math.abs(statementAmount(r)):0,at:r.createdAt||(!x&&!statement?i.date:undefined)})),receipts,net:amount.sales,paid:amount.paid,discount:discount+(x?Math.max(0,items.reduce((sum,r)=>sum+statementAmount(r),0)-amount.sales):0),
+ untimedAdjustment:!!x?.discountValue||items.some(r=>r.sheetReference?.placement==="summary")};
  return {settlementTimeline:timeline,lineStyles:items,id:i.id,label:i.invoiceNumber+" · "+i.customerName,title:"فاتورة بيع",party:i.customerName,date:i.date,note:i.notes,reference:i.invoiceNumber,
  extra:{headers:["الوحدة","الباركود","التصنيف","تاريخ التسليم","تاريخ الشراء"],rows:items.map(x=>{const product=Array.isArray(products)?products.find(p=>p.id===x.productId):products.get(x.productId||"");return [x.unit||"",product?.barcode||"",product?.category||"",x.deliveryDate||"",dayTime(x.createdAt||(!i.invoiceExtras&&!statement?i.date:undefined)).day||"غير مسجل"]})},
  headers:["البيان","الكمية","سعر الوحدة","المبلغ"],rows:items.map(x=>[x.details,x.isDiscountRow||x.sheetReference?"":x.quantity,x.isDiscountRow||x.sheetReference?"":x.unitPrice,statementAmount(x)]),
@@ -145,8 +150,8 @@ export function sheetDoc(c:Customer,s:AccountingSheet):Doc{
  const historical=c.accountingSheetPayments?.length?customerSources(c,[]).allocated.get(s.id)||0:0;
  const x=s.invoiceExtras,t=sheetTotals(s.rows,x),paid=sourcePaid(s)+historical,a=x?.installmentAgreement,ps=(x?.installmentPayments||[]).filter(p=>!p.cancelledAt);
  const itemRows=s.rows.filter(r=>!r.isSeparator);
- const receipts:ReceiptMovement[]=[...(a?.downPayment?[{id:"advance-"+a.id,amount:a.downPayment,date:a.createdAt?.slice(0,10)}]:[]),...ps.map(p=>s.printUndatedReceiptIds?.includes(p.id)?{...p,date:undefined}:p),...(historical?[{id:"historical-"+s.id,amount:historical}]:[])];
- const timeline:SettlementTimeline={lines:itemRows.map((r,index)=>({index,amount:sheetLineAmount(r),at:r.createdAt})),receipts,net:t.netTotal,paid,discount:t.discountAmount,untimedAdjustment:!!t.discountAmount||itemRows.some(r=>!!r.sheetReference)};
+ const receipts:ReceiptMovement[]=[...(a?.downPayment?[{id:"advance-"+a.id,amount:a.downPayment,date:a.createdAt?.slice(0,10)}]:[]),...ps.map(p=>p.ledgerDateUnknown||s.printUndatedReceiptIds?.includes(p.id)?{...p,date:undefined}:p),...(historical?[{id:"historical-"+s.id,amount:historical}]:[])];
+ const timeline:SettlementTimeline={lines:itemRows.map((r,index)=>({index,id:r.id||"line-"+index,amount:sheetLineAmount(r),at:r.createdAt})),receipts,net:t.netTotal,paid,discount:t.discountAmount,untimedAdjustment:!!t.discountAmount||itemRows.some(r=>r.sheetReference?.placement==="summary")};
  return {settlementTimeline:timeline,lineStyles:itemRows,id:s.id,title:"فاتورة بيع",label:c.name+" · "+name,reference:name,party:c.name,date:s.createdAt,note:x?.notes,
  extra:{headers:["تاريخ الشراء"],rows:itemRows.map(r=>[dayTime(r.createdAt).day||"غير مسجل"])},
  headers:["البيان","الكمية","الوحدة","السعر","المبلغ"],rows:s.rows.filter(r=>!r.isSeparator).map(r=>[r.details,r.quantity,r.unit||"",r.unitPrice,r.sheetReference?.amount??r.total]),

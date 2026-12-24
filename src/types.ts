@@ -58,6 +58,10 @@ export interface AccountingInvoicePaymentEntry {
   time?: string;
   receivedBy?: string;
   recordedAt?: string;
+  /** The purchase row preceding the receipt in the printed ledger; null means before the first row. */
+  ledgerAfterRowId?: string | null;
+  /** Legacy receipt had no recorded settlement date; a compatibility date is not historical evidence. */
+  ledgerDateUnknown?: boolean;
   cancelledAt?: string;
   revisions?: { at: string; before: string; after: string }[];
   id: string;

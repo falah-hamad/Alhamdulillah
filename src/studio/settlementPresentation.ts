@@ -1,8 +1,8 @@
 // Read-only presentation model. Never posts a sale, receipt, or adjustment.
 export const settlementFields = ["رقم التسديد","تاريخ التسديد","وقت التسديد","طريقة التسديد","مستلم المبلغ","ملاحظات التسديد","مشتريات الفترة","المجموع","الخصم","المتبقي قبل التسديد","المسدّد","المتبقي بعد التسديد"] as const;
 export type SettlementField = typeof settlementFields[number];
-export type LineMovement = {index:number; amount:number; at?:string; discount?:number};
-export type ReceiptMovement = {id:string; amount:number; date?:string; time?:string; recordedAt?:string; cancelledAt?:string; method?:string; receivedBy?:string; notes?:string};
+export type LineMovement = {index:number; id?:string; amount:number; at?:string; discount?:number};
+export type ReceiptMovement = {id:string; amount:number; date?:string; time?:string; recordedAt?:string; ledgerAfterRowId?:string|null; cancelledAt?:string; method?:string; receivedBy?:string; notes?:string};
 export type SettlementTimeline = {lines:LineMovement[]; receipts:ReceiptMovement[]; net:number; paid:number; discount:number; untimedAdjustment?:boolean};
 export type PaymentDisplay = {values:Partial<Record<SettlementField,string|number>>};
 export type TimelineStep = {kind:"item";index:number;amount:number}|{kind:"payment";display:PaymentDisplay};
@@ -21,38 +21,57 @@ export function dayTime(value?:string,time?:string){
  const pad=(n:number)=>String(n).padStart(2,"0");
  return {day:d.getFullYear()+"-"+pad(d.getMonth()+1)+"-"+pad(d.getDate()),time:pad(d.getHours())+":"+pad(d.getMinutes())};
 }
+// Keep the merchandise rows in their saved document order. Each receipt is
+// placed independently, by its explicit anchor first and reliable dates second.
+// One unknown date must never move all other receipts to the bottom.
 export function settlementTimeline(data:SettlementTimeline){
  const receipts=data.receipts.filter(r=>!r.cancelledAt&&Number.isFinite(r.amount)&&r.amount>0);
- // ID de-duplication protects presentation from repeated imported receipt IDs.
- const byId=new Map(receipts.map(r=>[r.id,r]));
- const unique=[...byId.values()];
- const moves=[...data.lines.map(l=>({kind:"item" as const,l,...dayTime(l.at)})),
-  ...unique.map(p=>({kind:"payment" as const,p,...dayTime(p.date,p.time)}))];
- const dayItems=new Map<string,typeof moves>();
- for(const m of moves){const a=dayItems.get(m.day)||[];a.push(m);dayItems.set(m.day,a)}
- const ambiguous=[...dayItems.values()].some(list=>list.some(x=>x.kind==="item")&&list.some(x=>x.kind==="payment")&&
-  list.some(x=>list.some(y=>x.kind!==y.kind&&(!x.time||!y.time||x.time===y.time))));
- const reliableOrder=!ambiguous&&moves.every(m=>m.day);
+ const unique=[...new Map(receipts.map(r=>[r.id,r])).values()];
+ const lineDates=data.lines.map(l=>dayTime(l.at));
+ const ids=new Map(data.lines.flatMap((l,i)=>l.id?[[l.id,i+1] as const]:[]));
+ const positions=unique.map((p,i)=>{
+  const date=dayTime(p.date,p.time), recorded=dayTime(p.recordedAt);
+  const orderDate=date.day?{day:date.day,time:date.time||((recorded.day===date.day)?recorded.time:"")}:recorded;
+  if(p.ledgerAfterRowId===null)return {p,i,date,orderDate,slot:0,low:0,anchored:true};
+  if(p.ledgerAfterRowId!==undefined&&ids.has(p.ledgerAfterRowId))return {p,i,date,orderDate,slot:ids.get(p.ledgerAfterRowId)!,low:ids.get(p.ledgerAfterRowId)!,anchored:true};
+  let low=0,high=data.lines.length;
+  lineDates.forEach((l,k)=>{
+   if(!l.day||!orderDate.day)return;
+   const cmp=l.day.localeCompare(orderDate.day)||(l.time&&orderDate.time?l.time.localeCompare(orderDate.time):0);
+   if(cmp<0)low=Math.max(low,k+1);
+   if(cmp>0)high=Math.min(high,k);
+  });
+  return {p,i,date,orderDate,slot:low===high?low:null,low:low>high?0:low,anchored:false};
+ });
+ const unknown=positions.filter(r=>r.slot===null);
  const gross=data.lines.reduce((n,l)=>n+cents(l.amount),0);
  const received=unique.reduce((n,p)=>n+cents(p.amount),0);
- const exact=reliableOrder&&!data.untimedAdjustment&&gross===cents(data.net)&&received===cents(data.paid);
- const receiptOrder=(a:typeof moves[number],b:typeof moves[number])=>((a.day||"9999")+(a.time||"")).localeCompare((b.day||"9999")+(b.time||""))||
-  (a.kind==="payment"&&b.kind==="payment"?(a.p.recordedAt||"").localeCompare(b.p.recordedAt||""):0);
- const ordered=reliableOrder?[...moves].sort(receiptOrder):[
-  ...moves.filter(m=>m.kind==="item"),
-  ...moves.filter(m=>m.kind==="payment").sort(receiptOrder)];
+ const reconciled=!data.untimedAdjustment&&gross===cents(data.net)&&received===cents(data.paid);
+ const compare=(a:typeof positions[number],b:typeof positions[number])=>{
+  return ((a.orderDate.day||"9999")+a.orderDate.time).localeCompare((b.orderDate.day||"9999")+b.orderDate.time)||a.i-b.i
+ };
+ const bySlot=new Map<number,typeof positions>();
+ for(const p of positions){if(p.slot===null)continue;const list=bySlot.get(p.slot)||[];list.push(p);bySlot.set(p.slot,list)}
  let balance=0,subtotal=0,period=0,discount=0,n=0;
- const steps:TimelineStep[]=ordered.map(m=>{
-  if(m.kind==="item"){const amount=cents(m.l.amount);balance+=amount;const rebate=cents(m.l.discount||0);discount+=rebate;subtotal+=amount+rebate;period+=amount+rebate;return {kind:"item",index:m.l.index,amount:m.l.amount}}
+ const steps:TimelineStep[]=[];
+ function addPayment(m:typeof positions[number],known:boolean,slot:number){
   const before=balance;balance-=cents(m.p.amount);
-  const fields:PaymentDisplay={values:{"رقم التسديد":"تسديد "+(++n),"تاريخ التسديد":m.day||"غير مسجل","وقت التسديد":m.time||"غير مسجل","طريقة التسديد":m.p.method||"غير مسجل","مستلم المبلغ":m.p.receivedBy||"غير مسجل","ملاحظات التسديد":m.p.notes||"—",
-    "مشتريات الفترة":reliableOrder?cash(period):unavailable,"المجموع":reliableOrder?cash(subtotal):unavailable,
-    "الخصم":data.discount===0?0:reliableOrder&&!data.untimedAdjustment?cash(discount):unavailable,"المتبقي قبل التسديد":exact?cash(before):unavailable,
+  const certain=known&&!unknown.some(p=>p.low<=slot);
+  const exact=certain&&reconciled;
+  const fields:PaymentDisplay={values:{"رقم التسديد":"تسديد "+(++n),"تاريخ التسديد":m.date.day||"غير مسجل","وقت التسديد":m.date.time||"غير مسجل","طريقة التسديد":m.p.method||"غير مسجل","مستلم المبلغ":m.p.receivedBy||"غير مسجل","ملاحظات التسديد":m.p.notes||"—",
+    "مشتريات الفترة":certain?cash(period):unavailable,"المجموع":known?cash(subtotal):unavailable,
+    "الخصم":data.discount===0?0:known&&!data.untimedAdjustment?cash(discount):unavailable,"المتبقي قبل التسديد":exact?cash(before):unavailable,
     "المسدّد":m.p.amount,"المتبقي بعد التسديد":exact?cash(balance):unavailable}};
-  period=0;return {kind:"payment",display:fields}
- });
+  period=0;steps.push({kind:"payment",display:fields});
+ }
+ for(let slot=0;slot<=data.lines.length;slot++){
+  if(slot>0){const l=data.lines[slot-1],amount=cents(l.amount),rebate=cents(l.discount||0);balance+=amount;discount+=rebate;subtotal+=amount+rebate;period+=amount+rebate;steps.push({kind:"item",index:l.index,amount:l.amount})}
+  const group=bySlot.get(slot)||[];
+  for(const m of group.sort(group.some(x=>x.anchored)?(a,b)=>a.i-b.i:compare))addPayment(m,true,slot);
+ }
+ for(const m of unknown.sort(compare))addPayment(m,false,data.lines.length);
  const summary:PaymentDisplay={values:{"المجموع":cash(cents(data.net)+cents(data.discount)),"الخصم":data.discount,"المسدّد":data.paid,
   "المتبقي بعد التسديد":cash(cents(data.net)-cents(data.paid))}};
- const warning=unique.length===0?"":!reliableOrder?"بعض تواريخ الحركات أو أوقاتها غير محددة؛ عُرضت التسديدات بعد البنود دون افتراض ترتيب تاريخي.":!exact?"بعض الأرصدة أو الخصومات غير مؤرخة أو غير متطابقة؛ الرصيد التاريخي غير متاح، والإجماليات حسب السجل الحالي.":"";
+ const warning=unique.length===0?"":unknown.length?"بعض التسديدات القديمة لا يتوفر لها موضع مؤكد؛ عُرضت وحدها في النهاية. يمكنك تحديد موضعها من سجل التسديدات دون تغيير مبلغها.":!reconciled?"بعض الأرصدة أو الخصومات غير مؤرخة أو غير متطابقة؛ الرصيد التاريخي غير متاح، والإجماليات حسب السجل الحالي.":"";
  return {steps,summary,warning};
 }

@@ -33,7 +33,7 @@ test("real sheet movements before and after each receipt; excludes cancelled rec
 test("missing dates, same-day ambiguous times, mismatches and global discounts never manufacture historic balances",()=>{
  const base=doc().settlementTimeline!;
  for(const t of [
- {...base,lines:base.lines.map((l,i)=>i?l:{...l,at:undefined})},
+ {...base,lines:base.lines.map((l,i)=>i===1?{...l,at:undefined}:l)},
  {...base,receipts:base.receipts.map(p=>p.id==="pay1"?{...p,date:"2026-12-08"}:p)},
  {...base,paid:71000},
  {...base,discount:1000,net:229500,untimedAdjustment:true},

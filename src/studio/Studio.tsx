@@ -16,6 +16,7 @@ import {bounds,translate,handles,resizeBox,units,contexts,type Rect} from "./geo
 import {Glyph,group,officeTabs,labelOf} from "./Commands";
 import {cellStyle} from "./model";
 import {defaultReceiptDesign,normalizeReceiptDesign,reorderReceipt,toggleReceiptField,editReceiptText,receiptModes,receiptField, type ReceiptDesign,type ReceiptSelection,type ReceiptText,type ReceiptPart,type ReceiptMode} from "./receiptDesign";
+import {receiptPresets,applyReceiptPreset} from "./receiptPresets";
 import {settlementFields,selectedSettlementFields,type SettlementField} from "./settlementPresentation";
 import {Move,RotateCw,Paintbrush} from "lucide-react";
 import {createPortal} from "react-dom";
@@ -56,12 +57,49 @@ export function Sheet({d,settings,page,index,count,live=false,inspect}: {inspect
  },[page,d,settings,index,count,live]);
  return <><canvas aria-hidden="true" ref={ref} style={{width:"100%",height:"100%",display:"block",pointerEvents:"none"}}/><DocumentText d={d} page={page} index={index} count={count} inspect={inspect}/>{err&&<strong className="ps-error">{err}</strong>}</>
 }
+function ReceiptPresetSample({id,design:source,settings}:{id:string;design:Design;settings:SystemSettings}){
+ const preview=React.useMemo(()=>{
+  try{
+   const d={...source,paper:"A5",width:148,height:210,landscape:false,auto:false,top:2,bottom:2,left:3,right:3,
+    sections:false,head:0,footer:0,pageNumbers:false,frame:"بدون",background:"#ffffff",gradient:"",picture:"",watermark:"",waterImage:"",ink:false,gray:false,
+    settlementDisplay:true,settlementRepeat:"بعد كل تسديد",settlementFields:"المتبقي قبل التسديد|المسدّد|المتبقي بعد التسديد",
+    blocks:[{...block("table"),header:false,gap:0,row:5}],currency:false};
+   const r=defaultReceiptDesign(d);r.fields[0].label="المجموع قبل التسديد";
+   d.settlementDesign=applyReceiptPreset(r,id);
+   const example=sample(1);example.settlementTimeline={lines:[{index:0,id:"sample-1",amount:100000,at:"2026-12-01"}],
+     receipts:[{id:"sample-receipt",amount:50000,date:"2026-12-02",ledgerAfterRowId:"sample-1"}],net:100000,paid:50000,discount:0};
+   const result=plan(d,example,settings);
+   const first=result.pages.flatMap(p=>p.boxes).find(q=>q.receipt?.part==="background");
+   if(!first)return null;
+   const parts=result.pages.flatMap(p=>p.boxes).filter(q=>q.receipt?.instance===first.receipt?.instance);
+   const paper:Paper={width:first.w,height:first.h,boxes:parts.map(q=>({...q,x:q.x-first.x,y:q.y-first.y}))};
+   return {d,paper};
+  }catch{return null}
+ },[id,source.font,source.digits,source.decimals,source.separator,settings.currency]);
+ if(!preview)return <span className="receipt-preset-fallback">معاينة النمط</span>;
+ return <div aria-hidden="true" className="receipt-preset-sample" style={{aspectRatio:preview.paper.width+"/"+preview.paper.height}}>
+  <Sheet d={preview.d} page={preview.paper} settings={settings} index={0} count={1}/>
+ </div>
+}
+function ReceiptPresetGallery({d,settings,close,apply}:{d:Design;settings:SystemSettings;close:()=>void;apply:(id:string)=>void}){
+ const ref=useRef<HTMLDialogElement>(null);
+ useEffect(()=>{ref.current?.showModal()},[]);
+ return createPortal(<dialog ref={ref} className="receipt-preset-gallery" dir="rtl" aria-label="أنماط التسديد الجاهزة" onClose={close} onClick={e=>{if(e.target===e.currentTarget)ref.current?.close()}}>
+  <header><div><h2>أنماط التسديد الجاهزة</h2><p>اختر تصميماً ثم عدّل تفاصيله حسب رغبتك.</p></div><button type="button" aria-label="إغلاق الأنماط" onClick={()=>ref.current?.close()}><X size={22}/></button></header>
+  <div className="receipt-preset-grid">{receiptPresets.map(p=><button type="button" key={p.id} aria-label={"تطبيق "+p.name} className="receipt-preset-tile" onClick={()=>{apply(p.id);ref.current?.close()}}>
+    <ReceiptPresetSample id={p.id} design={d} settings={settings}/>
+    <span className="receipt-preset-info"><strong>{p.name}</strong><span>{p.description}</span></span>
+   </button>)}</div>
+  <footer>الأرقام المعروضة أمثلة. اختيار النمط لا يغيّر بيانات التسديد أو الحقول التي اخترتها، ويمكن التراجع عنه.</footer>
+ </dialog>,document.body)
+}
 export default function Studio({kind,settings,account,initial,documents,docId,close,save}:Props){
  const saved=settings.documentTemplates?.print||[],key="master-studio:"+JSON.stringify([account||"local",kind]);
  const [t,setT]=useState(initial),[d,set]=useState<Design>(()=>fitSheet(initial.design?templateDesign(initial,kind):enableZones(templateDesign(initial,kind))));
  const [zone,setZone]=useState<Zone|null>(null);
  const [receiptSelection,setReceiptSelection]=useState<ReceiptSelection|null>(null);
  const [receiptTab,setReceiptTab]=useState("التخطيط");
+ const [receiptGallery,showReceiptGallery]=useState(false);
  const receiptDrag=useRef<{pointer:number;startX:number;startY:number;next:ReceiptDesign;make:(dx:number,dy:number)=>ReceiptDesign}|null>(null);
  const lastTap=useRef({at:0,x:0,y:0});
  const [tab,main]=useState<Tab>("التنسيق"),[sub,section]=useState(initial.id?"الحفظ":"جديد");
@@ -363,6 +401,7 @@ export default function Studio({kind,settings,account,initial,documents,docId,cl
    {d.settlementDisplay&&<>
     {mainTable&&!mainTable.locked&&doc.extra?.headers.includes("تاريخ الشراء")&&toggle("إظهار تاريخ المشتريات",mainTable.only.split("|").includes("تاريخ الشراء"),v=>toggleExtraColumn(mainTable,"تاريخ الشراء",v))}
     {button("تحرير تصميم التسديد",()=>openReceiptEditor())}
+    {button("أنماط جاهزة",()=>showReceiptGallery(true))}
     {!d.settlementDesign&&list("نمط العرض",d.settlementLayout,["داخل الجدول","أفقي","عمودي"],settlementLayout=>patch({settlementLayout}))}
     {list("مكان العرض",d.settlementRepeat,["بعد كل تسديد","نهاية الكشف","بعد كل تسديد ونهاية الكشف"],settlementRepeat=>patch({settlementRepeat}))}
    </>}
@@ -380,7 +419,7 @@ export default function Studio({kind,settings,account,initial,documents,docId,cl
   </>:<small>فعّل عرض التسديدات أولاً.</small>
  }
  if(n===9&&sub==="تنسيق عرض التسديدات"){
-  return d.settlementDisplay?d.settlementDesign?<>{button("تحرير تصميم التسديد",()=>openReceiptEditor())}<small>اضغط عنواناً أو قيمة في الورقة لتنسيقهما مباشرة.</small></>:<>
+  return d.settlementDisplay?d.settlementDesign?<>{button("أنماط جاهزة",()=>showReceiptGallery(true))}{button("تحرير تصميم التسديد",()=>openReceiptEditor())}<small>اضغط عنواناً أو قيمة في الورقة لتنسيقهما مباشرة.</small></>:<>
     {button("تحرير تصميم التسديد",()=>openReceiptEditor())}
     {dc("خلفية التسديد","settlementBg")}{dc("لون النص","settlementColor")}{dc("لون الحدود","settlementBorder")}
     {<InvoiceFontPicker title="خط التسديد" value={d.settlementFont} change={settlementFont=>patch({settlementFont})}/>}
@@ -973,7 +1012,7 @@ export default function Studio({kind,settings,account,initial,documents,docId,cl
     </div>))}
   </>;
   else if(receiptTab==="التخطيط")content=<>
-    {group("طريقة العرض",<>{button("نمط كشف مختصر",()=>{
+    {group("طريقة العرض",<>{button("أنماط جاهزة",()=>showReceiptGallery(true))}{button("نمط كشف مختصر",()=>{
         const keys=["المتبقي قبل التسديد","المسدّد","المتبقي بعد التسديد"] as const;
         const fields=keys.map((k,i)=>{
          const f=receiptField(k,i,d);
@@ -1409,6 +1448,10 @@ export default function Studio({kind,settings,account,initial,documents,docId,cl
  </main>
 
  </div>
+ {receiptGallery&&<ReceiptPresetGallery d={d} settings={settings} close={()=>showReceiptGallery(false)} apply={id=>{
+   changeReceipt(applyReceiptPreset(d.settlementDesign||defaultReceiptDesign(d),id));select([]);setZone(null);multiple(false);
+   setPanel("detail");setReceiptSelection({part:"background"});setReceiptTab("التخطيط");expand(true);view(false);
+ }}/>}
  {confirm&&<div className="ps-shade"><div role="dialog" aria-modal="true"><p>{confirm.msg}</p>{button("متابعة",()=>{ask(null);confirm.fn()})}{button("إلغاء",()=>ask(null))}</div></div>}
  </section>;
  return full?createPortal(screen,document.body):screen

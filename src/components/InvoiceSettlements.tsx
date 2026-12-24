@@ -46,6 +46,7 @@ export function invoiceSummaryRows(total: number, discount: number, summary: Ret
 
 type Props = {
   title: string;
+  ledgerRows?:import("../types").AccountingSheetRow[];
   priorCredit?:number;
   cash: boolean;
   cashWarning: string;
@@ -72,7 +73,7 @@ type Props = {
 };
 
 export function InvoiceSettlements({
-  title,priorCredit=0,method,cashDate,onReceiptFiles,
+  title,ledgerRows,priorCredit=0,method,cashDate,onReceiptFiles,
   cash, cashWarning, saving, dirty, usingSavedTotal, onSave, onCancel, freeMode,
   cancelled, onSaveCash, cashReceiver,
   onMode,
@@ -267,6 +268,7 @@ export function InvoiceSettlements({
         <ReceiptLedger
           actionsOnly={active==="add"}
           title={title}
+          ledgerRows={ledgerRows}
           agreement={agreement}
           fixed={fixed}
           payments={payments}

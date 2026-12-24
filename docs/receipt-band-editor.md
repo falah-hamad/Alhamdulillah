@@ -56,3 +56,14 @@ source isolation; long note on narrow pages. Test the actual browser workflow
 with isolated guest data including resize, save/reopen, invoice default,
 print HTML and PDF text extraction. No signed-in business data is required or
 mutated, and a physical printer is outside this test.
+
+## Ready-made styles
+
+The receipt editor now includes a modal visual gallery of eight styles: emerald
+ledger, professional blue, violet cards, classic gold, ink-friendly, dark,
+soft rose and modern slate. Samples use the existing paper renderer with
+synthetic receipt amounts. Applying a style is one undoable change to the
+existing receipt design; it preserves field selection, field labels and order,
+hidden field cache, and free-layout positions. The actual receipt movements,
+recorded positions, dates, amounts and stock remain untouched. The user can
+still change every style parameter after applying the preset.

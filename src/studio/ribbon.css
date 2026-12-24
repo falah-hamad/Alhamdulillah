@@ -74,3 +74,21 @@
 .ps-editor .ps-paper button.receipt-handle{position:absolute;transform:translate(-50%,-50%);z-index:22;width:24px;height:24px;min-width:24px;min-height:24px;padding:0;display:grid;place-items:center;touch-action:none;border:1px solid #fff;border-radius:5px;background:#1767ce;color:#fff;box-shadow:0 1px 4px #0f376b55;cursor:ew-resize;font-size:15px}
 .ps-editor .ps-paper button.receipt-move{cursor:move}
 .ps-editor .ps-paper button.receipt-height{cursor:ns-resize}
+
+/* Native dialog: presets are real renderer previews, not fixed screenshots. */
+.receipt-preset-gallery{box-sizing:border-box;width:min(94vw,780px);max-height:92dvh;padding:0;border:1px solid #dbe4ee;border-radius:20px;background:#f8fafc;color:#17283a;box-shadow:0 18px 70px #10233845;margin:auto;overflow:auto;font-family:"Noto Sans Arabic",sans-serif}
+.receipt-preset-gallery::backdrop{background:#0d21326b;backdrop-filter:blur(2px)}
+.receipt-preset-gallery header{position:sticky;top:0;z-index:4;display:flex;align-items:flex-start;justify-content:space-between;gap:12px;padding:17px 18px 13px;border-bottom:1px solid #e2e8f0;background:#fff}
+.receipt-preset-gallery h2{font-size:18px;font-weight:800;margin:0;color:#163a5b}
+.receipt-preset-gallery header p{font-size:12px;color:#62758b;margin:4px 0 0}
+.receipt-preset-gallery header button{color:#436077;background:#f1f5f9;padding:8px;border-radius:10px;flex:none}
+.receipt-preset-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;padding:14px 16px}
+.receipt-preset-tile{display:flex;flex-direction:column;align-items:stretch;min-width:0;gap:11px;text-align:right;padding:11px;border:1px solid #dbe4ee;background:#fff;border-radius:13px;box-shadow:0 2px 8px #213a5610;transition:border-color .15s,box-shadow .15s}
+.receipt-preset-tile:hover,.receipt-preset-tile:focus-visible{border-color:#0c8871;box-shadow:0 0 0 2px #0c88712a;outline:none}
+.receipt-preset-sample{position:relative;display:block;overflow:hidden;width:100%;min-height:36px;pointer-events:none;border-radius:3px}
+.receipt-preset-info{display:flex;flex-direction:column;gap:2px}
+.receipt-preset-info strong{font-size:15px;font-weight:800;color:#18344e}
+.receipt-preset-info>span{font-size:11px;color:#60748a;line-height:1.6}
+.receipt-preset-fallback{font-size:12px;background:#eff6ff;padding:15px;text-align:center}
+.receipt-preset-gallery footer{padding:11px 16px;background:#e8f4ef;color:#285e4e;font-size:11px;line-height:1.7;border-top:1px solid #cce4d9}
+@media(max-width:560px){.receipt-preset-grid{grid-template-columns:1fr;padding:12px}.receipt-preset-gallery{width:94vw;max-height:90dvh}.receipt-preset-tile{padding:12px}}

@@ -1,6 +1,7 @@
 import type {Customer,Invoice,AccountingSheet,AccountingInvoicePaymentEntry,InvoiceItem} from "../types";
 import {getCustomerAccountingCategories,flattenAccountingSheets} from "./accountingSheets";
 import {invoiceName,storedSheets} from "./unifiedInvoices";
+import {recoverReceiptPositions} from "./receiptPosition";
 import {statementKey,statementAmount,statementPaid,sheetTotals,sourcePaid} from "./sheetReferences";
 
 export function invoicePaper(i:Invoice):AccountingSheet{
@@ -10,21 +11,22 @@ export function invoicePaper(i:Invoice):AccountingSheet{
   if(!r.isSeparator&&!r.isPaymentRow)return [];
   const amount=Number(r.isSeparator?r.paidAmount:r.total||r.unitPrice)||0;
   const id=r.id||"receipt-"+k;if(amount>0&&!r.paidDate)undated.push(id);
-  return amount>0?[{id,amount,date:r.paidDate||i.date,time:r.paidTime||"",notes:r.paidNote||r.details||""}]:[];
+  return amount>0?[{id,amount,date:r.paidDate||i.date,...(!r.paidDate?{ledgerDateUnknown:true}:{}),time:r.paidTime||"",notes:r.paidNote||r.details||"",...(r.paymentMethod||r.method?{method:r.paymentMethod||r.method}:{}),...(r.createdAt?{recordedAt:r.createdAt}:{})}]:[];
  });
- if(!payments.length&&statementPaid(i)>0){undated.push("paid-"+i.id);payments.push({id:"paid-"+i.id,amount:statementPaid(i),date:i.date})}
+ if(!payments.length&&statementPaid(i)>0){undated.push("paid-"+i.id);payments.push({id:"paid-"+i.id,amount:statementPaid(i),date:i.date,ledgerDateUnknown:true})}
  return {printUndatedReceiptIds:i.invoiceExtras?[]:undated,id:statementKey(i.id),ownerAccountId:i.customerId,name:invoiceName(i.displayName,i.invoiceNumber||"فاتورة"),
   categoryId:i.verticalCategoryId,createdAt:i.date||i.createdAt,printSnapshot:i.printSnapshot,isPinned:i.isPinned,isFavorite:i.isFavorite,
   rows:items.filter(r=>!r.isPaymentRow&&!r.isSeparator&&!r.isRemainingRow).map((r,k)=>{
    const total=statementAmount(r),quantity=Number(r.quantity)||0;
    return {...r,id:r.id||"line-"+k,details:r.details||"",quantity,unit:r.unit||"",total,
     unitPrice:r.singleUnitPrice??(quantity&&r.unitPrice===total?total/quantity:r.unitPrice||0)}
-  }),invoiceExtras:i.invoiceExtras||{notes:i.notes||"",dueDate:i.dueDate||"",installmentPayments:payments}};
+  }),invoiceExtras:i.invoiceExtras?{...i.invoiceExtras,installmentPayments:recoverReceiptPositions(i.invoiceExtras.installmentPayments||[],items)}:{notes:i.notes||"",dueDate:i.dueDate||"",installmentPayments:recoverReceiptPositions(payments,items,true)}};
 }
 export function writePaper(i:Invoice,s:AccountingSheet):Invoice{
  const t=sheetTotals(s.rows,s.invoiceExtras),paid=sourcePaid(s);
  const old=invoicePaper(i);
- const sameReceipts=JSON.stringify(old.invoiceExtras?.installmentPayments)===JSON.stringify(s.invoiceExtras?.installmentPayments)
+ const withoutPosition=(ps:AccountingInvoicePaymentEntry[]|undefined)=>(ps||[]).map(({ledgerAfterRowId,revisions,...entry})=>entry);
+ const sameReceipts=JSON.stringify(withoutPosition(old.invoiceExtras?.installmentPayments))===JSON.stringify(withoutPosition(s.invoiceExtras?.installmentPayments))
   &&old.invoiceExtras?.installmentAgreement?.downPayment===s.invoiceExtras?.installmentAgreement?.downPayment;
  const lines:InvoiceItem[]=s.rows.map(r=>({...r,singleUnitPrice:r.unitPrice}));
  const items:InvoiceItem[]=[];

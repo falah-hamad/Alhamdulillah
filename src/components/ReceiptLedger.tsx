@@ -54,6 +54,7 @@ function columns() {
 }
 type Props = {
   title: string;
+  ledgerRows?:import("../types").AccountingSheetRow[];
   agreement?: Agreement;
   fixed: boolean;
   payments: Payment[];
@@ -74,7 +75,7 @@ const action =
   "flex w-full items-center gap-3 px-3 py-3 text-start font-bold rounded-xl hover:bg-slate-50 [&>svg]:size-5";
 const stamp = (date: string) => new Date(date).toLocaleString("en-GB");
 export function ReceiptLedger({
-  title,
+  title,ledgerRows,
   agreement,
   fixed,
   payments,
@@ -96,6 +97,7 @@ export function ReceiptLedger({
   const [view, setView] = useState("");
   const [notice, setNotice] = useState("");
   const [id, setId] = useState("");
+  const [position,setPosition]=useState("auto");
   const [edit, setEdit] = useState({ amount: "", date: "", time: "", method: "", receivedBy: "", notes: "" });
   const dialog = useRef<HTMLDialogElement>(null);
   const printedRequest=useRef<CashReceiptAction|undefined>(undefined);
@@ -156,6 +158,7 @@ export function ReceiptLedger({
     setId(p.id);
     setView(section);
     setNotice("");
+    setPosition(p.ledgerAfterRowId===undefined?"auto":p.ledgerAfterRowId===null?"start":"row:"+p.ledgerAfterRowId);
     setEdit({
       amount: String(p.amount),
       date: p.date,
@@ -223,6 +226,7 @@ export function ReceiptLedger({
       return;
     }
     const next: Payment = { ...payment, ...edit, amount };
+    if(edit.date!==payment.date)delete next.ledgerDateUnknown;
     if (amount !== payment.amount && payment.installmentAllocations) {
       delete next.installmentAllocations;
       delete next.installmentId;
@@ -513,6 +517,9 @@ export function ReceiptLedger({
                     تعديل التسديد
                   </button>
                 )}
+                {ledgerRows&&!payment.cancelledAt&&<button type="button" className={action} disabled={disabled} onClick={()=>setView("position")}>
+                  <SlidersHorizontal className="text-teal-600"/>موضع التسديد في الكشف
+                </button>}
                 <button type="button" className={action} onClick={() => setView("receipt")}>
                   <Receipt className="text-teal-600" />
                   عرض وصل الاستلام
@@ -546,6 +553,26 @@ export function ReceiptLedger({
                 )}
               </>
             )}
+            {view==="position"&&ledgerRows&&<div className="space-y-3 py-2">
+              <h4 className="font-bold text-slate-900">موضع التسديد في الكشف</h4>
+              <p className="rounded-xl bg-blue-50 p-3 text-xs text-blue-900">حدّد آخر بضاعة أخذها العميل قبل هذا التسديد. هذا يعدّل ترتيب العرض والطباعة فقط، ولا يغيّر مبلغ التسديد أو تاريخه أو المخزون.</p>
+              <label className="block space-y-1">ضع التسديد<select className={field} value={position} onChange={e=>setPosition(e.target.value)}>
+                <option value="auto">حسب التاريخ إذا كان الموضع مؤكداً</option>
+                <option value="start">قبل أول بند</option>
+                {ledgerRows.filter(r=>!r.isSeparator).map((r,i)=><option key={r.id} value={"row:"+r.id}>بعد البند {i+1}: {r.details||"بدون بيان"}</option>)}
+                {position.startsWith("row:")&&!ledgerRows.some(r=>"row:"+r.id===position)&&<option value={position} disabled>الموضع القديم لم يعد موجوداً</option>}
+              </select></label>
+              <button type="button" disabled={disabled||position.startsWith("row:")&&!ledgerRows.some(r=>!r.isSeparator&&"row:"+r.id===position)} className="w-full rounded-xl bg-indigo-700 p-3 font-bold text-white" onClick={()=>{
+                const next=pinned.map(p=>{
+                  if(p.id!==payment.id)return p;
+                  const copy={...p};
+                  if(position==="auto")delete copy.ledgerAfterRowId;else copy.ledgerAfterRowId=position==="start"?null:position.slice(4);
+                  return copy
+                });
+                onUpdate(next);dialog.current?.close();
+              }}>تطبيق الموضع</button>
+              <p className="text-xs text-slate-500">اضغط حفظ التغييرات بعد تطبيق الموضع لتثبيته.</p>
+            </div>}
             {view === "details" && (
               <dl>
                 {current.cells.map((value, i) => (

@@ -16,8 +16,11 @@ export function recordReceiptChanges(
   const removed = previous.filter((p) => !ids.has(p.id)).map((p) => ({ ...p, cancelledAt: at }));
   const installmentPayments = next.map((p) => {
     const old = previous.find((x) => x.id === p.id);
-    if (!old || describe(old) === describe(p)) return p;
-    return { ...p, revisions: [...(old.revisions || []), { at, before: describe(old), after: describe(p) }] };
+    if (!old) return p;
+    const moved=old.ledgerAfterRowId!==p.ledgerAfterRowId;
+    if(describe(old)===describe(p)&&!moved)return p;
+    const placement=(v:Payment)=>v.ledgerAfterRowId===undefined?"حسب التاريخ":v.ledgerAfterRowId===null?"قبل أول بند":"بعد بند "+v.ledgerAfterRowId;
+    return {...p,revisions:[...(old.revisions||[]),{at,before:describe(old)+(moved?" · موضع الكشف: "+placement(old):""),after:describe(p)+(moved?" · موضع الكشف: "+placement(p):"")} ]};
   });
   return {
     ...extras,

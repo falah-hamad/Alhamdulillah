@@ -1,4 +1,5 @@
 import {recordPlanChanges} from "../lib/installmentDetails";
+import {lastPurchasedRow} from "../lib/receiptPosition";
 import type {InstallmentInfo} from "../types";
 import {restoreSplitInstallments} from "../lib/installmentContinuity";
 import {withSettlement,settlementChanged,type SettlementExtras} from "../lib/settlementDraft";
@@ -1411,7 +1412,7 @@ ${folderCustomers
     }
     const previousPayments = accountingInvoiceExtrasDraft.installmentPayments || [];
     const entry: AccountingInvoicePaymentEntry = {
-      recordedAt: new Date().toISOString(), time, receivedBy,
+      recordedAt: new Date().toISOString(), time, receivedBy, ledgerAfterRowId: lastPurchasedRow(activeAccountingSheet?.rows||[]),
       id: "invoice-payment-" + Date.now() + "-" + crypto.getRandomValues(new Uint32Array(1))[0], ...(installmentId ? { installmentId } : {}), amount, date, method, notes,
     };
     const pinned = displayedInstallmentAgreement ? pinPayments(displayedInstallmentAgreement, previousPayments) : previousPayments;
@@ -1443,6 +1444,10 @@ ${folderCustomers
     setIsSavingAccountingInvoiceExtras(true);
     try{
       if(details.settlementMode==="cash")details=settleCash(details,cashNet,at,auth.currentUser?.displayName||"",cashReceipt);
+      const oldIds=new Set((activeAccountingSheet.invoiceExtras?.installmentPayments||[]).map(p=>p.id));
+      details={...details,installmentPayments:(details.installmentPayments||[]).map(p=>
+        p.ledgerAfterRowId===undefined&&!oldIds.has(p.id)&&!p.id.startsWith("advance-")?
+          {...p,ledgerAfterRowId:lastPurchasedRow(activeAccountingSheet.rows)}:p)};
       if(details.installmentAgreement)details={...details,installmentAgreement:recordPlanChanges(savedAccountingExtras.installmentAgreement,details.installmentAgreement,at,auth.currentUser?.displayName||"")};
       const sheets=currentAccountingSheets.map(s=>s.id===activeAccountingSheet.id?{...s,invoiceExtras:{...details,updatedAt:at}}:s);
       if(!checkSheetCredit(selectedCustomer,sheets))return false;
@@ -5731,6 +5736,7 @@ ${folderCustomers
                                 <div hidden={accountingInvoiceExtraTab!=="installments"} key={activeAccountingSheet?.id+"-"+paymentRevision} className="space-y-3">
                                   {accountEntityLabel !== "المورد" && <InvoiceSettlements
                                     title={[settings.companyName,selectedCustomer.name,activeAccountingSheet?.name].filter(Boolean).join(" · ")}
+                                    ledgerRows={activeAccountingSheet?.rows}
                                     cash={cashSale} cashWarning={cashWarning} priorCredit={priorCredit}
                                     saving={isSavingAccountingInvoiceExtras || isUploadingAccountingInvoiceAttachment}
                                     dirty={paymentDirty}
