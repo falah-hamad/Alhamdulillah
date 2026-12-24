@@ -1076,7 +1076,7 @@ export default function Studio({kind,settings,account,initial,documents,docId,cl
       {paintColor("لون الحدود",r.lineColor,lineColor=>change({lineColor}))}{num("سماكة الحدود",r.lineWidth,lineWidth=>change({lineWidth}),.1,3,.1)}</>)}
   </>;
   return <div className="receipt-designer-tools">
-    <div className="receipt-selection-bar"><strong>{f?(part==="label"?"عنوان: ":"قيمة: ")+f.label:"تصميم شريط التسديد"}</strong><small>يتكرر هذا التصميم عند كل تسديد</small><button type="button" onClick={dismiss} aria-label="إنهاء تنسيق التسديد"><X size={16}/></button></div>
+    <div className="receipt-selection-bar"><strong>{f?(part==="label"?"عنوان: ":"قيمة: ")+f.label:"تصميم شريط التسديد"}</strong><small>{d.settlementRepeat==="نهاية الكشف"?"ملخص إجمالي مرة واحدة في نهاية الكشف":d.settlementRepeat==="بعد كل تسديد ونهاية الكشف"?"عند كل تسديد، وملخص إجمالي واحد في النهاية":"يتكرر هذا التصميم عند كل تسديد"}</small><button type="button" onClick={dismiss} aria-label="إنهاء تنسيق التسديد"><X size={16}/></button></div>
     <Rail label="أدوات التسديد" variant="ps-secondary" active={receiptTab}>{tabs.map(name=><button key={name} type="button" aria-pressed={name===receiptTab} onClick={()=>setReceiptTab(name)}>{name}</button>)}</Rail>
     <Rail label="تنسيق شريط التسديد" variant="ps-body ps-office ps-emerald" key={receiptTab}>{content}</Rail>
   </div>;

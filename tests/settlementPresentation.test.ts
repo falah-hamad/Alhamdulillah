@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import {layout} from "../src/studio/layout";
 import {design,preset,parseDesign,sample,sheetDoc,sale} from "../src/studio/model";
 import {settlementTimeline,settlementFields,type SettlementTimeline} from "../src/studio/settlementPresentation";
+import {defaultReceiptDesign} from "../src/studio/receiptDesign";
 import {invoicePaper} from "../src/lib/invoicePaper";
 import type {AccountingSheet,Customer,Invoice,SystemSettings} from "../src/types";
 const settings={currency:"د.ع",companyName:"ماستر"} as SystemSettings;
@@ -64,13 +65,17 @@ test("all three display styles, placement modes and field choices share the actu
    const boxes=result.pages.flatMap(p=>p.boxes);
    const cards=boxes.filter(q=>q.b.type==="table"&&q.index==null&&!q.head).map(q=>q.lines.join(" "));
    const joined=cards.join(" ");
-   assert.match(joined,/تسديد 1/);assert.match(joined,/50,000/);assert.match(joined,/150,000/);assert.match(joined,/160,500/);
+   if(settlementRepeat==="نهاية الكشف"){
+    assert.doesNotMatch(joined,/تسديد [12]|50,000|150,000/);
+    assert.match(joined,/70,000/);assert.match(joined,/160,500/);
+   }else{assert.match(joined,/تسديد 1/);assert.match(joined,/50,000/);assert.match(joined,/150,000/);assert.match(joined,/160,500/);}
+   assert.equal(boxes.filter(q=>q.receipt&&q.lines.join(" ").includes("ملخص نهاية الكشف")).length,settlementRepeat==="بعد كل تسديد"?0:1);
    assert.doesNotMatch(joined,/الخصم|تاريخ التسديد/);
    assert.equal(boxes.filter(q=>q.b.type==="payments").length,0);
    assert.deepEqual(boxes.filter(q=>q.b.type==="table"&&q.index===0&&!q.head).map(q=>q.row),[0,1,2,3]);
    const receipt=boxes.findIndex(q=>q.index==null&&q.lines.join(" ").includes("تسديد 1"));
    const secondPurchase=boxes.findIndex(q=>q.b.type==="table"&&q.index===0&&q.row===2);
-   assert.equal(receipt<secondPurchase,settlementRepeat!=="نهاية الكشف");
+   if(settlementRepeat==="نهاية الكشف")assert.equal(receipt,-1);else assert.ok(receipt>=0&&receipt<secondPurchase);
    for(const p of result.pages)assert.ok(p.boxes.every(q=>q.y+q.h<=p.height+.001));
   }
  }
@@ -130,4 +135,40 @@ test("multiple table blocks or a hidden main table do not reproduce the enhanced
  d.blocks.filter(b=>b.type==="table").forEach(b=>b.hidden=true);
  const hidden=layout(d,doc(),settings,ctx).pages.flatMap(p=>p.boxes);
  assert.ok(hidden.some(q=>q.b.type==="payments"));
+});
+
+
+test("closing band occurs once with current total, not individual receipt amounts, in all editable modes",()=>{
+ for(const mode of ["جدول عمودي","جدول أفقي","بطاقات","تصميم حر"] as const){
+  for(const settlementRepeat of ["بعد كل تسديد","نهاية الكشف","بعد كل تسديد ونهاية الكشف"]){
+   const d={...preset("sales"),settlementDisplay:true,settlementRepeat,settlementFields:"المتبقي قبل التسديد|المسدّد|المتبقي بعد التسديد"};
+   d.settlementDesign={...defaultReceiptDesign(d),mode};
+   const result=layout(d,doc(),settings,ctx);
+   const boxes=result.pages.flatMap(p=>p.boxes);
+   const payments=boxes.filter(q=>q.receipt?.field==="المسدّد"&&q.receipt.part==="value");
+   assert.deepEqual(payments.map(q=>q.lines.join(" ")),settlementRepeat==="نهاية الكشف"?["70,000 د.ع"]:settlementRepeat==="بعد كل تسديد"?["50,000 د.ع","20,000 د.ع"]:["50,000 د.ع","20,000 د.ع","70,000 د.ع"]);
+   const summary=boxes.filter(q=>q.receipt?.instance?.startsWith("summary"));
+   assert.equal(summary.filter(q=>q.lines.join(" ")==="ملخص نهاية الكشف").length,settlementRepeat==="بعد كل تسديد"?0:1);
+   if(summary.length){
+    assert.equal(summary.find(q=>q.receipt?.field==="المتبقي قبل التسديد"&&q.receipt.part==="value")?.lines.join(" "),"230,500 د.ع");
+    assert.equal(summary.find(q=>q.receipt?.field==="المتبقي بعد التسديد"&&q.receipt.part==="value")?.lines.join(" "),"160,500 د.ع");
+    assert.ok(boxes.indexOf(summary[0])>boxes.findLastIndex(q=>q.b.type==="table"&&q.index===0&&!q.head&&q.row===3));
+   }
+  }
+ }
+});
+test("closing summary still shows correct total with cancelled receipts, missing dates, discounts and zero payments",()=>{
+ const d={...preset("sales"),settlementDisplay:true,settlementRepeat:"نهاية الكشف",settlementFields:"تاريخ التسديد|طريقة التسديد"};
+ d.settlementDesign=defaultReceiptDesign(d);
+ const data=doc();
+ data.settlementTimeline={...data.settlementTimeline!,discount:500,net:230000,paid:0,receipts:[{id:"void",amount:20000,cancelledAt:"2026-12-24"}],untimedAdjustment:true};
+ const boxes=layout(d,data,settings,ctx).pages.flatMap(p=>p.boxes);
+ const final=boxes.filter(q=>q.receipt?.part==="value"&&q.receipt.instance.startsWith("summary"));
+ assert.deepEqual(final.map(q=>q.lines.join(" ")),["230,500 د.ع","0 د.ع","230,000 د.ع"]);
+ assert.equal(boxes.filter(q=>q.lines.join(" ")==="ملخص نهاية الكشف").length,1);
+ const unknown=doc();unknown.settlementTimeline={...unknown.settlementTimeline!,lines:unknown.settlementTimeline!.lines.map(l=>({...l,at:undefined})),discount:500,net:230000,untimedAdjustment:true};
+ const unknownResult=layout(d,unknown,settings,ctx);
+ const summary=unknownResult.pages.flatMap(p=>p.boxes).filter(q=>q.receipt?.part==="value"&&q.receipt.instance.startsWith("summary"));
+ assert.deepEqual(summary.map(q=>q.lines.join(" ")),["230,500 د.ع","70,000 د.ع","160,000 د.ع"]);
+ assert.ok(unknownResult.pages.flatMap(p=>p.boxes).every(q=>!q.lines.join(" ").includes("غير متاح")));
 });

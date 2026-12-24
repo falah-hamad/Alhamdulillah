@@ -5,6 +5,16 @@ export type LineMovement = {index:number; id?:string; amount:number; at?:string;
 export type ReceiptMovement = {id:string; amount:number; date?:string; time?:string; recordedAt?:string; ledgerAfterRowId?:string|null; cancelledAt?:string; method?:string; receivedBy?:string; notes?:string};
 export type SettlementTimeline = {lines:LineMovement[]; receipts:ReceiptMovement[]; net:number; paid:number; discount:number; untimedAdjustment?:boolean};
 export type PaymentDisplay = {values:Partial<Record<SettlementField,string|number>>};
+// A closing summary is a single statement-level total, not a historical receipt.
+// Respect custom captions, but make standard receipt captions clear in summary mode.
+export function closingFieldLabel(key:SettlementField,label:string,display:PaymentDisplay){
+ if(key==="المتبقي قبل التسديد" && [key,"المجموع قبل التسديد"].includes(label))
+  return display.values["الخصم"]?"الصافي قبل التسديدات":"المجموع قبل التسديدات";
+ if(key==="المسدّد" && [key,"التسديد"].includes(label))return "إجمالي التسديد";
+ if(key==="المتبقي بعد التسديد" && label===key)return "المتبقي";
+ return label;
+}
+export const closingFields: SettlementField[]=["المجموع","المسدّد","المتبقي بعد التسديد"];
 export type TimelineStep = {kind:"item";index:number;amount:number}|{kind:"payment";display:PaymentDisplay};
 const cents=(n:number)=>Number.isFinite(n)?Math.round(n*100):0;
 const cash=(n:number)=>n/100;
@@ -70,7 +80,7 @@ export function settlementTimeline(data:SettlementTimeline){
   for(const m of group.sort(group.some(x=>x.anchored)?(a,b)=>a.i-b.i:compare))addPayment(m,true,slot);
  }
  for(const m of unknown.sort(compare))addPayment(m,false,data.lines.length);
- const summary:PaymentDisplay={values:{"المجموع":cash(cents(data.net)+cents(data.discount)),"الخصم":data.discount,"المسدّد":data.paid,
+ const summary:PaymentDisplay={values:{"المجموع":cash(cents(data.net)+cents(data.discount)),"الخصم":data.discount,"المتبقي قبل التسديد":cash(cents(data.net)),"المسدّد":data.paid,
   "المتبقي بعد التسديد":cash(cents(data.net)-cents(data.paid))}};
  const warning=unique.length===0?"":unknown.length?"بعض التسديدات القديمة لا يتوفر لها موضع مؤكد؛ عُرضت وحدها في النهاية. يمكنك تحديد موضعها من سجل التسديدات دون تغيير مبلغها.":!reconciled?"بعض الأرصدة أو الخصومات غير مؤرخة أو غير متطابقة؛ الرصيد التاريخي غير متاح، والإجماليات حسب السجل الحالي.":"";
  return {steps,summary,warning};

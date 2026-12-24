@@ -1,5 +1,5 @@
-import {type ReceiptDesign,type ReceiptText,type ReceiptSelection} from "./receiptDesign";
-import {settlementTimeline,selectedSettlementFields,type PaymentDisplay} from "./settlementPresentation";
+import {receiptField,type ReceiptDesign,type ReceiptText,type ReceiptSelection} from "./receiptDesign";
+import {settlementTimeline,selectedSettlementFields,closingFieldLabel,closingFields,type PaymentDisplay} from "./settlementPresentation";
 import {areaOf,matches,zones,numberSpace} from "./zones";
 import type { SystemSettings } from "../types";
 import {sample,dimensions,values,column,type Block,type Design,type Doc,type Cell,type DataTable} from "./model";
@@ -169,7 +169,7 @@ function flow(d:LayoutDesign,doc:Doc,s:SystemSettings,ctx:Measure,limits?:Limits
      data={headers:["البيان","القيمة"],rows:data.rows.flatMap(r=>data.headers.map((k,j)=>[k,r[j]]))};
    }
    const cols=data.headers.map((k,i)=>({i,k,...column(),...b.columns[i]})).filter(c=>!c.hidden).sort((a,b)=>(a.order<0?a.i:a.order)-(b.order<0?b.i:b.order));
-   if(!cols.length||(!data.rows.length&&!b.minimum&&!(b.id===settlementTarget?.id&&presentation?.steps.length)))return;
+   if(!cols.length||(!data.rows.length&&!b.minimum&&!(b.id===settlementTarget?.id&&presentation&&(presentation.steps.length||d.settlementRepeat!=="بعد كل تسديد"))))return;
    const weight=cols.reduce((n,c)=>n+Math.max(.1,c.width),0);
    const withHead=b.header&&(b.type!=="totals"||b.layout==="أفقي");
    function make(row:Cell[],idx:number,head=false){
@@ -223,7 +223,7 @@ function flow(d:LayoutDesign,doc:Doc,s:SystemSettings,ctx:Measure,limits?:Limits
    }
    const enhanced=b.id===settlementTarget?.id?presentation:undefined;
    const each=d.settlementRepeat!=="نهاية الكشف";
-   const finish=d.settlementRepeat==="بعد كل تسديد ونهاية الكشف";
+   const finish=d.settlementRepeat!=="بعد كل تسديد";
    let started=false,headerPage:Paper|undefined;
    // Measure every label and value separately. The same physical boxes are used by
    // the Studio, paper view, printer and PDF renderer. No receipt is written here.
@@ -239,7 +239,7 @@ function flow(d:LayoutDesign,doc:Doc,s:SystemSettings,ctx:Measure,limits?:Limits
       wrap:true,vertical:"middle",dir:"rtl",customCSS:"",edges:"بدون",borderStyle:"متصل",line:r.lineWidth};
      type Local=Omit<Box,"y"> & {y:number};
      type Segment={cells:Local[];height:number};
-     const label=(f:typeof visible[number])=>f.label;
+     const label=(f:typeof visible[number])=>summary?closingFieldLabel(f.key,f.label,display):f.label;
      const val=(f:typeof visible[number])=>typeof display.values[f.key]==="number"?amount(display.values[f.key]!):format(display.values[f.key]!,d);
      function cell(f:typeof visible[number],part:"label"|"value",style:ReceiptText,left:number,width:number,top=0,minimum=0,edges=""){
        const border=style.edges==="تلقائي"?edges:style.edges==="بدون"?"":style.edges;
@@ -253,7 +253,7 @@ function flow(d:LayoutDesign,doc:Doc,s:SystemSettings,ctx:Measure,limits?:Limits
      function row(cells:Local[],minimum:number){const height=Math.max(minimum,...cells.map(c=>c.h));segments.push({height,cells:cells.map(c=>({...c,h:height}))})}
      if(summary){
        const title:Block={...base,font:r.fields[0].labelStyle.font,size:r.fields[0].labelStyle.size,bold:true,align:"right",color:r.lineColor};
-       const ls=lines(title,"ملخص التسديدات",inner);
+       const ls=lines(title,"ملخص نهاية الكشف",inner);
        const h=Math.max(r.rowHeight,ls.length*fontSize(title)*title.spacing+2*title.pad);
        segments.push({height:h,cells:[{b:title,x:pad,y:0,w:inner,h,lines:ls,receipt:{part:"background",instance:groupId}}]});
      }
@@ -339,14 +339,23 @@ function flow(d:LayoutDesign,doc:Doc,s:SystemSettings,ctx:Measure,limits?:Limits
      if(batch.length)draw(batch)
    }
    function displayPayment(display:PaymentDisplay,summary=false){
-     if(d.settlementDesign){designedPayment(d.settlementDesign,display,summary);return}
-     const fields=selectedSettlementFields(d.settlementFields).filter(k=>display.values[k]!==undefined);
+     if(d.settlementDesign){
+       const r=d.settlementDesign;
+       // If only transaction-specific fields (date, method, etc.) are selected,
+       // still provide an honest closing total rather than silently omitting it.
+       const effective=summary&&!r.fields.some(f=>display.values[f.key]!==undefined)
+         ?{...r,fields:closingFields.map((k,i)=>receiptField(k,i,d))}
+         :r;
+       designedPayment(effective,display,summary);return
+     }
+     let fields=selectedSettlementFields(d.settlementFields).filter(k=>display.values[k]!==undefined);
+     if(summary&&!fields.length)fields=closingFields;
      if(!fields.length)return;
      const style={...b,align:"center",bold:d.settlementBold,size:Math.max(6,Math.min(30,d.settlementSize)),font:d.settlementFont||b.font,
       bg:d.settlementBg,color:d.settlementColor,stroke:d.settlementBorder,radius:Math.max(0,Math.min(5,d.settlementRadius)),
       wrap:true,pad:1.5,padLeft:-1,padRight:-1,padTop:-1,padBottom:-1,spacing:1.35,heading:false,angle:0,opacity:1};
-     const items=fields.map(k=>k+" : "+(typeof display.values[k]==="number"?amount(display.values[k]!):format(display.values[k]!,d)));
-     if(summary)items.unshift("ملخص التسديدات");
+     const items=fields.map(k=>(summary?closingFieldLabel(k,k,display):k)+" : "+(typeof display.values[k]==="number"?amount(display.values[k]!):format(display.values[k]!,d)));
+     if(summary)items.unshift("ملخص نهاية الكشف");
      const gap=Math.max(0,Math.min(6,d.settlementGap));
      const inline=d.settlementLayout==="داخل الجدول";
      const count=d.settlementLayout==="أفقي"?Math.max(1,Math.min(3,Math.floor(w/40))):1;
@@ -394,9 +403,8 @@ function flow(d:LayoutDesign,doc:Doc,s:SystemSettings,ctx:Measure,limits?:Limits
      }
      const last=row[doc.headers.length-1];if(typeof last==="number")cumulative+=last
    }
-   if(enhanced&&!each)for(const move of enhanced.steps)if(move.kind==="payment")displayPayment(move.display);
    if(enhanced&&finish)displayPayment(enhanced.summary,true);
-   if(enhanced&&enhanced.warning){
+   if(enhanced&&each&&enhanced.warning){
      warnings.add(enhanced.warning);
      const notice={...b,align:"right",bg:"",stroke:"",color:"#8a4b13",bold:false,size:9,pad:1};
      const ls=lines(notice,enhanced.warning,w),h=ls.length*fontSize(notice)*notice.spacing+2*notice.pad;
