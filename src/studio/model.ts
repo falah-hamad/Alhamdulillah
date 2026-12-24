@@ -4,12 +4,13 @@ import type { Payment,Product,Invoice, Customer, AccountingSheet, SystemSettings
 import type { PrintableDocument, PrintKind } from "../lib/templatePrintData";
 import {getInvoiceLedgerTotals} from "../lib/debtLedgerSources";
 import {invoiceName} from "../lib/unifiedInvoices";
-import {customerSources,sheetTotals, sourcePaid, statementPaid,statementAmount} from "../lib/sheetReferences";
+import {customerSources,sheetTotals, sourcePaid, statementPaid,statementAmount,sheetLineAmount} from "../lib/sheetReferences";
+import {dayTime,selectedSettlementFields,type SettlementTimeline,type ReceiptMovement} from "./settlementPresentation";
 import {allocateInstallmentPayments} from "../components/AccountingInstallmentSchedule";
 
 export type Cell=string|number;
 export type DataTable={headers:string[];rows:Cell[][]};
-export type Doc=PrintableDocument & {lineStyles?:Partial<import("../types").AccountingSheetRow>[];extra?:DataTable;fields?:Record<string,Cell>;payments?:DataTable;plan?:DataTable};
+export type Doc=PrintableDocument & {lineStyles?:Partial<import("../types").AccountingSheetRow>[];extra?:DataTable;fields?:Record<string,Cell>;payments?:DataTable;plan?:DataTable;settlementTimeline?:SettlementTimeline};
 export const papers:Record<string,number[]>={A3:[297,420],A4:[210,297],A5:[148,210],A6:[105,148],B4:[250,353],B5:[176,250],Letter:[216,279],Legal:[216,356],"حراري 80":[80,300],"حراري 58":[58,300]};
 export const palettes:Record<string,string>={"ماستر":"#1954ac","زمرد":"#04765d","كلاسيكي":"#28344a","عنابي":"#92204b","بنفسجي":"#6641ad","ذهبي":"#896128","اقتصادي":"#111111"};
 export const fonts=["Noto Sans Arabic","Cairo",...Object.keys(arabicFonts),"Arial","Tahoma","serif","monospace"];
@@ -37,6 +38,8 @@ export function design(){
   accent:palettes["ماستر"],font:fonts[0],currency:true,currencyFirst:false,digits:false,decimals:2,separator:true,hideZero:false,
   sections:false,headMode:"الأولى",footMode:"الأخيرة",headPages:"1",footPages:"1",summaryMode:"الأخيرة",summaryBottom:false,
   numberStyle:"رقم من المجموع",numberAlign:"center",numberSize:9,splitRows:false,
+  settlementDisplay:false,settlementLayout:"داخل الجدول",settlementRepeat:"بعد كل تسديد",settlementFields:"رقم التسديد|تاريخ التسديد|المجموع|المسدّد|المتبقي قبل التسديد|المتبقي بعد التسديد",
+  settlementBg:"#e8f2ff",settlementColor:"#1e3a5f",settlementBorder:"#9bb9df",settlementFont:"",settlementSize:10,settlementRadius:1,settlementGap:1,settlementBold:true,
   pageNumbers:true,footer:9,head:0,carry:false,gray:false,blocks:[] as Block[]};
 }
 export type Design=ReturnType<typeof design> & { invoiceSchema?:"sheet"|"invoice" };
@@ -122,8 +125,14 @@ export function sale(i:Invoice,c?:Customer,products:Product[]|Map<string,Product
  const discount=items.filter(r=>r.isDiscountRow).reduce((v,r)=>v+Math.abs(r.total),0);
  const paid=(i.items||[]).filter(x=>x.isPaymentRow||x.isSeparator&&x.paidAmount);
  const remaining=amount.remaining;
- return {lineStyles:items,id:i.id,label:i.invoiceNumber+" · "+i.customerName,title:"فاتورة بيع",party:i.customerName,date:i.date,note:i.notes,reference:i.invoiceNumber,
- extra:{headers:["الوحدة","الباركود","التصنيف","تاريخ التسليم"],rows:items.map(x=>{const product=Array.isArray(products)?products.find(p=>p.id===x.productId):products.get(x.productId||"");return [x.unit||"",product?.barcode||"",product?.category||"",x.deliveryDate||""]})},
+ const x=i.invoiceExtras;
+ const receipts:ReceiptMovement[]=x?[...(x.installmentAgreement?.downPayment?[{id:"advance-"+x.installmentAgreement.id,amount:x.installmentAgreement.downPayment,date:x.installmentAgreement.createdAt?.slice(0,10)}]:[]),...(x.installmentPayments||[])]:paid.map((r,k)=>({id:r.id||"receipt-"+k,amount:r.isSeparator?r.paidAmount||0:statementAmount(r),date:r.paidDate,time:r.paidTime,recordedAt:r.createdAt,method:r.paymentMethod||r.method,notes:r.paidNote||r.details}));
+ const recorded=receipts.filter(p=>!p.cancelledAt).reduce((sum,p)=>sum+p.amount,0);
+ if(amount.paid>recorded+.005)receipts.push({id:"historical-"+i.id,amount:amount.paid-recorded});
+ const timeline:SettlementTimeline={lines:items.map((r,index)=>({index,amount:statementAmount(r),discount:r.isDiscountRow?Math.abs(statementAmount(r)):0,at:r.createdAt||(!x&&!statement?i.date:undefined)})),receipts,net:amount.sales,paid:amount.paid,discount:discount+(x?Math.max(0,items.reduce((sum,r)=>sum+statementAmount(r),0)-amount.sales):0),
+ untimedAdjustment:!!x?.discountValue||items.some(r=>!!r.sheetReference)};
+ return {settlementTimeline:timeline,lineStyles:items,id:i.id,label:i.invoiceNumber+" · "+i.customerName,title:"فاتورة بيع",party:i.customerName,date:i.date,note:i.notes,reference:i.invoiceNumber,
+ extra:{headers:["الوحدة","الباركود","التصنيف","تاريخ التسليم","تاريخ الشراء"],rows:items.map(x=>{const product=Array.isArray(products)?products.find(p=>p.id===x.productId):products.get(x.productId||"");return [x.unit||"",product?.barcode||"",product?.category||"",x.deliveryDate||"",dayTime(x.createdAt||(!i.invoiceExtras&&!statement?i.date:undefined)).day||"غير مسجل"]})},
  headers:["البيان","الكمية","سعر الوحدة","المبلغ"],rows:items.map(x=>[x.details,x.isDiscountRow||x.sheetReference?"":x.quantity,x.isDiscountRow||x.sheetReference?"":x.unitPrice,statementAmount(x)]),
  totals:[["الإجمالي",amount.sales],["المسدّد",amount.paid],["المتبقي",remaining]],
  fields:{"هاتف العميل":i.customerPhone||c?.phone||"","عنوان العميل":i.customerAddress||c?.address||"","رقم العميل":c?.clientCode||i.customerId,"الكفيل":c?.profile?.guarantorName||"","الموظف":i.employeeName||"","الاستحقاق":i.dueDate||"","طريقة الدفع":i.initialPaymentMethod||"","حالة السداد":remaining?amount.paid?"جزئي":"غير مسدّد":"مسدّد","نوع البيع":i.installments?.length?"أقساط":remaining?"آجل":"مسدّد","نقطة البيع":i.pos?.terminal||"","قبل الخصم":amount.sales+discount,"الخصم":discount,"الصافي":amount.sales,"عدد البنود":items.filter(x=>!x.isDiscountRow).length,"الكمية":amount.quantity,"عدد الأقساط":i.installments?.length||0},
@@ -134,7 +143,11 @@ export function sheetDoc(c:Customer,s:AccountingSheet):Doc{
  const name=invoiceName(s.name,"فاتورة");
  const historical=c.accountingSheetPayments?.length?customerSources(c,[]).allocated.get(s.id)||0:0;
  const x=s.invoiceExtras,t=sheetTotals(s.rows,x),paid=sourcePaid(s)+historical,a=x?.installmentAgreement,ps=(x?.installmentPayments||[]).filter(p=>!p.cancelledAt);
- return {lineStyles:s.rows.filter(r=>!r.isSeparator),id:s.id,title:"فاتورة بيع",label:c.name+" · "+name,reference:name,party:c.name,date:s.createdAt,note:x?.notes,
+ const itemRows=s.rows.filter(r=>!r.isSeparator);
+ const receipts:ReceiptMovement[]=[...(a?.downPayment?[{id:"advance-"+a.id,amount:a.downPayment,date:a.createdAt?.slice(0,10)}]:[]),...ps.map(p=>s.printUndatedReceiptIds?.includes(p.id)?{...p,date:undefined}:p),...(historical?[{id:"historical-"+s.id,amount:historical}]:[])];
+ const timeline:SettlementTimeline={lines:itemRows.map((r,index)=>({index,amount:sheetLineAmount(r),at:r.createdAt})),receipts,net:t.netTotal,paid,discount:t.discountAmount,untimedAdjustment:!!t.discountAmount||itemRows.some(r=>!!r.sheetReference)};
+ return {settlementTimeline:timeline,lineStyles:itemRows,id:s.id,title:"فاتورة بيع",label:c.name+" · "+name,reference:name,party:c.name,date:s.createdAt,note:x?.notes,
+ extra:{headers:["تاريخ الشراء"],rows:itemRows.map(r=>[dayTime(r.createdAt).day||"غير مسجل"])},
  headers:["البيان","الكمية","الوحدة","السعر","المبلغ"],rows:s.rows.filter(r=>!r.isSeparator).map(r=>[r.details,r.quantity,r.unit||"",r.unitPrice,r.sheetReference?.amount??r.total]),
  fields:{"الخصم":t.discountAmount,"قبل الخصم":t.total,"الصافي":t.netTotal,"هاتف العميل":c.phone,"عنوان العميل":c.address||"","الشروط":x?.terms||"","الاستحقاق":x?.dueDate||"","دفعة مقدمة":a?.downPayment||0},
  totals:[...(t.discountAmount||t.referenceTotal?[
@@ -146,8 +159,8 @@ export function sheetDoc(c:Customer,s:AccountingSheet):Doc{
 }
 export function sample(n=3):Doc{
  const total=n*24000;
- return {id:"demo",label:"معاينة تجريبية",title:"فاتورة تجريبية",reference:"INV-1042",party:"أحمد علي",date:"2026-12-19",headers:["البيان","الكمية","السعر","المبلغ"],
- extra:{headers:["الوحدة","الباركود","التصنيف","تاريخ التسليم"],rows:Array.from({length:n},(_,i)=>["قطعة",String(1000+i),"كهربائيات","2026-12-20"])},
+ return {settlementTimeline:{lines:Array.from({length:n},(_,index)=>({index,amount:24000,at:index===0?"2026-12-18":"2026-12-20"})),receipts:[{id:"sample-receipt",date:"2026-12-19",amount:12000}],net:total,paid:12000,discount:0},id:"demo",label:"معاينة تجريبية",title:"فاتورة تجريبية",reference:"INV-1042",party:"أحمد علي",date:"2026-12-19",headers:["البيان","الكمية","السعر","المبلغ"],
+ extra:{headers:["الوحدة","الباركود","التصنيف","تاريخ التسليم","تاريخ الشراء"],rows:Array.from({length:n},(_,i)=>["قطعة",String(1000+i),"كهربائيات","2026-12-20",i===0?"2026-12-18":"2026-12-20"])},
  rows:Array.from({length:n},(_,i)=>[["مصباح سقفي","جهاز حماية كهربائي","وصلة كهربائية"][i%3],2,12000,24000]),
  totals:[["الإجمالي",total],["المسدّد",12000],["المتبقي",total-12000]],fields:{"الكمية":2*n,"عدد البنود":n,"الخصم":0,"الصافي":total,"الاستحقاق":"2027-01-19"},
  payments:{headers:paymentHeaders,rows:[["2026-12-19","نقدي",12000,"دفعة"]]},plan:{headers:planHeaders,rows:[part(1,"2027-01-19",total-12000,total-12000)]}};
@@ -173,6 +186,10 @@ export function parseDesign(raw:string):Design{
    }return base;
  }
  const d=read(design(),data);
+ if(!["داخل الجدول","أفقي","عمودي"].includes(d.settlementLayout)||
+ !["بعد كل تسديد","نهاية الكشف","بعد كل تسديد ونهاية الكشف"].includes(d.settlementRepeat)||
+ !selectedSettlementFields(d.settlementFields).length||d.settlementSize<6||d.settlementSize>30||
+ d.settlementGap<0||d.settlementGap>6||d.settlementRadius<0||d.settlementRadius>5)throw Error("راجع تنسيق التسديدات");
  const ids=new Set<string>();
  d.blocks=data.blocks.map((r:any)=>{
    if(!r||!Object.prototype.hasOwnProperty.call(kinds,r.type)||!r.id||typeof r.id!=="string"||ids.has(r.id))throw Error("عنصر غير صالح");

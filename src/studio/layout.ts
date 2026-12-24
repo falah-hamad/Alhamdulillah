@@ -1,3 +1,4 @@
+import {settlementTimeline,selectedSettlementFields,type PaymentDisplay} from "./settlementPresentation";
 import {areaOf,matches,zones,numberSpace} from "./zones";
 import type { SystemSettings } from "../types";
 import {sample,dimensions,values,column,type Block,type Design,type Doc,type Cell,type DataTable} from "./model";
@@ -54,7 +55,7 @@ export function invoiceColumns(schema:Design["invoiceSchema"],doc:Doc):Doc{
  if(schema==="invoice"&&doc.headers.length===5&&doc.headers[2]==="الوحدة"){
    return {...doc,headers:["البيان","الكمية","سعر الوحدة","المبلغ"],
      rows:doc.rows.map(([name,q,,price,sum])=>[name,q,price,sum]),
-     extra:{headers:["الوحدة"],rows:doc.rows.map(r=>[r[2]])}};
+     extra:{headers:["الوحدة",...(doc.extra?.headers||[]).filter(h=>h!=="الوحدة")],rows:doc.rows.map((r,i)=>[r[2],...(doc.extra?.headers||[]).flatMap((h,j)=>h==="الوحدة"?[]:[doc.extra?.rows[i]?.[j]??""])])}};
  }
  return doc;
 }
@@ -83,7 +84,14 @@ export function attachBelow(b:Block,y:number,page:number,ends:ReturnType<typeof 
 function canFollow(b:Block){
  return b.placement==="free"&&areaOf(b)===zones[1]&&b.type!=="table"&&b.type!=="break"&&b.tableAnchor!=="pinned"
 }
-export function layout(d:Design,doc:Doc,s:SystemSettings,ctx:Measure){
+type LayoutDesign=Design & {__settlementTable?:string|null};
+export function layout(d:LayoutDesign,doc:Doc,s:SystemSettings,ctx:Measure){
+ if(d.__settlementTable===undefined){
+  const mapped=invoiceColumns(d.invoiceSchema,doc),fields=values(doc,s);
+  const picked=d.settlementDisplay&&doc.settlementTimeline&&selectedSettlementFields(d.settlementFields).length?d.blocks.find(b=>b.type==="table"&&!b.hidden&&areaOf(b)===zones[1]&&source(b,mapped).headers.some((_,j)=>!b.columns[j]?.hidden)&&
+   ({"دائماً":true,"عند الخصم":!!fields["الخصم"],"عند وجود دين":Number(fields["المتبقي"])>0,"عند السداد الكامل":fields["المتبقي"]===0,"عند التقسيط":!!doc.plan?.rows.length,"عند وجود تسديد":!!doc.payments?.rows.length}[b.condition]??true)):undefined;
+  d={...d,__settlementTable:picked?.id??null,blocks:picked?d.blocks.filter(b=>b.type!=="payments"):d.blocks};
+ }
  const anchors=new Set(d.blocks.filter(b=>b.type==="table"&&!b.hidden&&areaOf(b)===zones[1]).map(b=>b.id));
  const pinned=d.blocks.filter(b=>b.tableAnchor==="pinned"&&b.placement==="free"&&tables.includes(b.type)&&areaOf(b)===zones[1]);
  if(pinned.length){
@@ -124,7 +132,7 @@ export function layout(d:Design,doc:Doc,s:SystemSettings,ctx:Measure){
  }
  return renderLayout({...d,blocks:d.blocks.filter(b=>!moved.has(b.id))},doc,s,ctx,followers)
 }
-function flow(d:Design,doc:Doc,s:SystemSettings,ctx:Measure,limits?:Limits,followers?:Followers){
+function flow(d:LayoutDesign,doc:Doc,s:SystemSettings,ctx:Measure,limits?:Limits,followers?:Followers){
  doc=invoiceColumns(d.invoiceSchema,doc);
  const [width,height]=dimensions(d),inside=width-d.left-d.right;
  let top=d.top+d.head,bottom=height-d.bottom-Math.max(d.footer,d.pageNumbers?6:0);
@@ -137,7 +145,10 @@ function flow(d:Design,doc:Doc,s:SystemSettings,ctx:Measure,limits?:Limits,follo
   }
   page={width,height,boxes:[],headEnd:top,footStart:bottom};pages.push(page);y=top};
  next();
- const enabled=(b:Block)=>!b.hidden&&({"دائماً":true,"عند الخصم":!!fields["الخصم"],"عند وجود دين":Number(fields["المتبقي"])>0,"عند السداد الكامل":fields["المتبقي"]===0,"عند التقسيط":!!doc.plan?.rows.length,"عند وجود تسديد":!!doc.payments?.rows.length}[b.condition]??true);
+ const baseEnabled=(b:Block)=>!b.hidden&&({"دائماً":true,"عند الخصم":!!fields["الخصم"],"عند وجود دين":Number(fields["المتبقي"])>0,"عند السداد الكامل":fields["المتبقي"]===0,"عند التقسيط":!!doc.plan?.rows.length,"عند وجود تسديد":!!doc.payments?.rows.length}[b.condition]??true);
+ const settlementTarget=d.settlementDisplay&&doc.settlementTimeline&&selectedSettlementFields(d.settlementFields).length?d.blocks.find(b=>b.id===d.__settlementTable&&b.type==="table"&&areaOf(b)===zones[1]&&baseEnabled(b)&&source(b,doc).headers.some((_,j)=>!b.columns[j]?.hidden)):undefined;
+ const presentation=settlementTarget&&doc.settlementTimeline?settlementTimeline(doc.settlementTimeline):undefined;
+ const enabled=(b:Block)=>baseEnabled(b)&&!(presentation&&b.type==="payments");
  const lines=(b:Block,t:string,w:number)=>{
    ctx.font=font(b,d);const [l,r]=pads(b);
    return b.wrap?wrap(t,Math.max(w-l-r,1),v=>ctx.measureText(v).width+Math.max(0,v.length-1)*(b.tracking||0)):t.split("\n");
@@ -157,7 +168,7 @@ function flow(d:Design,doc:Doc,s:SystemSettings,ctx:Measure,limits?:Limits,follo
      data={headers:["البيان","القيمة"],rows:data.rows.flatMap(r=>data.headers.map((k,j)=>[k,r[j]]))};
    }
    const cols=data.headers.map((k,i)=>({i,k,...column(),...b.columns[i]})).filter(c=>!c.hidden).sort((a,b)=>(a.order<0?a.i:a.order)-(b.order<0?b.i:b.order));
-   if(!cols.length||(!data.rows.length&&!b.minimum))return;
+   if(!cols.length||(!data.rows.length&&!b.minimum&&!(b.id===settlementTarget?.id&&presentation?.steps.length)))return;
    const weight=cols.reduce((n,c)=>n+Math.max(.1,c.width),0);
    const withHead=b.header&&(b.type!=="totals"||b.layout==="أفقي");
    function make(row:Cell[],idx:number,head=false){
@@ -203,15 +214,57 @@ function flow(d:Design,doc:Doc,s:SystemSettings,ctx:Measure,limits?:Limits,follo
    function continued(){
      next();
      if(carry&&bottom-y>hh+18){page.boxes.push({x,w,y,h:7,lines:["المرحّل "+amount(cumulative)],b:{...b,align:"right",size:9}});y+=7}
-     if(withHead&&b.repeatHeader)place(header,hh)
+     if(withHead&&b.repeatHeader){place(header,hh);headerPage=page}
    }
    if(b.type==="totals"&&y>top){
     const need=data.rows.reduce((sum,row,i)=>sum+size(make(row,i)),hh);
     if(need<=bottom-top&&need>bottom-y)next()
    }
-   for(let i=0;i<Math.max(data.rows.length,b.minimum);i++){
+   const enhanced=b.id===settlementTarget?.id?presentation:undefined;
+   const each=d.settlementRepeat!=="نهاية الكشف";
+   const finish=d.settlementRepeat==="بعد كل تسديد ونهاية الكشف";
+   let started=false,headerPage:Paper|undefined;
+   function displayPayment(display:PaymentDisplay,summary=false){
+     const fields=selectedSettlementFields(d.settlementFields).filter(k=>display.values[k]!==undefined);
+     if(!fields.length)return;
+     const style={...b,align:"center",bold:d.settlementBold,size:Math.max(6,Math.min(30,d.settlementSize)),font:d.settlementFont||b.font,
+      bg:d.settlementBg,color:d.settlementColor,stroke:d.settlementBorder,radius:Math.max(0,Math.min(5,d.settlementRadius)),
+      wrap:true,pad:1.5,padLeft:-1,padRight:-1,padTop:-1,padBottom:-1,spacing:1.35,heading:false,angle:0,opacity:1};
+     const items=fields.map(k=>k+" : "+(typeof display.values[k]==="number"?amount(display.values[k]!):format(display.values[k]!,d)));
+     if(summary)items.unshift("ملخص التسديدات");
+     const gap=Math.max(0,Math.min(6,d.settlementGap));
+     const inline=d.settlementLayout==="داخل الجدول";
+     const count=d.settlementLayout==="أفقي"?Math.max(1,Math.min(3,Math.floor(w/40))):1;
+     const chunks=inline?[ [items.join("  •  ")] ]:Array.from({length:Math.ceil(items.length/count)},(_,i)=>items.slice(i*count,(i+1)*count));
+     for(const chunk of chunks){
+       const cw=(w-gap*(chunk.length-1))/chunk.length;
+       const cells=chunk.map((t,i)=>({b:{...style,radius:inline?0:style.radius,align:inline?"right":"center"},x:x+w-(i+1)*cw-i*gap,w:cw,lines:lines(style,t,cw)}));
+       const step=fontSize(style)*style.spacing;
+       const height=Math.max(b.row,...cells.map(q=>q.lines.length*step+2*style.pad));
+       if(y+height>bottom&&y>top)next();
+       if(height>bottom-y){
+         // Allow long labels or narrow thermal paper without clipping.
+         const available=Math.max(1,Math.floor((bottom-top-2*style.pad)/step));
+         let at=0;
+         const longest=Math.max(...cells.map(q=>q.lines.length));
+         while(at<longest){
+           const part=Math.min(available,longest-at),h=part*step+2*style.pad;
+           if(y+h>bottom&&y>top)next();
+           if(h>bottom-y)throw Error("صغّر خط التسديدات أو وسّع الورقة");
+           cells.forEach(q=>page.boxes.push({...q,y,h,lines:q.lines.slice(at,at+part)}));y+=h;at+=part;
+         }
+       }else{cells.forEach(q=>page.boxes.push({...q,y,h:height}));y+=height}
+       y+=gap;
+     }
+     if(summary) y+=gap;
+   }
+   const sequence=enhanced&&each?enhanced.steps:Array.from({length:data.rows.length},(_,index)=>({kind:"item" as const,index,amount:0}));
+   const actual=sequence.concat(Array.from({length:Math.max(0,b.minimum-data.rows.length)},(_,j)=>({kind:"item" as const,index:data.rows.length+j,amount:0})));
+   for(const movement of actual){
+     if(movement.kind==="payment"){displayPayment(movement.display);continue}
+     const i=movement.index;
      const row=data.rows[i]||[],cells=make(row,i),h=size(cells);
-     if(!i){if(y+hh+h>bottom&&y>top)next();if(hh)place(header,hh)}
+     if(!started||headerPage!==page&&b.repeatHeader&&withHead){if(y+hh+h>bottom&&y>top)next();if(hh){place(header,hh);headerPage=page}started=true}
      else if(y+h>bottom&&(!d.splitRows||bottom-y<fontSize(b)*b.spacing+2*b.pad))continued();
      if(h<=bottom-y)place(cells,h);
      else {
@@ -225,6 +278,15 @@ function flow(d:Design,doc:Doc,s:SystemSettings,ctx:Measure,limits?:Limits,follo
        }
      }
      const last=row[doc.headers.length-1];if(typeof last==="number")cumulative+=last
+   }
+   if(enhanced&&!each)for(const move of enhanced.steps)if(move.kind==="payment")displayPayment(move.display);
+   if(enhanced&&finish)displayPayment(enhanced.summary,true);
+   if(enhanced&&enhanced.warning){
+     warnings.add(enhanced.warning);
+     const notice={...b,align:"right",bg:"",stroke:"",color:"#8a4b13",bold:false,size:9,pad:1};
+     const ls=lines(notice,enhanced.warning,w),h=ls.length*fontSize(notice)*notice.spacing+2*notice.pad;
+     if(y+h>bottom&&y>top)next();
+     if(h<=bottom-y){page.boxes.push({b:notice,x,y,w,h,lines:ls});y+=h}
    }
    if(b.type==="custom"&&b.merge?.split(",").length===4){
     const [r,c,n,m]=b.merge.split(",").map(Number);
@@ -360,7 +422,7 @@ function renderLayout(d:Design,doc:Doc,s:SystemSettings,ctx:Measure,followers?:F
   let cursor=0;
   for(const b of blocks){
    if(b.type==="break")continue;
-   const one=flow({...d,auto:false,head:0,footer:0,top:0,bottom:0,pageNumbers:false,blocks:[{...b,placement:"flow",y:0}]},doc,s,ctx);
+   const one=flow({...d,settlementDisplay:false,auto:false,head:0,footer:0,top:0,bottom:0,pageNumbers:false,blocks:[{...b,placement:"flow",y:0}]},doc,s,ctx);
    one.warnings.forEach(w=>warnings.add(w));
    if(one.pages.length>1)throw Error("محتوى المنطقة أكبر من الورقة، قلّل حجمه أو انقله إلى وسط الصفحة");
    const parts=one.pages[0].boxes;

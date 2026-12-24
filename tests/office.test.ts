@@ -11,7 +11,8 @@ const ctx={font:"",measureText:(v:string)=>({width:v.length*1.5} as TextMetrics)
 const render=(d:ReturnType<typeof preset>)=>layout(d,sample(),{currency:"د.ع"} as SystemSettings,ctx).pages[0];
 test("16 unique main tabs, contextual formats follow selection",()=>{
  assert.equal(new Set(officeTabs).size,16);
- assert.equal(officeTabs.reduce((n,t)=>n+tabs[t].length,0),116);
+ assert.equal(officeTabs.reduce((n,t)=>n+tabs[t].length,0),119);
+ assert.ok(tabs["التسديدات والأقساط"].includes("عرض التسديدات"));
  assert.ok(!officeTabs.map(labelOf).includes("التنسيق" as any));
  assert.deepEqual(contexts(undefined,0),[]);
  assert.deepEqual(contexts(block("text"),1),["تنسيق النص"]);

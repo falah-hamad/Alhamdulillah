@@ -15,6 +15,7 @@ import { templateDesign,isInvoiceKind,savePrintDesign } from "./invoiceDesign";
 import {bounds,translate,handles,resizeBox,units,contexts,type Rect} from "./geometry";
 import {Glyph,group,officeTabs,labelOf} from "./Commands";
 import {cellStyle} from "./model";
+import {settlementFields,selectedSettlementFields} from "./settlementPresentation";
 import {Move,RotateCw,Paintbrush} from "lucide-react";
 import {createPortal} from "react-dom";
 import Toolbox,{Rail,icons} from "./Toolbox";
@@ -175,7 +176,7 @@ export default function Studio({kind,settings,account,initial,documents,docId,cl
  const print=(mode:Output,test=false)=>run(()=>output(d,test?sample():doc,settings,mode,range,copies));
  const button=(label:string,fn:()=>unknown,active=false,disabled=false)=><button key={label} disabled={disabled||busy} type="button" className={active?"ps-on":""} onClick={()=>void fn()}><Glyph name={label}/>{label}</button>;
  const toggle=(label:string,v:boolean,fn:(b:boolean)=>void)=><label key={label}><input type="checkbox" checked={!!v} onChange={e=>fn(e.target.checked)}/>{label}</label>;
- const list=(label:string,v:string,items:string[],fn:(s:string)=>void)=><label key={label}>{label}<select value={v} onChange={e=>fn(e.target.value)}>{items.map(x=><option key={x} value={x}>{x||"تلقائي"}</option>)}</select></label>;
+ const list=(label:string,v:string,items:string[],fn:(s:string)=>void)=><label key={label}>{label}<select aria-label={label} value={v} onChange={e=>fn(e.target.value)}>{items.map(x=><option key={x} value={x}>{x||"تلقائي"}</option>)}</select></label>;
  const input=(label:string,v:string,fn:(s:string)=>void)=><label key={label}>{label}<input value={v} onChange={e=>fn(e.target.value)}/></label>;
  const num=(label:string,v:number,fn:(n:number)=>void,min=0,max=500,step=.5)=><label key={label}>{label}<NumberTool v={v} min={min} max={max} step={step} fn={fn}/></label>;
  const color=(label:string,v:string,fn:(s:string)=>void,defaultColor="")=>
@@ -213,6 +214,20 @@ export default function Studio({kind,settings,account,initial,documents,docId,cl
   const arr=[...d.blocks],i=arr.indexOf(selected);arr.splice(i,1);arr.splice(limit(i+offset,0,arr.length),0,selected);patch({blocks:arr})
  }
  const layerTools=<>{button("تقديم",()=>reorder(1))}{button("تأخير",()=>reorder(-1))}{button("للمقدمة",()=>reorder(999))}{button("للخلف",()=>reorder(-999))}</>;
+ function toggleExtraColumn(a:Block,k:string,v:boolean){
+  const active=a.only.split("|").filter(Boolean);
+  const mapped=invoiceColumns(d.invoiceSchema,doc);
+  const before=source(a,mapped).headers,only=(v?[...new Set([...active,k])]:active.filter(n=>n!==k)).join("|");
+  const after=source({...a,only},mapped).headers;
+  const cols=Object.fromEntries(after.map((label,j)=>[j,a.columns[before.indexOf(label)]||column()]));
+  const styles:Block["styles"]={};
+  for(const [key,v] of Object.entries(a.styles||{})){
+   if(key.startsWith("row:")){styles[key]=v;continue}
+   const parts=key.split(":"),index=after.indexOf(before[Number(parts.pop())]);
+   if(index>=0)styles[parts.join(":")+":"+index]=v
+  }
+  pickCol(Math.max(0,after.indexOf(k)));update({only,columns:cols,styles},[a.id]);
+ }
  function tableTools(sub:string){
    if((!selected||!isTable)&&sub!=="إنشاء الجدول")return <><span>اختر الجدول الذي تريد تعديله</span>{d.blocks.filter(a=>tables.includes(a.type)).map((a,i)=>button(kinds[a.type]+" "+(i+1),()=>{select([a.id]);pickCol(0);locate(a)}))}{button("إضافة جدول",()=>nav("الجداول"))}</>;
    if(!selected||!isTable||sub==="إنشاء الجدول")return <>{insert("table")}{insert("custom","جدول مخصص","البيان|القيمة\nنص|100")}{insert("payments")}{insert("plan")}{insert("totals")}</>;
@@ -228,18 +243,7 @@ export default function Studio({kind,settings,account,initial,documents,docId,cl
    };
    const extras=a.type==="table"&&["التسلسل",...(doc.extra?.headers||[])].map(k=>{
      const active=a.only.split("|").filter(Boolean);
-     return toggle(k,active.includes(k),v=>{
-      const before=source(a,invoiceColumns(d.invoiceSchema,doc)).headers,only=(v?[...active,k]:active.filter(n=>n!==k)).join("|");
-      const after=source({...a,only},invoiceColumns(d.invoiceSchema,doc)).headers;
-      const cols=Object.fromEntries(after.map((label,j)=>[j,a.columns[before.indexOf(label)]||column()]));
-      const styles:Block["styles"]={};
-      for(const [key,v] of Object.entries(a.styles||{})){
-       if(key.startsWith("row:")){styles[key]=v;continue}
-       const parts=key.split(":"),index=after.indexOf(before[Number(parts.pop())]);
-       if(index>=0)styles[parts.join(":")+":"+index]=v
-      }
-      pickCol(Math.max(0,after.indexOf(k)));update({only,columns:cols,styles})
-     })
+     return toggle(k,active.includes(k),v=>toggleExtraColumn(a,k,v))
    });
    const custom=a.type==="custom"&&<label>افصل الأعمدة بـ | والصفوف بسطر جديد<textarea value={a.text} onChange={e=>update({text:e.target.value})}/></label>;
    switch(sub){
@@ -340,6 +344,42 @@ export default function Studio({kind,settings,account,initial,documents,docId,cl
    if(i===6)return <>{selected?.type!=="totals"&&insert("totals")}{selected?.type==="totals"&&<>{list("النمط",selected.layout,["عمودي","أفقي"],layout=>update({layout}))}{(doc.totals||[]).map(([k])=>toggle(k,!selected.only||selected.only.split("|").includes(k),v=>{const arr=selected.only?selected.only.split("|"):(doc.totals||[]).map(([s])=>s);update({only:v?[...arr,k].join("|"):arr.filter((s:string)=>s!==k).join("|")||"—"})}))}{position}</>}</>;
    if(i===7)return selected?<>{formatting}{looks}</>:need;
    return <>{i===0&&insert("totals")}{fields([moneyFields,["الخصم","قبل الخصم","الصافي"],["الضريبة","النقل","التوصيل"],["المسدّد","دفعة مقدمة","المتبقي"],["الرصيد السابق","الرصيد الكلي","المتبقي"],["تفقيط الإجمالي","تفقيط المتبقي"]][i])}{i===2&&insert("text","بيان إضافي","ملاحظات التوصيل")}{dp("إخفاء الأصفار","hideZero")}</>
+ }
+ if(n===9&&sub==="عرض التسديدات"){
+  const mainTable=d.blocks.find(b=>b.type==="table"&&!b.hidden&&areaOf(b)===zones[1]);
+  const hasTable=!!mainTable;
+  return <>
+   {toggle("عرض التسديدات مع حركات الحساب",d.settlementDisplay,v=>{
+     if(v&&!hasTable){status("أدرج جدول البنود أولاً");return}
+     patch({settlementDisplay:v})
+   })}
+   {d.settlementDisplay&&<>
+    {mainTable&&!mainTable.locked&&doc.extra?.headers.includes("تاريخ الشراء")&&toggle("إظهار تاريخ المشتريات",mainTable.only.split("|").includes("تاريخ الشراء"),v=>toggleExtraColumn(mainTable,"تاريخ الشراء",v))}
+    {list("نمط العرض",d.settlementLayout,["داخل الجدول","أفقي","عمودي"],settlementLayout=>patch({settlementLayout}))}
+    {list("مكان العرض",d.settlementRepeat,["بعد كل تسديد","نهاية الكشف","بعد كل تسديد ونهاية الكشف"],settlementRepeat=>patch({settlementRepeat}))}
+   </>}
+   <small>تنسيق للطباعة والمعاينة فقط، لا يغيّر التسديدات أو الأرصدة.</small>
+  </>
+ }
+ if(n===9&&sub==="بيانات التسديدات الظاهرة"){
+  const active=selectedSettlementFields(d.settlementFields);
+  return d.settlementDisplay?<>
+    {settlementFields.map(k=>toggle(k,active.includes(k),v=>{
+      const next=v?[...active,k]:active.filter(x=>x!==k);
+      if(!next.length){status("اختر معلومة واحدة على الأقل");return}
+      patch({settlementFields:next.join("|")})
+    }))}
+  </>:<small>فعّل عرض التسديدات أولاً.</small>
+ }
+ if(n===9&&sub==="تنسيق عرض التسديدات"){
+  return d.settlementDisplay?<>
+    {dc("خلفية التسديد","settlementBg")}{dc("لون النص","settlementColor")}{dc("لون الحدود","settlementBorder")}
+    {<InvoiceFontPicker title="خط التسديد" value={d.settlementFont} change={settlementFont=>patch({settlementFont})}/>}
+    {num("حجم الخط",d.settlementSize,settlementSize=>patch({settlementSize}),6,30,1)}
+    {num("استدارة الحدود",d.settlementRadius,settlementRadius=>patch({settlementRadius}),0,5,.5)}
+    {num("المسافة",d.settlementGap,settlementGap=>patch({settlementGap}),0,6,.5)}
+    {dp("غامق","settlementBold")}
+  </>:<small>فعّل عرض التسديدات أولاً.</small>
  }
  if(n===9)return <>{i===0?insert("payments"):i<3?insert("plan"):fields(["حالة السداد","عدد الأقساط","المسدّد","المتبقي","الاستحقاق"])}{button("تخصيص الأعمدة",()=>{if(isTable){setPanel("context");setTool("تخطيط الجدول")}else status("حدّد الجدول من الورقة أولاً")})}{selected&&position}</>;
  if(n===10){
@@ -809,7 +849,7 @@ export default function Studio({kind,settings,account,initial,documents,docId,cl
     case "رأس المستند":return seq(0,1,2,3,4,5);
     case "الجداول":return <>{group("إنشاء الجدول",<>{customTable}{insert("table")}{insert("totals")}{insert("payments")}{insert("plan")}</>)}{isTable&&selected&&picked.length===1?seq(1,2,3,4,5,6,7,9,10):group("الجداول الموجودة",d.blocks.filter(a=>tables.includes(a.type)).map((a,i)=>button(kinds[a.type]+" "+(i+1),()=>{choose(a);locate(a)})))}</>;
     case "الإجماليات":return seq(0,1,2,3,4,5,...(selected?.type==="totals"?[6,7]:[]));
-    case "التسديدات والأقساط":return <>{group("التسديدات",insert("payments"))}{group("الأقساط",insert("plan"))}{group("ملخص الدفع",fields(["حالة السداد","عدد الأقساط","المسدّد","المتبقي","الاستحقاق"]))}</>;
+    case "التسديدات والأقساط":return <>{group("عرض التسديدات",controls("التسديدات والأقساط","عرض التسديدات"))}{group("بيانات التسديدات الظاهرة",controls("التسديدات والأقساط","بيانات التسديدات الظاهرة"))}{group("تنسيق عرض التسديدات",controls("التسديدات والأقساط","تنسيق عرض التسديدات"))}{group("التسديدات",insert("payments"))}{group("الأقساط",insert("plan"))}{group("ملخص الدفع",fields(["حالة السداد","عدد الأقساط","المسدّد","المتبقي","الاستحقاق"]))}</>;
     case "التذييل والتواقيع":return seq(0,2,5,6);
     case "التصميم والسمات":return <>
       {group("السمات الجاهزة",Object.entries(palettes).map(([k,v])=><button key={k} className="ps-swatch" aria-pressed={v===d.accent} onClick={()=>applyColor(v,k==="اقتصادي")}><i style={{background:v}}/>{k}</button>))}
@@ -1101,9 +1141,9 @@ export default function Studio({kind,settings,account,initial,documents,docId,cl
   <div className="ps-topline">
    <button aria-label="بحث في الأدوات" aria-pressed={open&&panel==="all"} onClick={()=>{setMode("");setPanel(panel==="all"?"detail":"all");setQuery("");expand(true)}}><Search/></button>
    <Rail label="التبويبات الرئيسية" variant="ps-primary" active={activeTab}>
-    {officeTabs.filter(name=>["ملف","التنسيق","إدراج","إعداد الصفحة","التصميم والسمات","العرض والمعاينة","الطباعة والتصدير"].includes(name)).map(name=>{
+    {officeTabs.filter(name=>["ملف","التنسيق","إدراج","إعداد الصفحة","التصميم والسمات","العرض والمعاينة","الطباعة والتصدير"].includes(name)||name==="التسديدات والأقساط"&&["sales","sheets","statement","pos"].includes(kind)).map(name=>{
      const Icon=icons[name];
-     return <button key={name} aria-pressed={activeTab===name} onClick={()=>{board.current?.querySelector?.(".ps-office .ps-track")?.scrollTo?.(0,0);nav(name)}}><Icon/>{({"التنسيق":"الرئيسية","إعداد الصفحة":"الصفحة","التصميم والسمات":"تصميم","العرض والمعاينة":"عرض","الطباعة والتصدير":"طباعة"} as Record<string,string>)[name]||labelOf(name)}</button>
+     return <button key={name} aria-pressed={activeTab===name} onClick={()=>{board.current?.querySelector?.(".ps-office .ps-track")?.scrollTo?.(0,0);nav(name)}}><Icon/>{({"التنسيق":"الرئيسية","إعداد الصفحة":"الصفحة","التصميم والسمات":"تصميم","العرض والمعاينة":"عرض","الطباعة والتصدير":"طباعة","التسديدات والأقساط":"التسديدات والأقساط"} as Record<string,string>)[name]||labelOf(name)}</button>
     })}
     {zone&&<button className="ps-contextual" aria-pressed={panel==="zones"} onClick={()=>enterZone(zone)}>{zone}</button>}
     {contextTabs.map(name=><button key={name} className="ps-contextual" aria-pressed={activeTab===name} onClick={()=>{setMode("");setSectionName("");setTool(name);setPanel("context");expand(true);board.current?.querySelector?.(".ps-office .ps-track")?.scrollTo?.(0,0)}}><Paintbrush/>{name}</button>)}

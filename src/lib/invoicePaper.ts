@@ -5,13 +5,15 @@ import {statementKey,statementAmount,statementPaid,sheetTotals,sourcePaid} from 
 
 export function invoicePaper(i:Invoice):AccountingSheet{
  const items=(i.items||[]).filter(Boolean);
+ const undated:string[]=[];
  const payments:AccountingInvoicePaymentEntry[]=items.flatMap((r,k)=>{
   if(!r.isSeparator&&!r.isPaymentRow)return [];
   const amount=Number(r.isSeparator?r.paidAmount:r.total||r.unitPrice)||0;
-  return amount>0?[{id:r.id||"receipt-"+k,amount,date:r.paidDate||i.date,time:r.paidTime||"",notes:r.paidNote||r.details||""}]:[];
+  const id=r.id||"receipt-"+k;if(amount>0&&!r.paidDate)undated.push(id);
+  return amount>0?[{id,amount,date:r.paidDate||i.date,time:r.paidTime||"",notes:r.paidNote||r.details||""}]:[];
  });
- if(!payments.length&&statementPaid(i)>0)payments.push({id:"paid-"+i.id,amount:statementPaid(i),date:i.date});
- return {id:statementKey(i.id),ownerAccountId:i.customerId,name:invoiceName(i.displayName,i.invoiceNumber||"فاتورة"),
+ if(!payments.length&&statementPaid(i)>0){undated.push("paid-"+i.id);payments.push({id:"paid-"+i.id,amount:statementPaid(i),date:i.date})}
+ return {printUndatedReceiptIds:i.invoiceExtras?[]:undated,id:statementKey(i.id),ownerAccountId:i.customerId,name:invoiceName(i.displayName,i.invoiceNumber||"فاتورة"),
   categoryId:i.verticalCategoryId,createdAt:i.date||i.createdAt,printSnapshot:i.printSnapshot,isPinned:i.isPinned,isFavorite:i.isFavorite,
   rows:items.filter(r=>!r.isPaymentRow&&!r.isSeparator&&!r.isRemainingRow).map((r,k)=>{
    const total=statementAmount(r),quantity=Number(r.quantity)||0;

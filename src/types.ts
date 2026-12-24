@@ -143,6 +143,8 @@ export interface AccountingInvoiceExtras {
 }
 
 export interface AccountingSheet {
+  /** Derived on legacy invoice view only; do not infer historical receipt dates for print. */
+  printUndatedReceiptIds?: string[];
   printSnapshot?: import("./studio/invoiceDesign").InvoicePrintSnapshot | null;
   id: string;
   ownerAccountId?: string;
