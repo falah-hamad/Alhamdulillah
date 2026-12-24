@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import {
   Printer,
   Share2,
@@ -13,6 +14,9 @@ import {
   X,
   Plus,
   SlidersHorizontal,
+  ArrowRight,
+  ArrowLeft,
+  MoreVertical,
 } from "lucide-react";
 import type {
   AccountingInvoiceInstallmentAgreement as Agreement,
@@ -101,6 +105,10 @@ export function ReceiptLedger({
   const [notice, setNotice] = useState("");
   const [id, setId] = useState("");
   const [position,setPosition]=useState("auto");
+  const [detailPage,setDetailPage]=useState(false);
+  const detailRef=useRef<HTMLDivElement>(null);
+  const detailToken=useRef("");
+  const previousFocus=useRef<HTMLElement|null>(null);
   const [edit, setEdit] = useState({ amount: "", date: "", time: "", method: "", receivedBy: "", notes: "" });
   const dialog = useRef<HTMLDialogElement>(null);
   const printedRequest=useRef<CashReceiptAction|undefined>(undefined);
@@ -153,6 +161,69 @@ export function ReceiptLedger({
   if (sort === "low") results.sort((a, b) => a.p.amount - b.p.amount);
   const current = rows.find((r) => r.p.id === id);
   const payment = current?.p;
+  const detailRows=actionsOnly?rows.filter(r=>!r.p.cancelledAt):results;
+  const detailIndex=detailRows.findIndex(r=>r.p.id===id);
+  const closeDetails=()=>{
+    // Finish the same note-on-blur draft used throughout this view.
+    if(document.activeElement instanceof HTMLElement)document.activeElement.blur();
+    dialog.current?.close();
+    setDetailPage(false);
+    setView("actions");
+  };
+  function showDetails(){
+    if(!freeDetails||!onReceiptFiles){setView("details");return}
+    dialog.current?.close();
+    if(!detailPage){
+      previousFocus.current=document.activeElement instanceof HTMLElement?document.activeElement:null;
+      detailToken.current="receipt-detail-"+Date.now()+"-"+Math.random().toString(36).slice(2);
+      history.pushState({...history.state,masterReceiptDetail:detailToken.current},"");
+      setDetailPage(true);
+    }
+    setView("actions");
+    requestAnimationFrame(()=>{detailRef.current?.focus({preventScroll:true});detailRef.current?.scrollTo(0,0)});
+  }
+  function switchReceipt(next:number){
+    const entry=detailRows[next];
+    if(!entry)return;
+    if(document.activeElement instanceof HTMLElement)document.activeElement.blur();
+    setId(entry.p.id);setNotice("");setView("actions");
+    detailRef.current?.scrollTo(0,0);
+  }
+  // Like the installment page, consume exactly one local browser history entry.
+  // The table stays mounted, preserving its horizontal position and draft data.
+  useEffect(()=>{
+    if(!detailPage)return;
+    const previousOverflow=document.body.style.overflow;
+    document.body.style.overflow="hidden";
+    const token=detailToken.current;
+    const back=(e:PopStateEvent)=>{e.stopImmediatePropagation();closeDetails()};
+    const keydown=(e:KeyboardEvent)=>{
+      if(dialog.current?.open)return;
+      if(e.key==="Escape"){e.preventDefault();closeDetails();return}
+      const detail=detailRef.current as HTMLDivElement|null;
+      if(e.key!=="Tab"||!detail)return;
+      const focusable=Array.from(detail.querySelectorAll<HTMLElement>('button:not([disabled]),input:not([disabled]),textarea:not([disabled]),a[href],select:not([disabled])')).filter(el=>el.getClientRects().length>0);
+      if(!focusable.length)return;
+      const first=focusable[0],last=focusable[focusable.length-1];
+      if(e.shiftKey&&(document.activeElement===first||!detail.contains(document.activeElement))){e.preventDefault();last.focus()}
+      else if(!e.shiftKey&&(document.activeElement===last||!detail.contains(document.activeElement))){e.preventDefault();first.focus()}
+    };
+    window.addEventListener("popstate",back,true);
+    window.addEventListener("keydown",keydown);
+    return ()=>{
+      document.body.style.overflow=previousOverflow;
+      window.removeEventListener("popstate",back,true);
+      window.removeEventListener("keydown",keydown);
+      if(history.state?.masterReceiptDetail===token){
+        const consume=(e:PopStateEvent)=>e.stopImmediatePropagation();
+        window.addEventListener("popstate",consume,{capture:true,once:true});
+        history.back();
+        setTimeout(()=>window.removeEventListener("popstate",consume,true),1000);
+      }
+      requestAnimationFrame(()=>previousFocus.current?.focus({preventScroll:true}));
+    };
+  },[detailPage]);
+  useEffect(()=>{if(detailPage&&!payment)closeDetails()},[detailPage,payment?.id]);
   const ratio = summary.net > 0 ? Math.min(100, Math.round((summary.paid * 10000) / summary.net) / 100) : 0;
   const available = labels.map((_, i) => i).filter((i) => fixed || i !== 4);
   const visible = available.filter((i) => shown.includes(i));
@@ -505,7 +576,7 @@ export function ReceiptLedger({
             </div>}
             {view === "actions" && (
               <>
-                <button type="button" className={action} onClick={() => setView("details")}>
+                <button type="button" className={action} onClick={showDetails}>
                   <Eye className="text-indigo-600" />
                   عرض تفاصيل التسديد
                 </button>
@@ -576,11 +647,8 @@ export function ReceiptLedger({
               }}>تطبيق الموضع</button>
               <p className="text-xs text-slate-500">اضغط حفظ التغييرات بعد تطبيق الموضع لتثبيته.</p>
             </div>}
-            {view === "details" && (freeDetails&&onReceiptFiles?
-              <FreeSettlementPaymentCard row={current} disabled={disabled||!!payment.cancelledAt}
-                onNote={(id,note)=>{if(!disabled&&!payment.cancelledAt)onUpdate(pinned.map(p=>p.id===id?{...p,notes:note}:p))}}
-                onFiles={onReceiptFiles}/>
-              :<dl>
+            {view === "details" && (
+              <dl>
                 {current.cells.map((value, i) => (
                   <div key={i} className="flex justify-between gap-3 border-b p-2">
                     <dt>{labels[i]}</dt>
@@ -685,6 +753,32 @@ export function ReceiptLedger({
           </>
         )}
       </dialog>
+      {detailPage&&current&&payment&&onReceiptFiles&&createPortal(
+        <div ref={detailRef} tabIndex={-1} dir="rtl" role="main" aria-label="تفاصيل التسديد"
+          className="fixed inset-0 z-[99999] overflow-y-auto overscroll-contain bg-slate-100 text-right text-sm text-slate-900 outline-none">
+          <div className="mx-auto max-w-2xl space-y-4 px-4 pb-10 pt-4" style={{paddingTop:"calc(12px + env(safe-area-inset-top))",paddingBottom:"calc(24px + env(safe-area-inset-bottom))"}}>
+            <header className="flex flex-wrap items-center justify-between gap-2">
+              <button type="button" className="flex items-center gap-2 rounded-xl border border-slate-200 bg-white px-3 py-2.5 font-bold text-blue-700" onClick={closeDetails}><ArrowRight size={18}/>{actionsOnly?"جدول التسديدات":"سجل التسديدات"}</button>
+              <button type="button" aria-haspopup="dialog" aria-label="إجراءات التسديد الحالي" className="flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 py-2.5 font-bold text-blue-700" onClick={()=>open(payment)}><MoreVertical size={18}/>الإجراءات</button>
+            </header>
+            <div className="flex flex-wrap items-start justify-between gap-2">
+              <div className="min-w-0">
+                <p className="text-xs font-bold text-slate-500">تفاصيل التسديد</p>
+                <h2 className="mt-1 text-2xl font-black text-slate-900">تسديد {current.number}</h2>
+                <p className="mt-1 break-words text-sm font-medium text-slate-600">{title}</p>
+              </div>
+              <span className={"rounded-full px-3 py-1.5 text-xs font-bold "+(payment.cancelledAt?"bg-rose-100 text-rose-700":"bg-emerald-100 text-emerald-800")}>{payment.cancelledAt?"ملغى":"مسجّل"}</span>
+            </div>
+            <div key={payment.id}><FreeSettlementPaymentCard row={current} disabled={disabled||!!payment.cancelledAt}
+              onNote={(id,note)=>{if(!disabled&&!payment.cancelledAt)onUpdate(pinned.map(p=>p.id===id?{...p,notes:note}:p))}}
+              onFiles={onReceiptFiles}/></div>
+            {detailIndex>=0&&detailRows.length>1&&<nav aria-label="التنقل بين التسديدات" className="flex items-center justify-between gap-2 rounded-2xl border border-slate-200 bg-white p-2">
+              <button type="button" disabled={detailIndex<=0} onClick={()=>switchReceipt(detailIndex-1)} className="flex items-center gap-1 rounded-xl bg-slate-100 p-2.5 text-xs font-bold text-blue-700 disabled:opacity-40"><ArrowRight size={16}/>التسديد السابق</button>
+              <span className="text-xs font-bold text-slate-600"><bdi>{detailIndex+1} / {detailRows.length}</bdi></span>
+              <button type="button" disabled={detailIndex<0||detailIndex>=detailRows.length-1} onClick={()=>switchReceipt(detailIndex+1)} className="flex items-center gap-1 rounded-xl bg-slate-100 p-2.5 text-xs font-bold text-blue-700 disabled:opacity-40">التسديد التالي<ArrowLeft size={16}/></button>
+            </nav>}
+          </div>
+        </div>,document.body)}
     </div>
   );
 }

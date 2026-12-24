@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { Columns3, MoreVertical, Paperclip, Plus, Receipt } from "lucide-react";
+import { Columns3, MoreVertical, Paperclip, Plus, Receipt, Wallet, CalendarDays, Clock, UserRound, StickyNote, FileText } from "lucide-react";
 import type { AccountingInvoicePaymentEntry as Payment } from "../types";
 import { money, receiptNumber, receiptRows } from "../lib/receiptHistory";
 import { safeDocumentUrl } from "../lib/documentTemplates";
@@ -26,11 +26,11 @@ export function freeSettlementRows(payments: Payment[], cancelled: Payment[], op
     .filter(({p})=>!p.cancelledAt);
 }
 
-function MoneyStrip({fields}:{fields:{label:string;amount:number;green?:boolean}[]}) {
+function MoneyStrip({fields,detail=false}:{fields:{label:string;amount:number;green?:boolean}[];detail?:boolean}) {
   return <dl data-payment-money-strip="true" className="grid grid-cols-[repeat(3,minmax(0,1fr))] rounded-xl bg-[#e8f2ff] py-2.5 text-center">
     {fields.map(({label,amount,green},index)=><div key={label} className={"min-w-0 px-1.5 sm:px-3 "+(index?"border-r border-blue-200":"")}>
-      <dt className="text-[11px] leading-relaxed text-slate-600 sm:text-sm">{label}</dt>
-      <dd className={"mt-1 break-words text-sm font-extrabold tabular-nums sm:text-lg "+(green?"text-emerald-700":"text-blue-950")}><bdi>{money(amount)}</bdi></dd>
+      <dt className={detail?"text-xs font-bold leading-relaxed text-slate-700 sm:text-sm":"text-[11px] leading-relaxed text-slate-600 sm:text-sm"}>{label}</dt>
+      <dd className={"mt-1 break-words font-extrabold tabular-nums sm:text-lg "+(detail?"text-base ":"text-sm ")+(green?"text-emerald-700":"text-blue-950")}><bdi>{money(amount)}</bdi></dd>
     </div>)}
   </dl>;
 }
@@ -43,9 +43,14 @@ export function FreeSettlementPaymentCard({row,disabled,onAction,onNote,onFiles}
   const [uploading,setUploading]=useState(false);
   const [note,setNote]=useState(p.notes||"");
   useEffect(()=>setNote(p.notes||""),[p.id,p.notes]);
-  const [showFiles,setShowFiles]=useState(false);
+  const [showFiles,setShowFiles]=useState(true);
   const attachments=p.attachments||[];
-  const details=[["طريقة السداد",p.method],["المستلم",p.receivedBy],["تاريخ السداد",p.date],["وقت السداد",p.time]];
+  const details=[
+    {label:"تاريخ السداد",value:p.date,Icon:CalendarDays,tint:"bg-blue-50 border-blue-100",icon:"text-blue-700"},
+    {label:"وقت السداد",value:p.time,Icon:Clock,tint:"bg-blue-50 border-blue-100",icon:"text-blue-700"},
+    {label:"طريقة السداد",value:p.method,Icon:Wallet,tint:"bg-emerald-50 border-emerald-100",icon:"text-emerald-700"},
+    {label:"المستلم",value:p.receivedBy,Icon:UserRound,tint:"bg-indigo-50 border-indigo-100",icon:"text-indigo-700"},
+  ];
   async function attach(files:File[]) {
     if(!files.length||disabled||uploading)return;
     setError("");
@@ -55,43 +60,54 @@ export function FreeSettlementPaymentCard({row,disabled,onAction,onNote,onFiles}
     catch{setError("تعذر رفع المرفق. تحقق من تسجيل الدخول والاتصال.")}
     finally{setUploading(false)}
   }
-  return <article aria-label={"تسديد "+number} className="min-w-0 space-y-2 rounded-2xl border border-slate-200 bg-white p-3 shadow-sm sm:px-4 sm:py-3">
-    <header className="flex items-center justify-between gap-2">
-      <div className="flex items-center gap-2">
-        <span className="grid size-8 shrink-0 place-items-center rounded-lg bg-blue-50 text-blue-700"><Receipt size={17}/></span>
-        <h4 className="font-extrabold text-slate-900">تسديد {number}</h4>
+  const card="min-w-0 space-y-3 rounded-2xl border border-slate-200 bg-white p-4 shadow-sm";
+  const heading="flex items-center gap-2 text-base font-extrabold text-slate-900";
+  return <article aria-label={"تسديد "+number} className="min-w-0 space-y-3">
+    <section aria-label="ملخص التسديد" className={card}>
+      <header className="flex flex-wrap items-center justify-between gap-2">
+        <h3 className={heading}><Wallet size={19} className="text-blue-700"/>ملخص التسديد</h3>
+        {onAction&&<button type="button" aria-label={"إجراءات تسديد "+number} onClick={()=>onAction({id:p.id,section:"actions"})}
+          className="grid size-9 shrink-0 place-items-center rounded-lg border border-slate-200 bg-white text-slate-600"><MoreVertical size={19}/></button>}
+      </header>
+      <MoneyStrip detail fields={[{label:"المتبقي قبل التسديد",amount:before},{label:"المسدّد",amount:p.amount,green:true},{label:"المتبقي بعد التسديد",amount:after}]}/>
+      {p.cancelledAt&&<p className="rounded-lg bg-rose-50 p-2 text-xs font-bold text-rose-700">تسديد ملغى، لا يدخل في حساب المتبقي.</p>}
+    </section>
+    <section aria-label="بيانات التسديد" className={card}>
+      <h3 className={heading}><Receipt size={19} className="text-blue-700"/>بيانات التسديد</h3>
+      <dl className="grid grid-cols-2 gap-2.5">
+        {details.map(({label,value,Icon,tint,icon})=><div className={"min-w-0 rounded-xl border p-3 "+tint} key={label}>
+          <dt className="flex items-center gap-1.5 text-base font-extrabold text-slate-900"><Icon size={17} className={"shrink-0 "+icon}/>{label}</dt>
+          <dd className="mt-2 break-words text-sm font-normal leading-relaxed text-slate-700"><bdi>{value||"—"}</bdi></dd>
+        </div>)}
+        <div className="col-span-2 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-slate-200 p-3">
+          <dt className="flex items-center gap-1.5 text-base font-extrabold text-slate-900"><FileText size={17} className="text-blue-700"/>رقم الوصل</dt>
+          <dd className="min-w-0 break-all text-sm font-normal text-slate-700"><bdi>{receiptNumber(p)}</bdi></dd>
+        </div>
+      </dl>
+    </section>
+    <section aria-label="ملاحظات ومرفقات التسديد" className="space-y-3">
+      <div className={card}>
+        <h3 className={heading}><StickyNote size={18} className="text-blue-700"/>ملاحظات التسديد</h3>
+        <textarea aria-label={"ملاحظات تسديد "+number} rows={2} className="min-h-16 w-full resize-y rounded-xl border border-slate-200 bg-slate-50 p-3 text-sm text-slate-900"
+          disabled={disabled} value={note} onChange={e=>setNote(e.target.value)}
+          onBlur={()=>{if(!disabled&&note!==(p.notes||""))onNote(p.id,note)}} placeholder="أضف ملاحظة (اختياري)"/>
+        {!disabled&&<p className="text-xs text-slate-500">بعد الرجوع للجدول اضغط حفظ التغييرات لتثبيت الملاحظة.</p>}
       </div>
-      {onAction&&<button type="button" aria-label={"إجراءات تسديد "+number} onClick={()=>onAction({id:p.id,section:"actions"})}
-        className="grid size-9 shrink-0 place-items-center rounded-lg border border-slate-200 bg-white text-slate-600"><MoreVertical size={19}/></button>}
-    </header>
-    <MoneyStrip fields={[{label:"المتبقي قبل التسديد",amount:before},{label:"المسدّد",amount:p.amount,green:true},{label:"المتبقي بعد التسديد",amount:after}]}/>
-    <dl className="grid grid-cols-2 gap-x-3 gap-y-2 sm:gap-y-2">
-      {details.map(([label,value])=><div className="min-w-0" key={label}>
-        <dt className="text-xs text-slate-500">{label}</dt>
-        <dd className="mt-0.5 break-words text-sm font-bold text-slate-900"><bdi>{value||"—"}</bdi></dd>
-      </div>)}
-      <div className="col-span-2 flex min-w-0 flex-wrap items-baseline gap-x-2 border-t border-slate-100 pt-2">
-        <dt className="shrink-0 text-xs text-slate-500">رقم الوصل</dt>
-        <dd className="min-w-0 break-all text-xs font-semibold text-slate-800"><bdi>{receiptNumber(p)}</bdi></dd>
+      <div className={card}>
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <button type="button" onClick={()=>setShowFiles(v=>!v)} aria-expanded={showFiles} className={heading}><Paperclip size={18} className="text-blue-700"/>مرفقات التسديد ({attachments.length})</button>
+          <label className={"inline-flex items-center gap-1 rounded-lg bg-blue-50 px-3 py-2 text-xs font-bold text-blue-700 "+(disabled||uploading?"opacity-50":"cursor-pointer")}>
+            <Plus size={15}/>{uploading?"جارٍ الرفع…":"إرفاق"}
+            <input type="file" aria-label={"إرفاق ملف لتسديد "+number} multiple disabled={disabled||uploading} className="sr-only"
+              onChange={e=>{const files=Array.from(e.target.files||[]) as File[];e.target.value="";void attach(files)}}/>
+          </label>
+        </div>
+        {showFiles&&<div className="space-y-2 rounded-xl border border-dashed border-slate-200 bg-slate-50 p-3 text-xs">
+          {attachments.length?attachments.map(f=><div key={f.id} className="min-w-0 break-words">{safeDocumentUrl(f.url)?<a href={f.url} target="_blank" rel="noreferrer" className="font-bold text-blue-700 underline">{f.name}</a>:f.name}</div>):<span className="text-slate-500">لا توجد مرفقات.</span>}
+        </div>}
+        {error&&<p role="alert" className="text-xs text-rose-700">{error}</p>}
       </div>
-    </dl>
-    <label className="grid min-w-0 gap-1 text-xs font-bold text-slate-700">ملاحظات التسديد
-      <textarea aria-label={"ملاحظات تسديد "+number} rows={1} className="min-h-9 w-full resize-y rounded-lg border border-slate-200 bg-white px-2 py-1.5 text-sm font-normal"
-        disabled={disabled} value={note} onChange={e=>setNote(e.target.value)}
-        onBlur={()=>{if(note!==(p.notes||""))onNote(p.id,note)}} placeholder="ملاحظة (اختياري)"/>
-    </label>
-    <div className="flex flex-wrap items-center justify-between gap-2 border-t border-slate-100 pt-2">
-      <button type="button" onClick={()=>setShowFiles(v=>!v)} aria-expanded={showFiles} className="text-xs font-bold text-slate-700 sm:text-sm">مرفقات التسديد ({attachments.length})</button>
-      <label className={"inline-flex items-center gap-1 rounded-lg bg-blue-50 px-2.5 py-1.5 text-xs font-bold text-blue-700 "+(disabled||uploading?"opacity-50":"cursor-pointer")}>
-        <Paperclip size={15}/>{uploading?"جارٍ الرفع…":"إرفاق"}
-        <input type="file" aria-label={"إرفاق ملف لتسديد "+number} multiple disabled={disabled||uploading} className="sr-only"
-          onChange={e=>{const files=Array.from(e.target.files||[]) as File[];e.target.value="";void attach(files)}}/>
-      </label>
-    </div>
-    {showFiles&&<div className="space-y-1 rounded-lg bg-slate-50 p-2 text-xs">
-      {attachments.length?attachments.map(f=><div key={f.id} className="min-w-0 break-words">{safeDocumentUrl(f.url)?<a href={f.url} target="_blank" rel="noreferrer" className="font-bold text-blue-700 underline">{f.name}</a>:f.name}</div>):<span className="text-slate-500">لا توجد مرفقات.</span>}
-    </div>}
-    {error&&<p role="alert" className="text-xs text-rose-700">{error}</p>}
+    </section>
   </article>;
 }
 
