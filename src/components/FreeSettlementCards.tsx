@@ -121,7 +121,6 @@ export const freeReceiptColumns=[
   {key:"date",label:"تاريخ التسديد"},
   {key:"time",label:"وقت التسديد"},
   {key:"receiver",label:"المستلم"},
-  {key:"receipt",label:"رقم الوصل"},
   {key:"attachments",label:"المرفقات"},
   {key:"notes",label:"الملاحظات"},
 ] as const;
@@ -147,7 +146,6 @@ function columnValue(row:Row,key:Column){
   case "date":return p.date;
   case "time":return p.time;
   case "receiver":return p.receivedBy;
-  case "receipt":return receiptNumber(p);
   case "attachments":return String(p.attachments?.length||0);
   case "notes":return p.notes;
  }
@@ -164,7 +162,7 @@ export function FreeSettlementCards({summary,gross,discount,priorCredit,payments
   const rows=freeSettlementRows(payments,cancelled,summary.net,priorCredit);
   // Keep the sequence, all three money columns and the action button visible
   // on a typical mobile width. Widen cells for long values rather than clipping.
-  const baseWidths:Record<Column,number>={before:77,paid:70,after:77,method:90,date:102,time:68,receiver:104,receipt:140,attachments:70,notes:145};
+  const baseWidths:Record<Column,number>={before:77,paid:70,after:77,method:90,date:102,time:68,receiver:104,attachments:70,notes:145};
   const moneyKeys:Column[]=["before","paid","after"];
   const widths=columns.map(c=>Math.max(baseWidths[c.key],moneyKeys.includes(c.key)?Math.max(0,...rows.map(r=>(columnValue(r,c.key)||"").length*8+8)):0));
   const seqWidth=52,actionWidth=44;
@@ -215,7 +213,7 @@ export function FreeSettlementCards({summary,gross,discount,priorCredit,payments
           <tbody>
             {rows.map(row=><tr key={row.p.id} className="border-t border-slate-100 hover:bg-blue-50">
               <th scope="row" className="px-1 py-2 font-bold text-blue-900">تسديد {row.number}</th>
-              {columns.map(c=><td key={c.key} className={"px-1 py-2.5 "+(["before","paid","after","date","time"].includes(c.key)?"whitespace-nowrap tabular-nums ":"break-words ")+(c.key==="paid"?"font-bold text-emerald-700":c.key==="receipt"||c.key==="notes"?"max-w-[180px] break-all":"")}>
+              {columns.map(c=><td key={c.key} className={"px-1 py-2.5 "+(["before","paid","after","date","time"].includes(c.key)?"whitespace-nowrap tabular-nums ":"break-words ")+(c.key==="paid"?"font-bold text-emerald-700":c.key==="notes"?"max-w-[180px] break-all":"")}>
                 <bdi>{columnValue(row,c.key)||"—"}</bdi>
               </td>)}
               <td className="sticky left-0 z-10 bg-white px-0.5 py-1">
