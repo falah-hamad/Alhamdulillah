@@ -787,7 +787,12 @@ export function useAccountingData() {
       const op=createUniqueRecordId("sheet-stock"),at=new Date().toISOString();
       const protectedSheet=getCustomerAccountingSheets(prior).some(s=>s.invoiceMovements?.length||s.salesReturns?.length||s.rows.some(r=>r.stockPostedQuantity)||s.invoiceExtras?.installmentPayments?.some(p=>p.returnSettlement));
       const result=prepareEmbeddedStockSave(prior,updated,local.products,op,at,post);
-      if(uid&&(post||protectedSheet||result.products.length)){
+      // A new blank invoice must not appear saved locally before a rejected write.
+      // Use the same version check as stock changes without posting stock.
+      const creatingInvoice=updated.accountingSheets?.some(sheet=>
+        sheet.id===updated.activeAccountingSheetId&&!sheet.rows.length&&
+        !prior.accountingSheets?.some(old=>old.id===sheet.id));
+      if(uid&&(post||creatingInvoice||protectedSheet||result.products.length)){
         const ref=doc(db,"users",uid,"customers",updated.id);
         const committed=await runTransaction(db,async tx=>{
           const snap=await tx.get(ref);if(!snap.exists())throw Error("العميل غير موجود.");

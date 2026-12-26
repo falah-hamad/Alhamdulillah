@@ -60,3 +60,22 @@ test("discount and receipt on converted invoice survive reopening",()=>{
  assert.equal(invoicePaper(next).invoiceExtras?.installmentPayments?.length,1);
  assert.equal(getCustomerLedgerTotals({id:"c"} as any,[next]).remaining,65);
 });
+
+test("adding a blank invoice preserves an issued invoice and its receipts in the same category",()=>{
+ const owner={...c,accountingSheets:[],accountingSheetRows:[],accountingSheetPayments:[],
+   accountingSheetCategories:[{id:"store",name:"المعرض"}]};
+ const first={...inv,invoiceNumber:"1",verticalCategoryId:"store",date:"2026-12-27"};
+ const view=paperAccount(owner,[first]);
+ const second={id:"accounting-sheet-c-new",ownerAccountId:"c",name:"فاتورة 2",categoryId:"store",rows:[],createdAt:"2026-12-27"};
+ const {saved,changed,removed}=view.split({...view.customer,activeAccountingSheetId:second.id,
+   accountingSheets:[...view.customer.accountingSheets,second]});
+ assert.deepEqual(changed,[]);
+ assert.deepEqual(removed,[]);
+ assert.deepEqual(saved.accountingSheets,[second]);
+ const reopened=paperAccount(saved,[first]).customer;
+ assert.equal(reopened.activeAccountingSheetId,second.id);
+ assert.equal(reopened.accountingSheets.filter(s=>s.categoryId==="store").length,2);
+ const {amounts}=unifiedInvoices([saved],[first]);
+ assert.equal(amounts.get(first.id)?.paid,20);
+ assert.equal(amounts.get(invoiceKey(owner.id,second.id))?.remaining,0);
+});

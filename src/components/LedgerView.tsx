@@ -167,8 +167,14 @@ function AccountPickerDropdown({ anchor, label, onClose, children }: {
       const top = viewport?.offsetTop || 0;
       const bottom = top + (viewport?.height || window.innerHeight);
       const right = left + (viewport?.width || window.innerWidth);
-      const width = Math.min(rect.width, right - left - 16);
-      setPosition({ top: rect.bottom + 6, left: Math.max(left + 8, Math.min(rect.left, right - width - 8)), width, maxHeight: Math.max(0, Math.min(480, bottom - rect.bottom - 14)) });
+      const width = Math.min(Math.max(rect.width, 288), right - left - 16);
+      const below=bottom-rect.bottom-14, above=rect.top-top-14;
+      const up=below<220&&above>below;
+      setPosition({
+        ...(up?{bottom:window.innerHeight-rect.top+6}:{top:rect.bottom+6}),
+        left:Math.max(left+8,Math.min(rect.right-width,right-width-8)),
+        width,maxHeight:Math.max(0,Math.min(440,up?above:below))
+      });
     };
     const outside = (event: PointerEvent) => {
       if (!menuRef.current?.contains(event.target as Node) && !anchor.contains(event.target as Node)) closeRef.current();
@@ -177,6 +183,11 @@ function AccountPickerDropdown({ anchor, label, onClose, children }: {
       if (event.key === "Escape") { event.preventDefault(); closeRef.current(); anchor.focus({ preventScroll: true }); }
     };
     place();
+    const frame=requestAnimationFrame(()=>{
+      const menu=menuRef.current;
+      const selected=menu?.querySelector<HTMLButtonElement>('[aria-pressed="true"]');
+      if(menu&&selected)menu.scrollTop=Math.max(0,selected.offsetTop-menu.clientHeight/2+selected.offsetHeight/2);
+    });
     document.addEventListener("pointerdown", outside);
     document.addEventListener("keydown", keyboard);
     window.addEventListener("scroll", place, true);
@@ -186,6 +197,7 @@ function AccountPickerDropdown({ anchor, label, onClose, children }: {
     const observer = new ResizeObserver(place);
     observer.observe(anchor);
     return () => {
+      cancelAnimationFrame(frame);
       observer.disconnect();
       document.removeEventListener("pointerdown", outside);
       document.removeEventListener("keydown", keyboard);
@@ -375,6 +387,9 @@ export default function LedgerView({
   const [supplierAccountingActionMenu, setSupplierAccountingActionMenu] = useState<string | null>(null);
   const [supplierAccountingPicker, setSupplierAccountingPicker] = useState<"category" | "sheet" | null>(null);
   const [expandedSupplierAccountingCategories, setExpandedSupplierAccountingCategories] = useState<string[]>(["__uncategorized__"]);
+  const managerLock=useRef(false);
+  const [managerBusy,setManagerBusy]=useState(false);
+  const [managerError,setManagerError]=useState("");
   const [accountingManagerDialog, setAccountingManagerDialog] = useState<AccountingManagerDialog | null>(null);
   const verticalCategoryButtonRef = useRef<HTMLButtonElement>(null);
   const verticalStatementButtonRef = useRef<HTMLButtonElement>(null);
@@ -1124,7 +1139,7 @@ ${folderCustomers
   const statementDefault=React.useMemo(()=>captureKind(settings,accountEntityLabel==="المورد"?"purchases":"sales"),[settings,accountEntityLabel]);
   const sheetDefault=statementDefault;
   const currentAccountingSheets = selectedCustomer ? (accountEntityLabel==="المورد"?getCustomerAccountingSheets(selectedCustomer):storedSheets(selectedCustomer)) : [];
-  const requestedSheet=selectedCustomer&&currentAccountingSheets.find(sheet=>invoiceKey(selectedCustomer.id,sheet.id)===explicitInvoiceId||projection?.originals.get(sheet.id)?.id===explicitInvoiceId);
+  const requestedSheet=explicitInvoiceId&&selectedCustomer&&currentAccountingSheets.find(sheet=>invoiceKey(selectedCustomer.id,sheet.id)===explicitInvoiceId||projection?.originals.get(sheet.id)?.id===explicitInvoiceId);
   const currentAccountingCategories = selectedCustomer ? getCustomerAccountingCategories(selectedCustomer) : [];
   const activeAccountingSheet = activeAccountingSheetId
     ? currentAccountingSheets.find(sheet => sheet.id === activeAccountingSheetId)
@@ -1582,6 +1597,7 @@ ${folderCustomers
     setAccountingCategoryMenuOpen(false);
     setAccountingSheetMenuOpen(false);
     setSupplierAccountingManagerOpen(false);setVerticalLedgerManagerOpen(false);setSupplierAccountingActionMenu(null);
+    setManagerError("");
     setAccountingManagerDialog({ kind, value, targetCategoryId: currentAccountingCategories[0]?.id || `accounting-category-${selectedCustomer?.id || "default"}-default` });
   };
 
@@ -1613,7 +1629,11 @@ ${folderCustomers
 
   const createAccountingSheet = () => {
     if (!selectedCustomer) return;
-    const fallbackName = `فاتورة ${currentAccountingSheets.length + 1}`;
+    if(!canSwitch())return;
+    let number=currentAccountingSheets.length+1;
+    const used=new Set(currentAccountingSheets.map(sheet=>sheet.name.trim()));
+    while(used.has("فاتورة "+number))number++;
+    const fallbackName = "فاتورة "+number;
     openAccountingManagerDialog("createSheet", fallbackName);
   };
 
@@ -1670,7 +1690,7 @@ ${folderCustomers
     const { kind, value } = accountingManagerDialog;
     const name = value.trim();
     if (["createCategory", "renameCategory", "createSheet", "renameSheet"].includes(kind) && !name) {
-      showToast("اكتب اسماً أولاً.");
+      setManagerError("اكتب اسماً أولاً.");
       return;
     }
     if (kind === "createCategory") {
@@ -1706,8 +1726,15 @@ ${folderCustomers
         rows: [],
         createdAt: new Date().toISOString(),
       };
-      await persistAccountingCollections([...currentAccountingSheets, sheet], currentAccountingCategories, sheet.id, sheet.categoryId || currentAccountingCategories[0]?.id || `accounting-category-${selectedCustomer.id}-default`);
+      const saved=await persistAccountingCollections([...currentAccountingSheets,sheet],currentAccountingCategories,sheet.id,sheet.categoryId);
+      if(!saved){
+        setManagerError("تعذر إنشاء الفاتورة. تأكد من حفظ تعديلات الفاتورة المفتوحة أولاً.");
+        return;
+      }
       setAccountingSelectedRow(0);
+      setAccountingCursorSelected(false);
+      setAccountingInvoiceExtraTab("invoice");
+      setAccountingSheetMode("edit");
       showToast("تم إنشاء الفاتورة الجديدة.");
     } else if (kind === "renameSheet") {
       if (!activeAccountingSheet) return;
@@ -5343,19 +5370,19 @@ ${folderCustomers
                     {/* View Mode Switcher */}
                     {(showInvoice||ledgerDisplayMode!=="accounting"||!activeAccountingSheet)&&<div className="space-y-2 no-print" dir="rtl">
                       <div className="flex gap-1.5 rounded-xl border border-blue-100 bg-blue-50 p-2">
-                        <select aria-label="التصنيف" className="min-w-0 flex-1 rounded-lg border bg-white p-2 font-bold" value={activeGroup}
-                          onChange={e=>{const group=groups.find(g=>g.id===e.target.value);if(group)chooseRecord(group.records[0]?.source||group.members[0],group.records[0]?.id)}}>
-                          {groups.map(group=><option key={group.id} value={group.id}>{group.name}</option>)}
-                        </select>
-                        <select aria-label="الفاتورة" className="min-w-0 flex-[1.4] rounded-lg border bg-white p-2 font-bold" value={activeRecord}
-                          onChange={e=>{
-                            if(e.target.value==="new"){newRecord();return}
-                            const record=categoryRecords.find(r=>r.key===e.target.value);if(record)chooseRecord(record.source,record.id)
-                          }}>
-                          {!activeRecord&&<option value="" disabled>{categoryRecords.length?"اختر فاتورة":"لا توجد فواتير في هذا التصنيف"}</option>}
-                          {categoryRecords.map(r=><option key={r.key} value={r.key}>{r.label}</option>)}
-                          <option value="new">＋ إنشاء فاتورة جديدة</option>
-                        </select>
+                        {(["category","sheet"] as const).map(kind=>{
+                          const category=kind==="category",open=supplierAccountingPicker===kind;
+                          const label=category?"التصنيف":"الفاتورة";
+                          const Icon=category?Folder:FileText;
+                          return <button key={kind} type="button" ref={category?accountingCategoryButtonRef:accountingSheetButtonRef}
+                            aria-label={label} aria-expanded={open}
+                            onClick={()=>setSupplierAccountingPicker(open?null:kind)}
+                            className={`flex min-w-0 items-center gap-1.5 rounded-xl border px-2 py-3 text-sm font-bold shadow-sm ${category?"flex-1":"flex-[1.4]"} ${open?"border-blue-400 bg-blue-50 text-blue-900 ring-2 ring-blue-100":"border-slate-200 bg-white text-slate-800"}`}>
+                            <Icon size={17} className="shrink-0 text-blue-600"/>
+                            <span className="flex-1 truncate text-right">{category?groups.find(g=>g.id===activeGroup)?.name||"اختر التصنيف":categoryRecords.find(r=>r.key===activeRecord)?.label||"اختر فاتورة"}</span>
+                            <ChevronDown size={16} className={open?"shrink-0 rotate-180":"shrink-0"}/>
+                          </button>
+                        })}
                         <button type="button" aria-label="إدارة التصنيفات والفواتير" className="rounded-lg border bg-white px-3 text-xl font-bold"
                           onClick={()=>{if(!canSwitch())return;if(ledgerDisplayMode==="accounting"){setSupplierAccountingActionMenu(null);setSupplierAccountingManagerOpen(true)}
                           else{setSupplierAccountingActionMenu(null);setVerticalCategoryDraft("");setVerticalCategoryEditingId(null);setVerticalCategoryFormOpen(false);setVerticalLedgerManagerOpen(true)}}}>⋮</button>
@@ -5557,33 +5584,46 @@ ${folderCustomers
                       </div>
                     )}
 
-                    {accountingListManagementEnabled && supplierAccountingPicker && (
-                      <AccountPickerDropdown anchor={supplierAccountingPicker === "category" ? accountingCategoryButtonRef.current : accountingSheetButtonRef.current}
-                        label={supplierAccountingPicker === "category" ? "اختر التصنيف" : "اختر الفاتورة"} onClose={() => setSupplierAccountingPicker(null)}>
-                          <div className="space-y-1">
-                            {supplierAccountingPicker === "category" ? [
-                              ...currentAccountingCategories.slice().sort((a, b) => Number(Boolean(b.isPinned)) - Number(Boolean(a.isPinned)) || Number(Boolean(b.isFavorite)) - Number(Boolean(a.isFavorite))).map(category => ({ ...category, count: currentAccountingSheets.filter(sheet => sheet.categoryId === category.id).length })),
-                            ].map(category => {
-                              const isSelected = activeAccountingCategoryId === category.id;
-                              return <button key={category.id} type="button" aria-pressed={isSelected} onClick={() => { setSupplierAccountingPicker(null); void chooseAccountingCategory(category.id); }} className={`flex w-full items-center justify-between gap-3 rounded-xl border px-4 py-3 text-right transition ${isSelected ? "border-blue-300 bg-blue-50 text-blue-950" : "border-slate-100 bg-white text-slate-700 hover:bg-slate-50"}`}>
-                                <span className="flex min-w-0 items-center gap-3"><Folder className={`h-5 w-5 shrink-0 ${isSelected ? "text-blue-600" : "text-slate-400"}`}/><span className="truncate text-sm font-bold">{category.isPinned ? "📌 " : ""}{category.isFavorite ? "⭐ " : ""}{category.name}</span></span>
-                                <span className="flex shrink-0 items-center gap-2"><span className="rounded-full bg-slate-100 px-2 py-0.5 text-xs font-bold text-slate-500">{category.count}</span>{isSelected && <Check className="h-4 w-4 text-blue-600"/>}</span>
-                              </button>;
-                            }) : visibleAccountingSheets.slice().sort((a, b) => Number(Boolean(b.isPinned)) - Number(Boolean(a.isPinned)) || Number(Boolean(b.isFavorite)) - Number(Boolean(a.isFavorite))).map(sheet => {
-                              const isSelected = activeAccountingSheet?.id === sheet.id;
-                              return <button key={sheet.id} type="button" aria-pressed={isSelected} onClick={() => { setSupplierAccountingPicker(null); void chooseAccountingSheet(sheet.id); }} className={`flex w-full items-center justify-between gap-3 rounded-xl border px-4 py-3 text-right transition ${isSelected ? "border-amber-300 bg-amber-50 text-amber-950" : "border-slate-100 bg-white text-slate-700 hover:bg-slate-50"}`}>
-                                <span className="flex min-w-0 items-center gap-3"><BookOpen className={`h-5 w-5 shrink-0 ${isSelected ? "text-amber-600" : "text-slate-400"}`}/><span className="truncate text-sm font-bold">{sheet.isPinned ? "📌 " : ""}{sheet.isFavorite ? "⭐ " : ""}{invoiceName(sheet.name,"فاتورة")}</span></span>
-                                {isSelected && <Check className="h-4 w-4 shrink-0 text-amber-600"/>}
-                              </button>;
-                            })}
-                            {supplierAccountingPicker === "sheet" && !visibleAccountingSheets.length && <div className="flex flex-col items-center gap-3 py-7 text-center"><p className="text-sm text-slate-500">ماكو فواتير بهذا التصنيف.</p><button type="button" onClick={() => { setSupplierAccountingPicker(null); void createAccountingSheet(); }} className="inline-flex items-center gap-1.5 rounded-lg bg-blue-600 px-4 py-2.5 text-sm font-bold text-white hover:bg-blue-700"><Plus className="h-4 w-4"/>إنشاء فاتورة</button></div>}
-                          </div>
+                    {supplierAccountingPicker && (
+                      <AccountPickerDropdown
+                        anchor={supplierAccountingPicker==="category"?accountingCategoryButtonRef.current:accountingSheetButtonRef.current}
+                        label={supplierAccountingPicker==="category"?"اختر التصنيف":"اختر الفاتورة"} onClose={()=>setSupplierAccountingPicker(null)}>
+                        <div className="space-y-1.5">
+                          {(supplierAccountingPicker==="category"
+                            ? groups.map(g=>({key:g.id,label:g.name,count:g.records.length,selected:g.id===activeGroup,
+                              choose:()=>{if(g.id!==activeGroup)chooseRecord(g.records[0]?.source||g.members[0],g.records[0]?.id)}}))
+                            : categoryRecords.map(r=>({key:r.key,label:r.label,count:undefined,selected:r.key===activeRecord,
+                              choose:()=>{if(r.key!==activeRecord)chooseRecord(r.source,r.id)}}))
+                          ).map(item=>{
+                            const Icon=supplierAccountingPicker==="category"?Folder:FileText;
+                            return <button type="button" key={item.key} aria-pressed={item.selected}
+                              onClick={()=>{setSupplierAccountingPicker(null);item.choose()}}
+                              className={`flex min-h-12 w-full items-center gap-3 rounded-xl border px-3 py-2 text-right text-sm font-bold ${item.selected?"border-blue-300 bg-blue-50 text-blue-950":"border-slate-100 bg-white text-slate-700 hover:bg-slate-50"}`}>
+                              <Icon size={20} className={item.selected?"shrink-0 text-blue-600":"shrink-0 text-slate-400"}/>
+                              <span className="min-w-0 flex-1 break-words">{item.label}</span>
+                              {item.count!==undefined&&<span className="rounded-full bg-slate-100 px-2.5 py-1 text-xs text-slate-500">{item.count}</span>}
+                              {item.selected&&<Check size={18} className="shrink-0 text-blue-600"/>}
+                            </button>
+                          })}
+                          {supplierAccountingPicker==="sheet"&&<>
+                            {!categoryRecords.length&&<p className="p-3 text-center text-sm text-slate-500">لا توجد فواتير في هذا التصنيف</p>}
+                            <button type="button" className="sticky bottom-0 flex w-full items-center justify-center gap-2 rounded-xl bg-blue-600 p-3 text-sm font-bold text-white"
+                              onClick={()=>{setSupplierAccountingPicker(null);newRecord()}}><Plus size={18}/>إنشاء فاتورة جديدة</button>
+                          </>}
+                        </div>
                       </AccountPickerDropdown>
                     )}
 
-                    {accountingManagerDialog && (
-                      <div className="fixed inset-0 z-[100] flex items-center justify-center bg-slate-950/45 p-4" dir="rtl">
-                        <form role="dialog" aria-modal="true" aria-labelledby="accounting-manager-dialog-title" onSubmit={event => { event.preventDefault(); void submitAccountingManagerDialog().catch(error => { console.error("Failed to update accounting list management:", error); showToast("تعذر حفظ التغيير."); }); }} className="w-full max-w-md rounded-2xl border border-slate-200 bg-white p-5 shadow-2xl">
+                    {accountingManagerDialog && createPortal(
+                      <div className="fixed inset-0 z-[10000] overflow-auto flex items-center justify-center bg-slate-950/45 p-4" dir="rtl">
+                        <form role="dialog" aria-modal="true" aria-labelledby="accounting-manager-dialog-title" onSubmit={async event=>{
+                          event.preventDefault();
+                          if(managerLock.current)return;
+                          managerLock.current=true;setManagerBusy(true);setManagerError("");
+                          try{await submitAccountingManagerDialog()}
+                          catch(error){setManagerError(error instanceof Error?error.message:"تعذر الحفظ. حاول مرة أخرى.")}
+                          finally{managerLock.current=false;setManagerBusy(false)}
+                        }} className="w-full max-w-md rounded-2xl border border-slate-200 bg-white p-5 shadow-2xl">
                           <h3 id="accounting-manager-dialog-title" className="text-base font-black text-slate-900">
                             {accountingManagerDialog.kind === "createCategory" ? "إنشاء تصنيف جديد" :
                               accountingManagerDialog.kind === "renameCategory" ? "إعادة تسمية التصنيف" :
@@ -5595,7 +5635,7 @@ ${folderCustomers
                           {["createCategory", "renameCategory", "createSheet", "renameSheet"].includes(accountingManagerDialog.kind) && (
                             <label className="mt-4 block text-xs font-bold text-slate-700">
                               الاسم
-                              <input autoFocus value={accountingManagerDialog.value} onChange={event => setAccountingManagerDialog(current => current ? { ...current, value: event.target.value } : current)} className="mt-1.5 w-full rounded-lg border border-slate-300 px-3 py-2.5 text-sm outline-none focus:border-blue-500 focus:ring-2 focus:ring-blue-100" />
+                              <input autoFocus disabled={managerBusy} value={accountingManagerDialog.value} onChange={event => setAccountingManagerDialog(current => current ? { ...current, value: event.target.value } : current)} className="mt-1.5 w-full rounded-lg border border-slate-300 px-3 py-2.5 text-sm outline-none focus:border-blue-500 focus:ring-2 focus:ring-blue-100" />
                             </label>
                           )}
                           {accountingManagerDialog.kind === "moveSheet" && (
@@ -5616,15 +5656,16 @@ ${folderCustomers
                           )}
                           {accountingManagerDialog.kind === "deleteCategory" && <p className="mt-3 text-sm leading-6 text-slate-600">سيُحذف التصنيف «{accountingManagerDialog.value}»، وتُنقل فواتيره المحفوظة إلى تصنيف آخر تلقائياً.</p>}
                           {accountingManagerDialog.kind === "deleteSheet" && <p className="mt-3 text-sm leading-6 text-slate-600">سيتم حذف «{accountingManagerDialog.value}» وبنودها من حساب العميل.</p>}
+                          {managerError&&<p role="alert" className="mt-3 text-sm text-rose-700">{managerError}</p>}
                           <div className="mt-5 flex justify-end gap-2">
-                            <button type="button" onClick={() => setAccountingManagerDialog(null)} className="rounded-lg border border-slate-300 px-4 py-2 text-xs font-bold text-slate-700 hover:bg-slate-50">إلغاء</button>
-                            <button type="submit" className={`rounded-lg px-4 py-2 text-xs font-bold text-white ${accountingManagerDialog.kind.startsWith("delete") ? "bg-rose-600 hover:bg-rose-700" : "bg-blue-600 hover:bg-blue-700"}`}>
-                              {accountingManagerDialog.kind.startsWith("delete") ? "تأكيد الحذف" : "حفظ"}
+                            <button type="button" disabled={managerBusy} onClick={() => setAccountingManagerDialog(null)} className="rounded-lg border border-slate-300 px-4 py-2 text-xs font-bold text-slate-700 hover:bg-slate-50">إلغاء</button>
+                            <button type="submit" disabled={managerBusy} className={`rounded-lg px-4 py-2 text-xs font-bold text-white ${accountingManagerDialog.kind.startsWith("delete") ? "bg-rose-600 hover:bg-rose-700" : "bg-blue-600 hover:bg-blue-700"}`}>
+                              {managerBusy?"جارٍ الحفظ…":accountingManagerDialog.kind.startsWith("delete") ? "تأكيد الحذف" : "حفظ"}
                             </button>
                           </div>
                         </form>
                       </div>
-                    )}
+                    ,document.body)}
 
                     {ledgerDisplayMode === "accounting" && selectedCustomer ? (activeAccountingSheet ? (
                       <div className="mx-auto w-full max-w-5xl space-y-2" dir="rtl">
