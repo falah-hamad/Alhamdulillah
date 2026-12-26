@@ -209,7 +209,7 @@ export function applySalesReturn(invoice: Invoice, products: Product[], request:
   // The active lines remain compatible with all current ledger views. The exact pre-return
   // document is kept separately, with an immutable operation history. Never reconstruct older returns.
   const updated:Invoice={...invoice,items,...(embeddedExtras?{invoiceExtras:embeddedExtras}:{}),...(!invoice.embeddedSheetId&&usesLedgerRows(invoice)?{salesReturnProjectionStart:invoice.salesReturnProjectionStart??(invoice.salesReturns?.length||0)}:{}),grandTotal:p.net,paidAmount:money(cents(p.paid)-refund),
-    remainingAmount:p.after,salesReturnBase:invoice.salesReturnBase||{capturedAt:request.at,items:invoice.items,total:money(cents(p.net)+cents(p.amount)),paid:p.paid,...(invoice.installments?{installments:invoice.installments}:{})},
+    remainingAmount:p.after,salesReturnBase:invoice.salesReturnBase||{capturedAt:request.at,items:invoice.items,total:money(cents(p.net)+cents(p.amount)),paid:p.paid,...(invoice.invoiceExtras?{invoiceExtras:invoice.invoiceExtras}:{}),...(invoice.installments?{installments:invoice.installments}:{})},
     salesReturns:[...(invoice.salesReturns||[]),record],...(installmentPlan?{installments:installmentPlan}:{})};
   if(request.posStamp){
     const costChange=-p.lines.filter(l=>l.disposition==="restock").reduce((n,l)=>n+(l.unitCost||0)*l.quantity,0);

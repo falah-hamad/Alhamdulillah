@@ -92,3 +92,38 @@ test("original global discount allocated exactly once, then additions and return
  assert.equal(r.invoice.invoiceExtras?.discountValue,0);
  assert.equal(liveMovementRows(r.invoice).find(x=>x.productId==="lamp")?.unitPrice,9000);
 });
+
+import {currentSheet,invoiceHistory,originalInvoice} from "../src/lib/invoiceViews";
+import {invoicePaper} from "../src/lib/invoicePaper";
+import {sheetTotals} from "../src/lib/sheetReferences";
+
+for(const mode of ["native","embedded"] as const){
+ test(mode+" unified view shows a return and price credit once each, without mutating history",()=>{
+  const i=mode==="native"?native():embedded().i;
+  const {invoice}=applyInvoiceMovements(i,products,req(i));
+  const saved=JSON.stringify(invoice);
+  const history=invoiceHistory(invoice);
+  assert.equal(history.length,4);
+  assert.equal(history.reduce((n,r)=>n+r.delta,100000),getInvoiceLedgerTotals(invoice).sales);
+  assert.deepEqual(originalInvoice(invoice)?.items,i.items);
+  const paper=currentSheet(invoicePaper(invoice));
+  const lamps=paper.rows.filter(r=>r.productId==="lamp");
+  assert.equal(lamps.length,1);
+  assert.equal(lamps[0].quantity,3);
+  assert.equal(lamps[0].total,24000);
+  assert.equal(JSON.stringify(invoice),saved);
+ });
+}
+test("legacy return, ledger discount and later receipt do not double count or leak into original",()=>{
+ const {i}=embedded();
+ i.invoiceExtras={...i.invoiceExtras,discountMode:"percentage",discountValue:10};
+ const {invoice}=applySalesReturn(i,products,{id:"r",at,reason:"قديم",expected:returnVersion(i),lines:[{lineId:"c1",quantity:1,disposition:"restock"}],refundAmount:0,method:""});
+ const legacy={id:"r",kind:"return" as const,createdAt:at,invoiceId:i.id,items:i.items,amount:18000,customerName:i.customerName};
+ assert.equal(invoiceHistory(invoice,[legacy,{...legacy,id:"unrelated",invoiceId:"other"}]).length,1);
+ const paper=currentSheet(invoicePaper(invoice));
+ assert.equal(paper.rows[0].quantity,2);
+ assert.equal(sheetTotals(paper.rows,paper.invoiceExtras).netTotal,72000);
+ const later={...invoice,invoiceExtras:{...invoice.invoiceExtras,installmentPayments:[]}};
+ assert.equal(originalInvoice(later)?.invoiceExtras?.installmentPayments?.length,1);
+ assert.equal(originalInvoice({...invoice,salesReturnBase:undefined}),undefined);
+});

@@ -1,7 +1,10 @@
+import InvoiceMovementsWorkspace from "./InvoiceMovementsWorkspace";
+import {currentSheet,originalInvoice} from "../lib/invoiceViews";
+import {movementUnavailable} from "../lib/invoiceMovements";
 import MovementEditorReview,{type MovementEditorSession} from "./MovementEditorReview";
 import {movementEditorRows} from "../lib/movementEditorDiff";
 import {movementWorkingInvoice,movementVersion,type MovementBatch,type MovementRequest} from "../lib/invoiceMovements";
-import {embeddedReturnKey,embeddedReturnInvoice,nativeReturnInvoice} from "../lib/embeddedReturnInvoice";
+import {embeddedReturnInvoice,nativeReturnInvoice} from "../lib/embeddedReturnInvoice";
 import {returnSourceLines} from "../lib/returnSelection";
 import {returnUnavailable} from "../lib/salesReturns";
 import {ReturnSourceList} from "./ReturnSourcePicker";
@@ -247,11 +250,8 @@ interface LedgerViewProps {
   onOpenNewCustomerModal: () => void;
   addCustomer?: (customer: Omit<Customer, "id" | "createdAt">) => Customer;
   updateCustomer?: (customer: Customer,options?:{postAccountingStock?:boolean}) => Promise<void> | void;
-  onOpenReturn?: (id:string,lines?:string[])=>void;
-  onOpenMovements?: (id:string)=>void;
+  onOpenReturn?: (id:string,lines?:string[],recordId?:string)=>void;
   commitInvoiceMovements?: (id:string,req:MovementRequest)=>Promise<MovementBatch>;
-  movementEditorTarget?:string;
-  onMovementEditorOpened?:()=>void;
   deleteCustomer?: (id: string) => void;
   restoreCustomer?: (id: string) => void;
   permanentDeleteCustomer?: (id: string) => void;
@@ -299,10 +299,7 @@ export default function LedgerView({
   addCustomer,
   updateCustomer: saveCustomer,
   onOpenReturn,
-  onOpenMovements,
   commitInvoiceMovements,
-  movementEditorTarget,
-  onMovementEditorOpened,
   deleteCustomer,
   restoreCustomer,
   permanentDeleteCustomer,
@@ -404,7 +401,7 @@ export default function LedgerView({
   const [movementReview,setMovementReview]=useState(false);
   const [returnPick,setReturnPick]=useState<{sheet:string;ids:string[]}|null>(null);
   const [returnList,setReturnList]=useState(false);
-  const invoiceTabs=[["invoice","الفاتورة"],["installments","تسديد"],["return","الترجيع"],["delivery","التوصيل والتسليم"],["representative","المندوب"],["reminder","تذكير"],["discount","الخصم"],["notes","الملاحظات والشروط"],["attachments","المرفقات"]] as const;
+  const invoiceTabs=[["invoice","الفاتورة"],["original","الفاتورة الأصلية"],["return","الترجيع"],["installments","تسديد"],["delivery","التوصيل والتسليم"],["representative","المندوب"],["reminder","تذكير"],["discount","الخصم"],["notes","الملاحظات والشروط"],["attachments","المرفقات"]] as const;
   const [accountingInvoiceExtraTab,setAccountingInvoiceExtraTab]=useState<typeof invoiceTabs[number][0]>("invoice");
   const showInvoice=accountingInvoiceExtraTab==="invoice";
   const tabBar=useRef<HTMLElement>(null);
@@ -1148,10 +1145,6 @@ ${folderCustomers
       return true;
     }catch(e){showToast(e instanceof Error?e.message:"تعذر فتح محرر الحركات.");return false;}
   }
-  useEffect(()=>{
-    if(!movementEditorTarget||movementEditorTarget!==returnSource?.id||movementSession)return;
-    if(beginMovementEditor())onMovementEditorOpened?.();else onMovementEditorOpened?.();
-  },[movementEditorTarget,returnSource?.id]);
   const returnLines=useMemo(()=>returnSource?returnSourceLines(returnSource):[],[returnSource]);
   const returnBlocked=returnSource?returnUnavailable(returnSource):"";
   const returnEligible=new Set<string>(returnLines.filter(l=>l.available>1e-8).map(l=>l.id));
@@ -2115,10 +2108,27 @@ ${folderCustomers
   };
   const activeSheetDoc=()=>{
     if(!selectedCustomer||!activeAccountingSheet)throw Error("اختر فاتورة");
-    const doc=sheetDoc(selectedCustomer,{...activeAccountingSheet,rows:accountingDraftRows,invoiceExtras:invoiceDraft});
+    const paper={...activeAccountingSheet,rows:accountingDraftRows,invoiceExtras:invoiceDraft};
+    const doc=sheetDoc(selectedCustomer,returnSource&&accountingSheetMode==="view"&&!accountingRowsDirty&&!invoiceExtrasDirty?currentSheet(paper):paper);
 
     return doc;
   };
+  const originalDoc=useMemo(()=>{
+    if(accountingInvoiceExtraTab!=="original"||!returnSource||!selectedCustomer)return;
+    const original=originalInvoice(returnSource);
+    if(!original)return;
+    const d=sheetDoc(selectedCustomer,invoicePaper(original));
+    const b=returnSource.salesReturnBase;
+    if(b){
+      d.totals=[["الإجمالي",b.total],["المسدّد",b.paid],["المتبقي",Math.max(0,b.total-b.paid)]];
+      d.fields={...d.fields,"الصافي":b.total};
+      if(d.settlementTimeline){
+        d.settlementTimeline.net=b.total;
+        d.settlementTimeline.paid=b.paid;
+      }
+    }
+    return d;
+  },[accountingInvoiceExtraTab,returnSource,selectedCustomer]);
   const sheetPrint=sheetDefault??activeAccountingSheet?.printSnapshot;
   const sheetSettings=sheetPrint?invoicePrintSettings(sheetPrint,settings):settings;
   const baseDesign=React.useMemo(()=>preset("sales"),[]);
@@ -2129,10 +2139,15 @@ ${folderCustomers
       return bg?{...base,background:bg,gradient:""}:base
     }catch{return base}
   };
+  const invoiceOutputDoc=()=> {
+    if(accountingInvoiceExtraTab!=="original")return activeSheetDoc();
+    if(!originalDoc)throw Error("لا توجد نسخة أصلية محفوظة");
+    return {...originalDoc,title:"الفاتورة الأصلية"};
+  };
   const handlePrintAccountingSheet = async () => {
     if (isAccountingPrinting) return; setIsAccountingPrinting(true);
     try { const design=printDesign("sheets");
-      if(design&&selectedCustomer&&activeAccountingSheet){await output(design,activeSheetDoc(),sheetSettings,"print");return}
+      if(design&&selectedCustomer&&activeAccountingSheet){await output(design,invoiceOutputDoc(),sheetSettings,"print");return}
       await printElement("accounting-report-document", { title: "فاتورة_" + (selectedCustomer?.name || "زبون") }); }
     catch (error) { console.error("Accounting sheet print failed:", error); showToast("تعذرت الطباعة. حاول مرة أخرى."); }
     finally { setIsAccountingPrinting(false); }
@@ -2140,7 +2155,7 @@ ${folderCustomers
   const handleExportAccountingSheetPDF = async () => {
     if (isAccountingExportingPDF) return; setIsAccountingExportingPDF(true);
     try { const design=printDesign("sheets");
-      if(design&&selectedCustomer&&activeAccountingSheet){await output(design,activeSheetDoc(),sheetSettings,"pdf");return}
+      if(design&&selectedCustomer&&activeAccountingSheet){await output(design,invoiceOutputDoc(),sheetSettings,"pdf");return}
       await exportElementToPDF("accounting-report-document", { filename: "فاتورة_" + (selectedCustomer?.name || "زبون") }); showToast("تم تجهيز طلب حفظ PDF."); }
     catch (error) { console.error("Accounting sheet PDF export failed:", error); showToast("تعذر حفظ PDF. حاول مرة أخرى."); }
     finally { setIsAccountingExportingPDF(false); }
@@ -5320,10 +5335,10 @@ ${folderCustomers
                   <div className="space-y-4 min-w-0">
                     {ledgerDisplayMode==="accounting"&&activeAccountingSheet&&
                       <nav dir="rtl" ref={tabBar} aria-label="أقسام الفاتورة" className="no-print sticky top-0 z-30 flex w-full min-w-0 overflow-x-auto border-b bg-white text-sm font-bold [scrollbar-width:none]">
-                        {invoiceTabs.map(([id,label],index)=><button type="button" key={id} aria-pressed={id===accountingInvoiceExtraTab} disabled={!!movementSession&&id!=="invoice"&&id!=="discount"}
+                        {invoiceTabs.filter(([id])=>id!=="original"||!!returnSource).map(([id,label],index)=><button type="button" key={id} aria-pressed={id===accountingInvoiceExtraTab} disabled={!!movementSession&&id!=="invoice"&&id!=="discount"}
                           onClick={e=>{setAccountingInvoiceExtraTab(id);e.currentTarget.scrollIntoView({block:"nearest",inline:"nearest"})}}
                           className={"relative shrink-0 border-b-[3px] px-3 py-3 "+(accountingInvoiceExtraTab===id?"border-blue-600 text-blue-700":"border-transparent text-slate-700")}>
-                          {index>0&&<span aria-hidden="true" className="absolute right-0 top-1/4 h-1/2 border-r border-slate-200"/>}{id==="return"&&paperOnly?"حركات الفاتورة":label}</button>)}
+                          {index>0&&<span aria-hidden="true" className="absolute right-0 top-1/4 h-1/2 border-r border-slate-200"/>}{returnSource&&id==="invoice"?"الفاتورة الحالية":returnSource&&id==="return"?"سجل الحركات":label}</button>)}
                       </nav>}
                     {/* View Mode Switcher */}
                     {(showInvoice||ledgerDisplayMode!=="accounting"||!activeAccountingSheet)&&<div className="space-y-2 no-print" dir="rtl">
@@ -5349,7 +5364,7 @@ ${folderCustomers
                         <button type="button" className="rounded-lg border bg-white p-2" onClick={newRecord}>＋ فاتورة</button>
                         <button type="button" className="rounded-lg border bg-white p-2" onClick={()=>ledgerDisplayMode==="accounting"?void handlePrintAccountingSheet():window.dispatchEvent(new Event("vertical-ledger-print"))}>طباعة</button>
                         <button type="button" className="rounded-lg border bg-white p-2" onClick={()=>ledgerDisplayMode==="accounting"?void handleExportAccountingSheetPDF():window.dispatchEvent(new Event("vertical-ledger-export-pdf"))}>تنزيل PDF</button>
-                        <button type="button" className="rounded-lg border bg-white p-2" onClick={()=>ledgerDisplayMode==="accounting"?setIsAccountingChangeLogOpen(true):window.dispatchEvent(new Event("vertical-ledger-open-history"))}>السجل</button>
+                        <button type="button" className="rounded-lg border bg-white p-2" onClick={()=>ledgerDisplayMode==="accounting"?setIsAccountingChangeLogOpen(true):window.dispatchEvent(new Event("vertical-ledger-open-history"))}>سجل التعديلات</button>
                         <span className="truncate">{(ledgerDisplayMode==="accounting"?sheetPrint:statementPrint)?.name||"ماستر"}</span>
                       </div>
                     </div>}
@@ -5619,8 +5634,8 @@ ${folderCustomers
 <div className="flex flex-wrap items-center gap-1.5">
                               <button type="button" id="accounting-mode-view" onClick={() => { if (accountingRowsDirty) { showToast("لديك تغييرات غير محفوظة؛ اختر حفظ التغييرات أو إلغاء."); return; } setAccountingSheetMode("view"); exitAccountingSelectionMode(); }} aria-pressed={accountingSheetMode === "view"} className={`inline-flex items-center gap-1.5 rounded-lg border px-3 py-2 text-xs font-bold ${accountingSheetMode === "view" ? "border-blue-600 bg-blue-600 text-white" : "border-slate-200 bg-white text-slate-700 hover:bg-slate-50"}`}><Eye className="h-4 w-4"/> عرض</button>
                               <button type="button" id="accounting-mode-edit" disabled={!!movementSession} onClick={() => { setAccountingSheetMode("edit"); }} aria-pressed={accountingSheetMode === "edit"} className={`inline-flex items-center gap-1.5 rounded-lg border px-3 py-2 text-xs font-bold ${accountingSheetMode === "edit" ? "border-blue-600 bg-blue-600 text-white" : "border-slate-200 bg-white text-slate-700 hover:bg-slate-50"}`}><Pencil className="h-4 w-4"/> تعديل</button>
-{returnSource&&commitInvoiceMovements&&accountingSheetMode==="view"&&!choosingReturn&&<button type="button" disabled={accountingRowsDirty||invoiceExtrasDirty||paymentDirty} onClick={beginMovementEditor} className="inline-flex items-center gap-1 rounded-lg border border-blue-200 bg-blue-50 px-3 py-2 text-xs font-bold text-blue-800">تسجيل حركة جديدة</button>}
-{returnSource&&onOpenReturn&&accountingSheetMode==="view"&&!choosingReturn&&<button type="button" disabled={!!returnBlocked||accountingRowsDirty||invoiceExtrasDirty||paymentDirty} title={returnBlocked||"تحديد البضائع من هذه الفاتورة"} onClick={()=>{setReturnPick({sheet:returnSource.id,ids:[]});setReturnList(false)}} className="inline-flex items-center gap-1 rounded-lg border border-blue-200 bg-blue-50 px-3 py-2 text-xs font-bold text-blue-800 disabled:opacity-40"><Package size={15}/> إنشاء مرتجع</button>}
+{returnSource&&commitInvoiceMovements&&accountingSheetMode==="view"&&!choosingReturn&&<button type="button" disabled={accountingRowsDirty||invoiceExtrasDirty||paymentDirty} onClick={beginMovementEditor} className="inline-flex items-center gap-1 rounded-lg border border-blue-200 bg-blue-50 px-3 py-2 text-xs font-bold text-blue-800">تسجيل حركة · إضافة أو ترجيع أو استبدال</button>}
+{returnSource&&onOpenReturn&&(!commitInvoiceMovements||!!movementUnavailable(returnSource))&&accountingSheetMode==="view"&&!choosingReturn&&<button type="button" disabled={!!returnBlocked||accountingRowsDirty||invoiceExtrasDirty||paymentDirty} title={returnBlocked||"تحديد البضائع من هذه الفاتورة"} onClick={()=>{setReturnPick({sheet:returnSource.id,ids:[]});setReturnList(false)}} className="inline-flex items-center gap-1 rounded-lg border border-blue-200 bg-blue-50 px-3 py-2 text-xs font-bold text-blue-800 disabled:opacity-40"><Package size={15}/> إنشاء مرتجع</button>}
 </div>
                             {(accountingSheetMode === "edit" || invoiceExtrasDirty) && <div className="flex flex-wrap items-center gap-2">
                               <button type="button" id="accounting-save-changes" onClick={() => { void saveAccountingInvoiceExtras().catch((error) => { console.error("Failed to save accounting sheet:", error); showToast(error instanceof Error ? error.message : "تعذر حفظ الفاتورة."); }); }} disabled={(!accountingRowsDirty && !invoiceExtrasDirty) || isSavingAccountingInvoiceExtras || isUploadingAccountingInvoiceAttachment} className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-600 px-3 py-2 text-xs font-bold text-white disabled:cursor-not-allowed disabled:opacity-50"><Check className="h-4 w-4"/> حفظ التغييرات</button>
@@ -5788,15 +5803,18 @@ ${folderCustomers
 
 
 
-                                {accountingInvoiceExtraTab === "return" && paperOnly&&onOpenReturn&&activeAccountingSheet&&selectedCustomer?<section className="space-y-3 rounded-2xl border bg-white p-3">
-                                  <h3 className="font-extrabold text-blue-900">حركات الفاتورة</h3>
-                                  {onOpenMovements&&returnSource&&<><div className="flex flex-wrap gap-2"><button className="rounded-xl bg-blue-700 px-4 py-3 font-bold text-white" disabled={accountingRowsDirty||invoiceExtrasDirty||paymentDirty||!commitInvoiceMovements} onClick={beginMovementEditor}>تسجيل حركة جديدة</button><button className="rounded-xl border p-3 font-bold text-blue-800" onClick={()=>onOpenMovements(returnSource.id)}>سجل الحركات</button></div><p className="text-xs text-slate-500">{(returnSource.invoiceMovements||[]).reduce((n,b)=>n+b.steps.length,0)} حركة معتمدة</p></>}
-                                  <h4 className="font-bold text-slate-800">المرتجعات والإشعارات</h4>
-                                  <p className="text-sm text-slate-600">سجّل المرتجع فعلياً ليؤثر على الدين والمخزون وفق الكميات الموثّقة.</p>
-                                  {(activeAccountingSheet.salesReturns||[]).map(r=><article key={r.id} className="rounded-xl border p-3 text-sm"><b>{r.kind==="credit-note"?"إشعار دائن":"فاتورة مرتجعة"} · {formatThousands(r.amount)} {settings.currency}</b><p>{r.at.slice(0,10)} · {r.reason}</p></article>)}
+{accountingInvoiceExtraTab==="original"&&returnSource&&<section className="space-y-3">
+  {originalDoc?<><p className="rounded-xl bg-slate-50 p-3 text-sm text-slate-700">
+    {returnSource.salesReturnBase?"نسخة للقراءة فقط قبل أول حركة مسجّلة · "+returnSource.salesReturnBase.capturedAt.slice(0,10):"لا توجد حركات مسجّلة بعد. النسخة المحفوظة هي الحالية."}
+  </p>
+  <InvoicePaper key={"base-"+returnSource.id} design={printDesign("sheets")} settings={sheetSettings} doc={originalDoc} editing={false} rows={[]} selected={-1} select={()=>{}} change={()=>{}} add={()=>{}}/>
+  </>:<p>لا توجد نسخة محفوظة قبل الحركات لهذه الفاتورة القديمة.</p>}
+</section>}
+{accountingInvoiceExtraTab==="return"&&returnSource&&selectedCustomer&&commitInvoiceMovements&&onOpenReturn?<section>
+  {accountingRowsDirty||invoiceExtrasDirty||paymentDirty?<p className="p-3">احفظ التغييرات أو ألغها قبل عرض السجل.</p>:
+  <InvoiceMovementsWorkspace key={returnSource.id} invoice={returnSource} settings={settings} customers={[selectedCustomer]} products={products} commit={commitInvoiceMovements}
+    back={()=>setAccountingInvoiceExtraTab("invoice")} startMovement={beginMovementEditor} openReturns={recordId=>onOpenReturn(returnSource.id,[],recordId)}/>}
                                   {(accountingInvoiceExtrasDraft.returnReason||accountingInvoiceExtrasDraft.returnStatus)&&<p className="rounded-xl bg-amber-50 p-3 text-xs">ملاحظة قديمة للترجيع (ليست قيداً محاسبياً): {accountingInvoiceExtrasDraft.returnStatus||""} {accountingInvoiceExtrasDraft.returnReason||""}</p>}
-                                  <button className="rounded-xl bg-blue-700 px-4 py-3 font-bold text-white" disabled={accountingRowsDirty||invoiceExtrasDirty||paymentDirty} onClick={()=>onOpenReturn(projection?.originals.get(activeAccountingSheet.id)?.id||embeddedReturnKey(selectedCustomer.id,activeAccountingSheet.id))}>إنشاء مرتجع / سجل المرتجعات</button>
-                                  {(accountingRowsDirty||invoiceExtrasDirty||paymentDirty)&&<p className="text-xs text-amber-800">احفظ التغييرات قبل فتح المرتجع.</p>}
                                 </section>:accountingInvoiceExtraTab === "return" && <div className="grid gap-3 sm:grid-cols-3">
                                   <label className="space-y-1 text-sm font-semibold text-slate-700">حالة الترجيع<select value={accountingInvoiceExtrasDraft.returnStatus || ""} onChange={e => updateAccountingInvoiceExtrasDraft("returnStatus", e.target.value)} className="w-full rounded-xl border border-slate-200 px-3 py-2.5 font-normal"><option value="">لا يوجد ترجيع</option><option>طلب ترجيع</option><option>تم الترجيع</option><option>ترجيع جزئي</option></select></label>
                                   <label className="space-y-1 text-sm font-semibold text-slate-700">طريقة إعادة المبلغ<select value={accountingInvoiceExtrasDraft.refundMethod || ""} onChange={e => updateAccountingInvoiceExtrasDraft("refundMethod", e.target.value)} className="w-full rounded-xl border border-slate-200 px-3 py-2.5 font-normal"><option value="">اختر الطريقة</option><option>رصيد للعميل</option><option>استرداد نقدي</option><option>عكس على الحساب</option></select></label>

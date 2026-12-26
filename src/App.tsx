@@ -1,5 +1,4 @@
 import type {MovementRequest,MovementBatch} from "./lib/invoiceMovements";
-import InvoiceMovementsWorkspace from "./components/InvoiceMovementsWorkspace";
 import {customerEmbeddedReturnInvoices,nativeReturnInvoice} from "./lib/embeddedReturnInvoice";
 import SalesReturnsWorkspace from "./components/SalesReturnsWorkspace";
 import WorkOrdersView from "./components/WorkOrdersView";
@@ -155,7 +154,7 @@ export default function App() {
 
   const [currentTab, setCurrentTabRaw] = useState("home");
   const [returnTarget,setReturnTarget]=useState<string>();
-  const [movementEditorTarget,setMovementEditorTarget]=useState<string>();
+  const [returnRecordId,setReturnRecordId]=useState<string>();
   const [returnInitialLines,setReturnInitialLines]=useState<string[]>([]);
   const [invoiceTemplate, setInvoiceTemplate] = useState<ReadyInvoiceTemplate>();
   const [workPrint,setWorkPrint]=useState(false);
@@ -211,15 +210,14 @@ export default function App() {
   }, []);
   guardedNavigationRef.current = requestLedgerNavigation;
   const setCurrentTab = useCallback((next: React.SetStateAction<string>) => {
-    const action = () => { setInitialLedgerMode("vertical"); setPurchaseTarget(undefined); setInvoiceTemplate(undefined); setWorkPrint(false); setReturnTarget(undefined); setReturnInitialLines([]); setCurrentTabRaw(next); };
+    const action = () => { setInitialLedgerMode("vertical"); setPurchaseTarget(undefined); setInvoiceTemplate(undefined); setWorkPrint(false); setReturnTarget(undefined);setReturnRecordId(undefined); setReturnInitialLines([]); setCurrentTabRaw(next); };
     if (typeof next === "string" && next === currentTab) return;
     requestLedgerNavigation(action);
   }, [currentTab, requestLedgerNavigation]);
 
-  const openInvoiceMovements=useCallback((id:string)=>{requestLedgerNavigation(()=>{setReturnTarget(id);setCurrentTabRaw("invoice-movements")})},[requestLedgerNavigation]);
 
-  const openSalesReturn=useCallback((id:string,lines:string[]=[])=>{
-    requestLedgerNavigation(()=>{setInitialLedgerMode("vertical");setPurchaseTarget(undefined);setInvoiceTemplate(undefined);setWorkPrint(false);setReturnTarget(id);setReturnInitialLines(lines);setCurrentTabRaw("returns")});
+  const openSalesReturn=useCallback((id:string,lines:string[]=[],recordId?:string)=>{
+    requestLedgerNavigation(()=>{setInitialLedgerMode("vertical");setPurchaseTarget(undefined);setInvoiceTemplate(undefined);setWorkPrint(false);setReturnTarget(id);setReturnRecordId(recordId);setReturnInitialLines(lines);setCurrentTabRaw("returns")});
   },[requestLedgerNavigation]);
 
   useEffect(() => {
@@ -1104,8 +1102,7 @@ export default function App() {
               commitReturn={commitSalesReturn} settleReturnCredit={commitReturnCredit} updateProduct={updateProduct} openInvoice={handleSelectInvoiceForLedger} />
           )}
 
-          {currentTab==="invoice-movements"&&(()=>{const i=returnInvoices.find(i=>i.id===returnTarget);return i?<InvoiceMovementsWorkspace key={i.id} invoice={i} settings={settings} customers={activeCustomers} products={products} commit={commitInvoiceMovements} back={()=>handleSelectInvoiceForLedger(i.customerId,i.id)} startMovement={()=>{setMovementEditorTarget(i.id);handleSelectInvoiceForLedger(i.customerId,i.id)}} openReturns={()=>openSalesReturn(i.id)}/>:<p className="p-4">الفاتورة غير متاحة.</p>})()}
-          {["returns","credit-notes"].includes(currentTab)&&<SalesReturnsWorkspace key={currentTab+(returnTarget||"")} financialOnly={currentTab==="credit-notes"} invoices={returnInvoices} settings={settings} initialInvoiceId={currentTab==="returns"?returnTarget:undefined} initialLineIds={currentTab==="returns"?returnInitialLines:undefined} customers={activeCustomers} products={products}
+          {["returns","credit-notes"].includes(currentTab)&&<SalesReturnsWorkspace key={currentTab+(returnTarget||"")} financialOnly={currentTab==="credit-notes"} invoices={returnInvoices} settings={settings} initialRecordId={currentTab==="returns"?returnRecordId:undefined} initialInvoiceId={currentTab==="returns"?returnTarget:undefined} initialLineIds={currentTab==="returns"?returnInitialLines:undefined} customers={activeCustomers} products={products}
             commit={commitSalesReturn} settleCredit={commitReturnCredit} openInvoice={handleSelectInvoiceForLedger} openPos={()=>setCurrentTab("pos-returns")}/>}
           {["create-invoice", "quotes", "orders", "installments"].includes(currentTab) && (
             <SalesOperationsView
@@ -1196,10 +1193,7 @@ export default function App() {
               targetInvoiceId={ledgerTargetInvoiceId}
               selectionStorageScope={currentUser?.uid || (isGuest ? "guest" : "local")}
               onOpenReturn={openSalesReturn}
-              onOpenMovements={openInvoiceMovements}
               commitInvoiceMovements={commitInvoiceMovements}
-              movementEditorTarget={movementEditorTarget}
-              onMovementEditorOpened={()=>setMovementEditorTarget(undefined)}
               onReturnToCustomerDataTable={customerDataTableReturnRequested ? () => setCurrentTab("customers") : undefined}
               clearTargets={() => {
                 setLedgerTargetCustomerId(null);
@@ -1537,11 +1531,8 @@ interface LedgerWrapperProps {
   targetInvoiceId: string | null;
   selectionStorageScope: string;
   onReturnToCustomerDataTable?: () => void;
-  onOpenReturn?: (id:string,lines?:string[])=>void;
-  onOpenMovements?: (id:string)=>void;
+  onOpenReturn?: (id:string,lines?:string[],recordId?:string)=>void;
   commitInvoiceMovements?: (id:string,req:MovementRequest)=>Promise<MovementBatch>;
-  movementEditorTarget?:string;
-  onMovementEditorOpened?:()=>void;
   clearTargets: () => void;
   changeLogs?: any[];
   isCloudSyncing?: boolean;
@@ -1585,10 +1576,7 @@ function LedgerWrapper({
   selectionStorageScope,
   onReturnToCustomerDataTable,
   onOpenReturn,
-  onOpenMovements,
   commitInvoiceMovements,
-  movementEditorTarget,
-  onMovementEditorOpened,
   clearTargets,
   changeLogs,
   isCloudSyncing,
@@ -1679,10 +1667,7 @@ function LedgerWrapper({
       setSelectedInvoiceId={handleSelectedInvoiceChange}
       onReturnToCustomerDataTable={onReturnToCustomerDataTable}
       onOpenReturn={onOpenReturn}
-      onOpenMovements={onOpenMovements}
       commitInvoiceMovements={commitInvoiceMovements}
-      movementEditorTarget={movementEditorTarget}
-      onMovementEditorOpened={onMovementEditorOpened}
       changeLogs={changeLogs}
       isCloudSyncing={isCloudSyncing}
       addChangeLog={addChangeLog}

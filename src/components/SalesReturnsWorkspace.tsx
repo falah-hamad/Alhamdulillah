@@ -1,9 +1,9 @@
 import type {Stamp} from "../lib/pos";
 import {useEffect,useMemo,useRef,useState} from "react";
 import {ArrowRight,Check,FileText,RotateCcw,Search,PackageCheck,Wallet,Minus,Plus,X,ClipboardList} from "lucide-react";
-import {collection,onSnapshot} from "firebase/firestore";
+import {useLegacyReturns} from "../hooks/useLegacyReturns";
 import {useAuth} from "../contexts/AuthContext";
-import {db} from "../lib/firebase";
+
 import type {Customer,Invoice,Product,SystemSettings} from "../types";
 import {getInvoiceLedgerTotals} from "../lib/debtLedgerSources";
 import {addReturnSelections,dispositionLimit,returnDispositionOptions,returnSourceLines,type ReturnSelectionValues} from "../lib/returnSelection";
@@ -20,14 +20,14 @@ const field="mt-1 w-full rounded-xl border border-slate-200 bg-white p-3 text-sm
 const btn="rounded-xl bg-blue-700 px-4 py-3 font-bold text-white disabled:opacity-40";
 type ReturnDraft={id:string;invoiceId:string;reason:string;values:Record<string,{quantity:string;disposition:ReturnDisposition}>;noteAmount:string;refundMode:"credit"|"full"|"split";refundInput:string;method:string;at:string;printTemplateId?:string};
 type Legacy=SalesPrintRecord & {invoiceId?:string;printSnapshot?:InvoicePrintSnapshot|null};
-export default function SalesReturnsWorkspace({invoices,settings,initialInvoiceId,initialLineIds,customers,products,commit,settleCredit,openInvoice,openPos,financialOnly=false,posContext}:{key?:string;financialOnly?:boolean;posContext?:{stamp:()=>Stamp;walkInIds:string[]};invoices:Invoice[];settings:SystemSettings;initialInvoiceId?:string;initialLineIds?:string[];customers?:Customer[];products?:Product[];commit:(invoiceId:string,request:SalesReturnRequest)=>Promise<SalesReturnRecord>;settleCredit:(id:string,request:ReturnCreditRequest)=>Promise<ReturnCreditSettlement>;openInvoice:(customerId:string,invoiceId:string)=>void;openPos:()=>void}){
+export default function SalesReturnsWorkspace({invoices,settings,initialRecordId,initialInvoiceId,initialLineIds,customers,products,commit,settleCredit,openInvoice,openPos,financialOnly=false,posContext}:{key?:string;financialOnly?:boolean;posContext?:{stamp:()=>Stamp;walkInIds:string[]};invoices:Invoice[];settings:SystemSettings;initialRecordId?:string;initialInvoiceId?:string;initialLineIds?:string[];customers?:Customer[];products?:Product[];commit:(invoiceId:string,request:SalesReturnRequest)=>Promise<SalesReturnRecord>;settleCredit:(id:string,request:ReturnCreditRequest)=>Promise<ReturnCreditSettlement>;openInvoice:(customerId:string,invoiceId:string)=>void;openPos:()=>void}){
  const {currentUser}=useAuth();const uid=currentUser?.uid;
  const [id,setId]=useState(initialInvoiceId||"");
  const [query,setQuery]=useState("");
  const [values,setValues]=useState<ReturnSelectionValues>(()=>{const source=invoices.find(i=>i.id===initialInvoiceId);return source&&initialLineIds?addReturnSelections(source,{},initialLineIds):{}});
  const [picked,setPicked]=useState<string[]>([]);
  const [collapsed,setCollapsed]=useState(!!initialLineIds?.length);
- const [screen,setScreen]=useState<"create"|"history">(initialInvoiceId||financialOnly?"create":"history");
+ const [screen,setScreen]=useState<"create"|"history">(initialRecordId?"history":initialInvoiceId||financialOnly?"create":"history");
  useEffect(()=>{if(initialLineIds?.length){const t=setTimeout(()=>document.getElementById("return-selected-items")?.scrollIntoView({block:"start"}),80);return ()=>clearTimeout(t)}},[]);
  const [pendingInvoiceId,setPendingInvoiceId]=useState<string|null>(null);
  const appliedInitial=useRef(!!invoices.find(i=>i.id===initialInvoiceId));
@@ -45,7 +45,7 @@ export default function SalesReturnsWorkspace({invoices,settings,initialInvoiceI
  const [draft,setDraft]=useState<ReturnDraft|null>(null);
  const [draftId,setDraftId]=useState("");
  useEffect(()=>{try{setDraft(JSON.parse(localStorage.getItem(draftKey)||"null"));}catch{setDraft(null)}},[draftKey]);
- const [legacy,setLegacy]=useState<Legacy[]>([]);
+ const legacyRecords=useLegacyReturns(uid);
  const [creditMode,setCreditMode]=useState<"apply"|"refund">("apply");
  const [creditTarget,setCreditTarget]=useState("");
  const [creditValue,setCreditValue]=useState("");
@@ -71,12 +71,6 @@ export default function SalesReturnsWorkspace({invoices,settings,initialInvoiceI
  const walkIn=!!invoice&&!!posContext?.walkInIds.includes(invoice.customerId);
  const returnTemplates=settings.documentTemplates?.print?.filter(t=>t.documentKind==="salesReturns"&&!t.archived)??[];
  const design=useMemo(()=>captureReturnPrint(settings,printTemplateId),[settings,printTemplateId]);
- useEffect(()=>{
-   const key="master-sales-records-"+(uid||"guest");
-   try{setLegacy((JSON.parse(localStorage.getItem(key)||"[]") as Legacy[]).filter(r=>r.kind==="return"));}catch{setLegacy([])}
-   if(!uid)return;
-   return onSnapshot(collection(db,"users",uid,"salesOperations"),snap=>{if(!snap.metadata.hasPendingWrites)setLegacy(snap.docs.map(d=>d.data() as Legacy).filter(r=>r.kind==="return"));},()=>{});
- },[uid]);
  const lines:ReturnLineInput[]=(Object.entries(values) as [string,{quantity:string;disposition:ReturnDisposition}][]).filter(([,v])=>v.quantity.trim()!==""&&Number(v.quantity)!==0).map(([lineId,v])=>({lineId,quantity:Number(v.quantity),disposition:v.disposition}));
  let preview:ReturnType<typeof previewSalesReturn>|undefined,problem="";
  if(invoice&&(financialOnly?noteAmount.trim()!=="":lines.length)){try{preview=previewSalesReturn(invoice,financialOnly?[]:lines,financialOnly?Number(noteAmount):undefined,!!posContext)}catch(e){problem=e instanceof Error?e.message:"راجع الكميات."}}
@@ -85,6 +79,19 @@ export default function SalesReturnsWorkspace({invoices,settings,initialInvoiceI
  const validRefund=!!preview&&Number.isFinite(refund)&&refund>=0&&refund<=preview.entitlement&&Math.round(refund*100)/100===refund;
  const fmt=(n:number)=>n.toLocaleString("en-US",{maximumFractionDigits:2})+" "+settings.currency;
  const records=invoices.flatMap(i=>i.salesReturns||[]).sort((a,b)=>b.at.localeCompare(a.at));
+ const recordIds=new Set(records.map(r=>r.id));
+ const legacy=legacyRecords.filter(r=>!recordIds.has(r.id));
+ const pendingRecord=useRef(initialRecordId);
+ useEffect(()=>{
+   const target=pendingRecord.current;
+   if(!target)return;
+   const record=records.find(r=>r.invoiceId===initialInvoiceId&&r.id===target);
+   const old=legacy.find(r=>r.invoiceId===initialInvoiceId&&r.id===target);
+   if(record)setDetail(record);
+   else if(old)setLegacyDetail(old);
+   else return;
+   pendingRecord.current=undefined;
+ },[initialInvoiceId,records,legacy]);
  const viewRecords=records.filter(r=>!!invoices.find(i=>i.id===r.invoiceId)?.pos===!!posContext).filter(r=>financialOnly?r.kind==="credit-note":r.kind!=="credit-note");
  const history=viewRecords.filter(r=>(!from||r.at.slice(0,10)>=from)&&(!to||r.at.slice(0,10)<=to)&&(r.customerName+" "+r.invoiceNumber+" "+r.id+" "+r.reason).toLowerCase().includes(listQuery.toLowerCase().trim()));
  const applyChoose=(next:string)=>{setDraftId("");setId(next);setValues({});setPicked([]);setCollapsed(false);setReason("");setNoteAmount("");setReview(null);setMessage("");setRefundMode("credit");setRefundInput("");setPendingInvoiceId(null)};

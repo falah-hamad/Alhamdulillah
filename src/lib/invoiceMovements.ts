@@ -90,7 +90,7 @@ function consumeCredit(i:Invoice,amount:number,id:string,at:string){
  return {...i,salesReturns:records};
 }
 function protectBase(i:Invoice,at:string){
- const t=totals(i);return i.salesReturnBase?i:{...i,salesReturnBase:{capturedAt:at,items:i.items,total:t.sales,paid:t.paid,...(i.invoiceExtras?{invoiceExtras:{discountMode:i.invoiceExtras.discountMode,discountValue:i.invoiceExtras.discountValue}}:{}),...(i.installments?{installments:i.installments}:{})}};
+ const t=totals(i);return i.salesReturnBase?i:{...i,salesReturnBase:{capturedAt:at,items:i.items,total:t.sales,paid:t.paid,...(i.invoiceExtras?{invoiceExtras:i.invoiceExtras}:{}),...(i.installments?{installments:i.installments}:{})}};
 }
 export function applyInvoiceMovements(source:Invoice,products:Product[],request:MovementRequest){
  const key=JSON.stringify({steps:request.steps,reason:request.reason.trim(),installmentDate:request.installmentDate||"",allowCreditSale:!!request.allowCreditSale,refundAmount:request.refundAmount||0,refundMethod:request.refundMethod||""});
