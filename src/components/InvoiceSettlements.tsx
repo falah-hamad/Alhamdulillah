@@ -26,7 +26,7 @@ export function settlementSummary(
     net: net / 100,
     paid: paid / 100,
     balance: (net - paid) / 100,
-    receipts: payments.length,
+    receipts: payments.filter(p=>!p.returnSettlement).length,
     count: rows.length,
     full: rows.filter((r) => !r.remaining).length,
     partial: rows.filter((r) => r.remaining && r.allocated).length,
@@ -40,7 +40,7 @@ export function invoiceSummaryRows(total: number, discount: number, summary: Ret
     ["الخصم", discount],
     ["الصافي بعد الخصم", (cents(summary.net) - cents(referenceTotal)) / 100],
     ["المسدّد", summary.paid],
-    [summary.balance < 0 ? "زيادة في التسديد" : "المتبقي", Math.abs(summary.balance)],
+    [summary.balance < 0 ? "رصيد دائن" : "المتبقي", Math.abs(summary.balance)],
   ] as const;
 }
 
@@ -97,6 +97,9 @@ export function InvoiceSettlements({
   const [cashFormOpen,setCashFormOpen]=useState(false);
   const [receiptAction,setReceiptAction]=useState<CashReceiptAction>();
 
+  const managed=payments.filter(p=>p.returnSettlement&&!p.cancelledAt);
+  const ordinary=payments.filter(p=>!p.returnSettlement);
+  const mergeManaged=(updated:Payment[])=>onUpdate([...updated,...managed]);
   const recorded = settlementSummary(total, discount, payments, agreement);
   recorded.paid+=priorCredit;recorded.balance=(cents(recorded.balance)-cents(priorCredit))/100;
   const pending = cash && !cashWarning && recorded.balance !== 0;
@@ -205,18 +208,19 @@ export function InvoiceSettlements({
           {index>0&&<span aria-hidden="true" className="absolute right-0 top-1/4 h-1/2 border-r border-slate-200"/>}{label}
         </button>)}
       </div>
+      {managed.length>0&&<section className="space-y-2 rounded-xl border border-slate-200 bg-slate-50 p-3"><h3 className="font-extrabold">تسويات المرتجعات والأرصدة الدائنة</h3>{managed.map(p=><div key={p.id} className="flex flex-wrap justify-between gap-2 rounded-lg bg-white p-2 text-sm"><span>{p.notes||p.method} · {p.date}</span><bdi className="font-bold">{money(p.amount)}</bdi></div>)}<p className="text-xs text-slate-600">حركات مرتبطة بمستندات معتمدة؛ ليست تسديدات نقدية جديدة ولا تُعدّل من هنا.</p></section>}
       {usingSavedTotal&&<p className="text-sm text-amber-800">التسديد على صافي الفاتورة المحفوظ قبل تعديلاتك الحالية.</p>}
       {editing && active!=="schedule"&&<button type="button" className={main} onClick={()=>navigate("schedule")}>العودة إلى جدول الأقساط</button>}
       {active==="full"&&(cashWarning?<p role="alert">{cashWarning}</p>:pending?<div className="space-y-3 rounded-xl border border-blue-200 bg-blue-50 p-3">
         <p className="text-center font-bold">تسديد كامل المتبقي <bdi>{money(recorded.balance)}</bdi></p>
         <p className="text-sm text-blue-800">المبلغ يُحسب تلقائياً، ويصبح المتبقي صفراً بعد تأكيد القبض.</p>
         <button type="button" className={main} disabled={saving||disabled} onClick={()=>setCashFormOpen(true)}>تسديد كامل للفاتورة</button>
-      </div>:<CashSettlementCard paid={recorded.paid} balance={recorded.balance} receipts={payments} dirty={dirty}
+      </div>:<CashSettlementCard paid={recorded.paid} balance={recorded.balance} receipts={ordinary} dirty={dirty}
         disabled={disabled||saving} onAction={action=>{navigate("history");setReceiptAction(action)}}/>)}
       {cashFormOpen&&pending&&<CashReceiptForm amount={recorded.balance} method={method} date={cashDate}
         receivedBy={cashReceiver} saving={saving} onConfirm={async details=>{const ok=await onSaveCash(details);if(ok)setCashFormOpen(false);return ok}} onClose={()=>setCashFormOpen(false)}/>}
       {active==="add"&&<FreeSettlementCards summary={recorded} gross={total} discount={discount} priorCredit={priorCredit}
-        payments={payments} cancelled={cancelled} disabled={disabled||saving} onAdd={()=>onPay()}
+        payments={ordinary} cancelled={cancelled.filter(p=>!p.returnSettlement)} disabled={disabled||saving} onAdd={()=>onPay()}
         onAction={setReceiptAction}/> }
       {fixed && (
         <div hidden={active !== "schedule"} className="space-y-3">
@@ -271,7 +275,7 @@ export function InvoiceSettlements({
           ledgerRows={ledgerRows}
           agreement={agreement}
           fixed={fixed}
-          payments={payments}
+          payments={ordinary}
           cancelled={cancelled}
           filter={filter}
           requestedReceipt={receiptAction}
@@ -279,7 +283,7 @@ export function InvoiceSettlements({
           summary={recorded}
           priorCredit={priorCredit}
           onPay={()=>onPay()}
-          onUpdate={onUpdate}
+          onUpdate={mergeManaged}
           disabled={disabled || editing || saving || pending}
         />
       )}

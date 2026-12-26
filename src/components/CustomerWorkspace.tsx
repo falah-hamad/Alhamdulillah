@@ -1,3 +1,5 @@
+import {customerEmbeddedReturnInvoices} from "../lib/embeddedReturnInvoice";
+import {customerReturnCredit} from "../lib/salesReturns";
 import React,{useState,useEffect,useMemo} from "react";
 import {ref,uploadBytes,getBlob} from "firebase/storage";
 import {auth,storage} from "../lib/firebase";
@@ -47,7 +49,7 @@ export function CustomerWorkspace({page,customers,folders,invoices,payments,sett
    const days=Math.max(0,...late.map(d=>(Date.parse(today)-Date.parse(d.dueDate!))/86400000));
    const total=sum(sales,r=>r.amount);
    const points=Math.floor(total/(options.rate||1000))-sum(c.rewards||[],r=>r.points);
-   return {c,docs,sales,dues,paid,remaining,late,days,total,points};
+   return {c,docs,sales,dues,paid,remaining,late,days,total,points,returnCredit:customerReturnCredit([...docs,...customerEmbeddedReturnInvoices([c])],c.id)};
  });
  const all:ReturnType<typeof compute>=useMemo(compute,[customers,invoices,payments,today,options.rate]);
  const list=all.filter(({c})=>(!group||c.clientGroups?.includes(group))&&
@@ -78,7 +80,7 @@ export function CustomerWorkspace({page,customers,folders,invoices,payments,sett
  const picker=<section className={card}>{filterBar}
  {c?<><select aria-label="تحديد العميل" value={c.id} onChange={e=>{select(e.target.value);setDetail("")}}>{list.map(({c})=><option key={c.id} value={c.id}>{c.name} · {c.phone} {c.clientCode?"#"+c.clientCode:""}</option>)}</select>
  <div className="flex flex-wrap items-center gap-2"><strong>{c.name} · المتبقي {fmt(current.remaining)} {settings.currency}</strong>
- {enabled("ledger")&&<button className={btn} onClick={()=>ledger(c.id)}>فتح الحساب</button>}</div>
+ {enabled("ledger")&&<button className={btn} onClick={()=>ledger(c.id)}>فتح الحساب</button>}</div>{current.returnCredit>0&&<p className="rounded-xl bg-emerald-50 p-3 text-emerald-900 font-bold">رصيد دائن متاح للعميل: {fmt(current.returnCredit)} {settings.currency}</p>}
  {links(["client-groups","client-calendar","client-contact","client-crm","client-rewards"],c.id)}</>:<p>لا يوجد عميل مطابق</p>}</section>;
  const range=(d:string)=>period==="الكل"||!!d&&(period==="اليوم"?d===today:period==="غداً"?d===shift(1):period==="هذا الشهر"?d.slice(0,7)===today.slice(0,7):d>=today&&d<=shift(6));
  const dates=<select value={period} onChange={e=>when(e.target.value)}>{["الكل","اليوم","غداً","٧ أيام من اليوم","هذا الشهر"].map(k=><option key={k}>{k}</option>)}</select>;
@@ -144,9 +146,9 @@ export function CustomerWorkspace({page,customers,folders,invoices,payments,sett
     .sort((a,b)=>(a.dueDate||"z").localeCompare(b.dueDate||"z"));
    return <>{filterBar}<div className={grid}>{dates}<select value={status} onChange={e=>state(e.target.value)}>{["الكل","متأخر","بلا موعد",...(plans?["مسدّد","جزئي","غير مسدّد"]:[])].map(k=><option key={k}>{k}</option>)}</select></div>
    <h3>{rows.length} مستند وقسط · المتبقي {fmt(sum(rows,r=>r.amount))} {settings.currency}</h3>
-   {rows.map(d=><article key={d.id} className={card}><div className="flex justify-between gap-2"><b>{d.name} · {d.document}</b><strong className={d.late?"text-rose-700":"text-emerald-700"}>{d.state}</strong></div>
+   {rows.map(d=><article key={d.id} className={card}><div className="flex justify-between gap-2"><b>{d.name} · {d.document}</b><strong className={d.late?"text-rose-700":"text-emerald-700"}>{d.returnCreditApplied&&!d.amount?"مسوّى بمرتجع":d.state}</strong></div>
     <p>{d.dueDate||"بلا موعد"} · {d.late?AGING_BUCKETS[agingBucket(d.dueDate,today)]+" · "+((Date.parse(today)-Date.parse(d.dueDate!))/86400000)+" يوم":""}</p>
-    <p>{d.installment&&<>القسط {fmt(d.total)} · المسدّد {fmt(d.total-d.amount)} · </>}المتبقي <b>{fmt(d.amount)} {settings.currency}</b></p>
+    <p>{d.installment&&<>القسط {fmt(d.total)} · المسدّد {fmt(d.paidAmount??d.total-d.amount)} · {d.returnCreditApplied?<>تسوية مرتجع {fmt(d.returnCreditApplied)} · </>:null}</>}المتبقي <b>{fmt(d.amount)} {settings.currency}</b></p>
     <div className="flex flex-wrap gap-2">{d.amount>0&&<button className={primary} onClick={()=>collect(d.partyId,d.id)}>تسديد</button>}
       <button className={btn} onClick={()=>ledger(d.partyId)}>فتح الحساب</button>{links(["client-calendar","client-contact"],d.partyId)}</div></article>)}</>
  }

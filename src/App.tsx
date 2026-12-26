@@ -1,3 +1,5 @@
+import {customerEmbeddedReturnInvoices,nativeReturnInvoice} from "./lib/embeddedReturnInvoice";
+import SalesReturnsWorkspace from "./components/SalesReturnsWorkspace";
 import WorkOrdersView from "./components/WorkOrdersView";
 import TemplatesWorkspace from "./components/TemplatesWorkspace";
 import { templatePages, type ReadyInvoiceTemplate } from "./lib/documentTemplates";
@@ -125,6 +127,8 @@ export default function App() {
     deleteSupplier,
     addInvoice,
     updateInvoice,
+    commitSalesReturn,
+    commitReturnCredit,
     deleteInvoice,
     addPayment,
     deletePayment,
@@ -147,6 +151,7 @@ export default function App() {
   } = useAccountingData();
 
   const [currentTab, setCurrentTabRaw] = useState("home");
+  const [returnTarget,setReturnTarget]=useState<string>();
   const [invoiceTemplate, setInvoiceTemplate] = useState<ReadyInvoiceTemplate>();
   const [workPrint,setWorkPrint]=useState(false);
   const templatePage = Object.hasOwn(templatePages,currentTab) ? currentTab as keyof typeof templatePages : undefined;
@@ -605,6 +610,7 @@ export default function App() {
     () => invoices.filter((inv) => !inv.isDeleted && activeCustomerIds.has(inv.customerId)),
     [invoices, activeCustomerIds]
   );
+  const returnInvoices=useMemo(()=>[...activeInvoices.map(nativeReturnInvoice),...customerEmbeddedReturnInvoices(activeCustomers)],[activeInvoices,activeCustomers]);
   // Payment history is a read model of debt-ledger entries; the standalone payments collection is not authoritative.
   const activePayments = useMemo(
     () => deriveLedgerPayments(activeCustomers, activeInvoices),
@@ -1065,11 +1071,12 @@ export default function App() {
               invoices={activeInvoices}
               settings={settings}
               deleteInvoice={deleteInvoice}
+              onReturnInvoice={id=>{setReturnTarget(id);setCurrentTab("returns")}}
               onSelectInvoiceForLedger={handleSelectInvoiceForLedger}
             />
           )}
 
-          {["credit-notes", "recurring-invoices", "sales-settings"].includes(currentTab) && (
+          {["recurring-invoices", "sales-settings"].includes(currentTab) && (
             <SalesTools key={currentTab} page={currentTab} invoices={activeInvoices} settings={settings}
               updateInvoice={updateInvoice} updateSettings={updateSettings} navigate={setCurrentTab}
               editor={(source, date, finish) => <SalesOperationsView key={source.id + date} mode="create-invoice"
@@ -1081,17 +1088,18 @@ export default function App() {
           {posPage && posEnabled && (
             <PosWorkspace key={currentUser?.uid || "guest"} account={currentUser?.uid}
               owner={currentUser?.displayName || "صاحب المحل"} page={posPage} navigate={setCurrentTab}
-              customers={activeCustomers} invoices={activeInvoices} products={products} settings={settings}
+              customers={activeCustomers} invoices={activeInvoices.map(nativeReturnInvoice)} returnInvoices={returnInvoices} products={products} settings={settings}
               addInvoice={addInvoice} addCustomer={addCustomer} updateInvoice={updateInvoice}
-              updateProduct={updateProduct} openInvoice={handleSelectInvoiceForLedger} />
+              commitReturn={commitSalesReturn} settleReturnCredit={commitReturnCredit} updateProduct={updateProduct} openInvoice={handleSelectInvoiceForLedger} />
           )}
 
-          {["create-invoice", "quotes", "orders", "returns", "installments"].includes(currentTab) && (
+          {["returns","credit-notes"].includes(currentTab)&&<SalesReturnsWorkspace key={currentTab+(returnTarget||"")} financialOnly={currentTab==="credit-notes"} invoices={returnInvoices} settings={settings} initialInvoiceId={currentTab==="returns"?returnTarget:undefined}
+            commit={commitSalesReturn} settleCredit={commitReturnCredit} openInvoice={handleSelectInvoiceForLedger} openPos={()=>setCurrentTab("pos-returns")}/>}
+          {["create-invoice", "quotes", "orders", "installments"].includes(currentTab) && (
             <SalesOperationsView
               key={currentTab+(invoiceTemplate?.id||"")}
               invoiceTemplate={currentTab==="create-invoice"?invoiceTemplate:undefined}
-              openPosReturns={() => setCurrentTab("pos-returns")}
-              mode={currentTab as "create-invoice" | "quotes" | "orders" | "returns" | "installments"}
+              mode={currentTab as "create-invoice" | "quotes" | "orders" | "installments"}
               customers={activeCustomers}
               products={products}
               invoices={activeInvoices}
@@ -1175,6 +1183,7 @@ export default function App() {
               targetCustomerId={ledgerTargetCustomerId}
               targetInvoiceId={ledgerTargetInvoiceId}
               selectionStorageScope={currentUser?.uid || (isGuest ? "guest" : "local")}
+              onOpenReturn={id=>{setReturnTarget(id);setCurrentTab("returns")}}
               onReturnToCustomerDataTable={customerDataTableReturnRequested ? () => setCurrentTab("customers") : undefined}
               clearTargets={() => {
                 setLedgerTargetCustomerId(null);
@@ -1512,6 +1521,7 @@ interface LedgerWrapperProps {
   targetInvoiceId: string | null;
   selectionStorageScope: string;
   onReturnToCustomerDataTable?: () => void;
+  onOpenReturn?: (id:string)=>void;
   clearTargets: () => void;
   changeLogs?: any[];
   isCloudSyncing?: boolean;
@@ -1554,6 +1564,7 @@ function LedgerWrapper({
   targetInvoiceId,
   selectionStorageScope,
   onReturnToCustomerDataTable,
+  onOpenReturn,
   clearTargets,
   changeLogs,
   isCloudSyncing,
@@ -1643,6 +1654,7 @@ function LedgerWrapper({
       selectedInvoiceId={internalInvoiceId}
       setSelectedInvoiceId={handleSelectedInvoiceChange}
       onReturnToCustomerDataTable={onReturnToCustomerDataTable}
+      onOpenReturn={onOpenReturn}
       changeLogs={changeLogs}
       isCloudSyncing={isCloudSyncing}
       addChangeLog={addChangeLog}

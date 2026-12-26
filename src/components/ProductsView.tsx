@@ -1311,7 +1311,7 @@ function ProductsViewContent({
   const salesCostKnown = productSales.every(row => row.capital !== null);
   const salesCapital = salesCostKnown ? productSales.reduce((sum, row) => sum + (row.capital ?? 0), 0) : null;
   const salesUnits = [...new Set(productSales.map(row => row.unit))];
-  const otherStockMovements = (currentDetailsProduct?.stockMovements || []).filter(movement => movement.type !== "sale").slice().sort((left, right) => (Date.parse(right.createdAt) || 0) - (Date.parse(left.createdAt) || 0));
+  const otherStockMovements = (currentDetailsProduct?.stockMovements || []).filter(movement => movement.type !== "sale" || !invoices.some(i=>i.id===movement.referenceId)).slice().sort((left, right) => (Date.parse(right.createdAt) || 0) - (Date.parse(left.createdAt) || 0));
 
   const categorySelectionName = (path: string, allLabel = "كل التصنيفات") => path === "all" ? allLabel : path ? `${categoryNumber(path)} — ${path.split(" / ").filter(Boolean).slice(-1)[0]}` : "اختر تصنيفاً";
   const toggleCategoryDropdownPath = (path: string) => setCategoryDropdownExpandedPaths(current => current.includes(path) ? current.filter(item => item !== path) : [...current, path]);
@@ -1940,7 +1940,7 @@ function ProductsViewContent({
                   <tbody>
                     {productSales.length === 0 ? <tr><td colSpan={7} className="border border-slate-300 p-4 text-slate-500">لا توجد عمليات بيع مسجلة لهذه البضاعة في سجل الديون.</td></tr> : productSales.map((row, index) => <tr key={row.id} className="hover:bg-blue-50/40">
                       <td className="border border-slate-300 px-2 py-2">{index + 1}</td>
-                      <td className="border border-slate-300 px-2 py-2">{productTextLines(row.customerName)}</td>
+                      <td className="border border-slate-300 px-2 py-2">{productTextLines(row.customerName+(row.kind==="return"?" · مرتجع":""))}</td>
                       <td className="border border-slate-300 px-2 py-2 whitespace-nowrap">{money(row.quantity)} {row.unit}</td>
                       <td className="border border-slate-300 px-2 py-2 whitespace-nowrap">{row.capital === null ? "—" : money(row.capital)}</td>
                       <td className="border border-slate-300 px-2 py-2 whitespace-nowrap">{money(row.sales)}</td>
@@ -1955,7 +1955,7 @@ function ProductsViewContent({
               </div>
               {!salesCostKnown && <p className="text-xs text-slate-500">— تعني أن تكلفة الشراء وقت البيع غير مسجلة؛ لذلك لا يُحسب ربحها من سعر الشراء الحالي.</p>}
               {otherStockMovements.length > 0 && <details className="rounded-lg border border-slate-200 p-3">
-                <summary className="cursor-pointer text-sm font-semibold">حركات التوريد والمرتجعات والتسوية والتالف ({otherStockMovements.length})</summary>
+                <summary className="cursor-pointer text-sm font-semibold">حركات المخزون الموثّقة والتوريد والمرتجعات والتسوية والتالف ({otherStockMovements.length})</summary>
                 <div className="mt-3 overflow-x-auto"><table aria-label="حركات المخزون الأخرى" className="w-full border-collapse text-xs text-center">
                   <thead className="bg-[#94acd1]"><tr>{["نوع الحركة", "الكمية", "الملاحظات", "الطابع الزمني"].map(label => <th scope="col" key={label} className="border border-slate-400 p-2 whitespace-nowrap">{label}</th>)}</tr></thead>
                   <tbody>{otherStockMovements.map(movement => <tr key={movement.id}><td className="border border-slate-300 p-2 whitespace-nowrap">{movementLabels[movement.type]}</td><td className="border border-slate-300 p-2 whitespace-nowrap" dir="ltr">{movement.quantity > 0 ? "+" : ""}{money(movement.quantity)}</td><td className="border border-slate-300 p-2">{movement.note || "—"}</td><td className="border border-slate-300 p-2 whitespace-nowrap">{formatStockSaleTimestamp(movement.createdAt)}</td></tr>)}</tbody>

@@ -11,11 +11,12 @@ export function invoicePaper(i:Invoice):AccountingSheet{
   if(!r.isSeparator&&!r.isPaymentRow)return [];
   const amount=Number(r.isSeparator?r.paidAmount:r.total||r.unitPrice)||0;
   const id=r.id||"receipt-"+k;if(amount>0&&!r.paidDate)undated.push(id);
-  return amount>0?[{id,amount,date:r.paidDate||i.date,...(!r.paidDate?{ledgerDateUnknown:true}:{}),time:r.paidTime||"",notes:r.paidNote||r.details||"",...(r.paymentMethod||r.method?{method:r.paymentMethod||r.method}:{}),...(r.createdAt?{recordedAt:r.createdAt}:{})}]:[];
+  const managed=!!r.salesReturnId&&(!!r.isRefundRow||!!r.isReturnCreditTransfer||!!r.returnCreditSettlementId);
+  return amount>0||managed?[{id,amount,...(managed?{returnSettlement:true,returnCreditTransfer:!!r.isReturnCreditTransfer,salesReturnId:r.salesReturnId}:{}),...(r.installmentId?{installmentId:r.installmentId}:{}),date:r.paidDate||i.date,...(!r.paidDate?{ledgerDateUnknown:true}:{}),time:r.paidTime||"",notes:r.paidNote||r.details||"",...(r.paymentMethod||r.method?{method:r.paymentMethod||r.method}:{}),...(r.createdAt?{recordedAt:r.createdAt}:{})}]:[];
  });
  if(!payments.length&&statementPaid(i)>0){undated.push("paid-"+i.id);payments.push({id:"paid-"+i.id,amount:statementPaid(i),date:i.date,ledgerDateUnknown:true})}
  return {printUndatedReceiptIds:i.invoiceExtras?[]:undated,id:statementKey(i.id),ownerAccountId:i.customerId,name:invoiceName(i.displayName,i.invoiceNumber||"فاتورة"),
-  categoryId:i.verticalCategoryId,createdAt:i.date||i.createdAt,printSnapshot:i.printSnapshot,isPinned:i.isPinned,isFavorite:i.isFavorite,
+  categoryId:i.verticalCategoryId,salesReturns:i.salesReturns,salesReturnBase:i.salesReturnBase,createdAt:i.date||i.createdAt,printSnapshot:i.printSnapshot,isPinned:i.isPinned,isFavorite:i.isFavorite,
   rows:items.filter(r=>!r.isPaymentRow&&!r.isSeparator&&!r.isRemainingRow).map((r,k)=>{
    const total=statementAmount(r),quantity=Number(r.quantity)||0;
    return {...r,id:r.id||"line-"+k,details:r.details||"",quantity,unit:r.unit||"",total,
@@ -47,7 +48,11 @@ export function writePaper(i:Invoice,s:AccountingSheet):Invoice{
   const down=s.invoiceExtras?.installmentAgreement?.downPayment||0;
   const receipts=[...(s.invoiceExtras?.installmentPayments||[])];
   if(down)receipts.unshift({id:"down-"+i.id,amount:down,date:i.date});
-  for(const p of receipts)if(!p.cancelledAt)items.push({id:p.id,isPaymentRow:true,details:p.notes||"تسديد",quantity:0,unitPrice:p.amount,total:p.amount,paidDate:p.date,paidTime:p.time||"",paidNote:p.notes||""});
+  for(const p of receipts)if(!p.cancelledAt){
+   const managed=i.items.find(r=>r.id===p.id&&r.salesReturnId);
+   if(managed){items.push(managed);continue;}
+   items.push({id:p.id,isPaymentRow:true,details:p.notes||"تسديد",quantity:0,unitPrice:p.amount,total:p.amount,paidDate:p.date,paidTime:p.time||"",paidNote:p.notes||"",...(p.installmentId?{installmentId:p.installmentId}:{}),...(p.method?{paymentMethod:p.method}:{})});
+  }
  }
  return {...i,items,displayName:s.name,verticalCategoryId:s.categoryId,printSnapshot:s.printSnapshot,
   isFavorite:!!s.isFavorite,isPinned:!!s.isPinned,invoiceExtras:s.invoiceExtras,notes:s.invoiceExtras?.notes||"",dueDate:s.invoiceExtras?.dueDate||"",

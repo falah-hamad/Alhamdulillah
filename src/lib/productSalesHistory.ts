@@ -1,3 +1,4 @@
+import {getCustomerAccountingSheets} from "./accountingSheets";
 import type { Customer, Invoice, Product } from "../types";
 
 export interface ProductSaleRow {
@@ -9,6 +10,7 @@ export interface ProductSaleRow {
   sales: number;
   profit: number | null;
   timestamp: string;
+  kind?: "return";
 }
 
 const numeric = (value: unknown): number | null => {
@@ -36,11 +38,21 @@ export function getProductSalesHistory(product: Product, invoices: Invoice[], cu
     // A legacy stock event can supply recorded cost, but never current purchase prices.
     const recordedCosts = new Set((product.stockMovements || []).filter(movement => movement.type === "sale" && movement.referenceId === invoice.id).map(movement => numeric(movement.unitCost)).filter((cost): cost is number => cost !== null));
     const recordedCost = recordedCosts.size === 1 ? [...recordedCosts][0] : null;
-    for (const row of Array.isArray(invoice.items) ? invoice.items : []) append(row, `invoice:${invoice.id}`, customer?.name || invoice.customerName, invoice.date || invoice.createdAt, recordedCost);
+    for (const row of invoice.salesReturnBase?.items||(Array.isArray(invoice.items) ? invoice.items : [])) append(row, `invoice:${invoice.id}`, customer?.name || invoice.customerName, invoice.date || invoice.createdAt, recordedCost);
+    for(const r of invoice.salesReturns||[])for(const l of r.lines.filter(l=>l.productId===product.id)){
+      const quantity=l.disposition==="credit-only"?0:-l.quantity,capital=l.disposition==="restock"?(l.unitCost==null?null:-l.unitCost*l.quantity):0;
+      result.push({id:r.id+":"+l.lineId,kind:"return",customerName:customer?.name||invoice.customerName,quantity,unit:product.unitName||"قطعة",capital,sales:-l.amount,profit:capital===null?null:-l.amount-capital,timestamp:r.at});
+    }
   }
   for (const customer of customers) {
     if (customer.isDeleted) continue;
-    for (const row of Array.isArray(customer.accountingSheetRows) ? customer.accountingSheetRows : []) append(row, `accounting:${customer.id}`, customer.name, customer.accountingSheetDate || "");
+    for(const sheet of getCustomerAccountingSheets(customer)){
+      for(const row of sheet.rows||[])append(row,`accounting:${customer.id}:${sheet.id}`,customer.name,sheet.createdAt||customer.accountingSheetDate||"");
+      for(const r of sheet.salesReturns||[])for(const l of r.lines.filter(l=>l.productId===product.id)){
+        const quantity=l.disposition==="credit-only"?0:-l.quantity,capital=l.disposition==="restock"?(l.unitCost==null?null:-l.unitCost*l.quantity):0;
+        result.push({id:r.id+":"+l.lineId,kind:"return",customerName:customer.name,quantity,unit:product.unitName||"قطعة",capital,sales:-l.amount,profit:capital===null?null:-l.amount-capital,timestamp:r.at});
+      }
+    }
   }
   return result.sort((left, right) => (Date.parse(right.timestamp) || 0) - (Date.parse(left.timestamp) || 0));
 }

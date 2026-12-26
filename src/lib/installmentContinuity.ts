@@ -54,9 +54,9 @@ export function editedSchedule(existing:(Row & {remaining:number;allocated:numbe
 }
 
 // Paid allocations lock the entire installment, not merely the paid portion.
-export const isInstallmentLocked = (row: {allocated:number}) => row.allocated > 0;
-export const installmentLockMessage = (row:{allocated:number;remaining:number}) =>
-  row.remaining > 0
+export const isInstallmentLocked = (row: {allocated:number;returnCreditApplied?:number}) => row.allocated > 0 || !!row.returnCreditApplied;
+export const installmentLockMessage = (row:{allocated:number;remaining:number;returnCreditApplied?:number}) =>
+  row.returnCreditApplied ? "هذا القسط مرتبط بتسوية مرتجع معتمدة؛ لا يمكن تغيير قيمته أو موعده." : row.remaining > 0
     ? "لا يمكن تعديل هذا القسط لأنه مسدد جزئياً. يرجى إلغاء جميع تسديداته أولاً."
     : "لا يمكن تعديل هذا القسط لأنه مسدد بالكامل. يرجى إلغاء التسديد أولاً.";
 

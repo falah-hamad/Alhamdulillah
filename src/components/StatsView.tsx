@@ -39,7 +39,7 @@ export default function StatsView({ customers, products, invoices, payments, set
   const collectionRate = totalSales > 0 ? Math.round((totalPaid / totalSales) * 100) : 0;
 
   const monthlySales = [
-    ...activeInvoices.map((invoice) => ({ date: invoice.date, amount: getInvoiceLedgerTotals(invoice).sales })),
+    ...activeInvoices.flatMap(invoice=>invoice.salesReturnBase?[{date:invoice.date,amount:invoice.salesReturnBase.total},...(invoice.salesReturns||[]).map(r=>({date:r.at.slice(0,10),amount:-r.amount}))]:[{date:invoice.date,amount:getInvoiceLedgerTotals(invoice).sales}]),
     ...customers.flatMap(customer => (Array.isArray(customer.accountingSheetRows) ? customer.accountingSheetRows : [])
       .filter(row => !row.isSeparator)
       .map(row => ({ date: row.createdAt || customer.accountingSheetDate || customer.createdAt, amount: Number(row.total || row.unitPrice) || 0 }))),

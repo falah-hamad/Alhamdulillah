@@ -1,3 +1,4 @@
+import {invoiceInstallmentRemaining} from "../lib/returnInstallments";
 import {arabicFonts} from "./invoiceFonts";
 import {words} from "./tabs";
 import type { Payment,Product,Invoice, Customer, AccountingSheet, SystemSettings } from "../types";
@@ -143,7 +144,7 @@ export function sale(i:Invoice,c?:Customer,products:Product[]|Map<string,Product
  totals:[["الإجمالي",amount.sales],["المسدّد",amount.paid],["المتبقي",remaining]],
  fields:{"هاتف العميل":i.customerPhone||c?.phone||"","عنوان العميل":i.customerAddress||c?.address||"","رقم العميل":c?.clientCode||i.customerId,"الكفيل":c?.profile?.guarantorName||"","الموظف":i.employeeName||"","الاستحقاق":i.dueDate||"","طريقة الدفع":i.initialPaymentMethod||"","حالة السداد":remaining?amount.paid?"جزئي":"غير مسدّد":"مسدّد","نوع البيع":i.installments?.length?"أقساط":remaining?"آجل":"مسدّد","نقطة البيع":i.pos?.terminal||"","قبل الخصم":amount.sales+discount,"الخصم":discount,"الصافي":amount.sales,"عدد البنود":items.filter(x=>!x.isDiscountRow).length,"الكمية":amount.quantity,"عدد الأقساط":i.installments?.length||0},
  payments:{headers:paymentHeaders,rows:paid.map(x=>[x.paidDate||i.date,x.paymentMethod||x.method||"",x.isSeparator?x.paidAmount||0:statementAmount(x),x.paidNote||x.details||""])},
- plan:{headers:planHeaders,rows:(i.installments||[]).map((p,j)=>part(j+1,p.dueDate,p.amount,Math.max(0,p.amount-p.paidAmount)))}};
+ plan:{headers:planHeaders,rows:(i.installments||[]).map((p,j)=>part(j+1,p.dueDate,p.amount,invoiceInstallmentRemaining(p)))}};
 }
 export function sheetDoc(c:Customer,s:AccountingSheet):Doc{
  const name=invoiceName(s.name,"فاتورة");

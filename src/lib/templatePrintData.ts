@@ -1,3 +1,4 @@
+import type {SalesReturnRecord} from "./salesReturns";
 import {receiptDoc,sale,sheetDoc} from "../studio/model";
 import {getCustomerAccountingSheets} from "./accountingSheets";
 import {workStatus,type WorkOrder} from "./workOrders";
@@ -28,6 +29,14 @@ interface Sources {
   records:SalesPrintRecord[]; entries:JournalEntry[]; accounts:ChartAccount[];
   appointments:{ entry:Appointment; customer:string }[]; workOrders?:WorkOrder[];
 }
+export function salesReturnDocument(r:SalesReturnRecord):PrintableDocument{
+  const disposition={restock:"سليمة",damaged:"تالفة", "credit-only":"تعويض دون استلام","legacy-untracked":"مرتجع قديم دون تعديل المخزون"};
+  return {id:r.id,reference:r.invoiceNumber,title:r.kind==="credit-note"?"إشعار دائن":"فاتورة مرتجعة",label:r.invoiceNumber+" · "+r.customerName,party:r.customerName,date:r.at,
+    headers:["البيان","الكمية","سعر الوحدة الأصلي","الخصم","حالة البضاعة","الصافي"],
+    rows:r.lines.length?r.lines.map(l=>[l.name,l.quantity,l.originalUnitPrice,l.discount,disposition[l.disposition],l.amount]):[["تسوية مالية","","",0,"دون بضاعة",r.amount]],
+    totals:[["قيمة المرتجع",r.amount],["الدين قبل المرتجع",r.before],["الخصم من الدين",r.debtApplied],["الدين بعد المرتجع",r.after],["المردود فعلياً",r.refundAmount],["رصيد دائن ناشئ",r.creditAmount]],
+    note:r.reason+(r.method?" · طريقة الرد: "+r.method:"")};
+}
 export function templateDocuments(k:PrintKind,s:Sources):PrintableDocument[] {
   const details = (items:InvoiceItem[]) => items.filter(i=>!i.isSeparator&&!i.isPaymentRow&&!i.isRefundRow)
     .map(i=>[i.details,i.sheetReference||i.isDiscountRow?"":i.quantity,i.sheetReference||i.isDiscountRow?"":i.unitPrice,statementAmount(i)]);
@@ -43,7 +52,7 @@ export function templateDocuments(k:PrintKind,s:Sources):PrintableDocument[] {
         id:r.id,title:printKinds[k][0],label:r.customerName+" · "+r.createdAt.slice(0,10)+" · "+r.id.slice(-6),party:r.customerName,date:r.createdAt,
         headers:itemHeaders,rows:details(r.items),totals:[["الإجمالي",r.amount]] as [string,number][],note:r.note}));
       if(k!=="salesReturns")return listed;
-      return [...listed,...s.invoices.flatMap(i=>(i.items||[]).filter(r=>r.isRefundRow).map(r=>({
+      return [...listed,...s.invoices.flatMap(i=>(i.salesReturns||[]).map(salesReturnDocument)),...s.customers.flatMap(c=>getCustomerAccountingSheets(c).flatMap(s=>(s.salesReturns||[]).map(salesReturnDocument))),...s.invoices.flatMap(i=>(i.items||[]).filter(r=>r.isRefundRow&&!r.salesReturnId).map(r=>({
         id:i.id+"-"+r.id,title:"رد مبلغ على فاتورة",label:i.invoiceNumber+" · "+i.customerName,party:i.customerName,date:r.createdAt||i.date,
         headers:["البيان","المبلغ المردود"],rows:[[r.details,Math.abs(r.total)]]
       })))];

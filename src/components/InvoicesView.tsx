@@ -1,3 +1,5 @@
+import {invoiceInstallmentRemaining} from "../lib/returnInstallments";
+import { returnUnavailable } from "../lib/salesReturns";
 import {invoicePaper} from "../lib/invoicePaper";
 import { isInvoiceKind, resolveInvoiceView, invoicePrintSettings } from "../studio/invoiceDesign";
 import Preview from "../studio/Preview";
@@ -56,6 +58,7 @@ interface InvoicesViewProps {
   invoices: Invoice[];
   settings: SystemSettings;
   deleteInvoice: (id: string) => void;
+  onReturnInvoice?: (id:string)=>void;
   onSelectInvoiceForLedger: (customerId: string, invoiceId: string) => void;
 }
 
@@ -63,6 +66,7 @@ export default function InvoicesView({
   invoices, onCreate, customers, products,
   settings,
   deleteInvoice,
+  onReturnInvoice,
   onSelectInvoiceForLedger,
 }: InvoicesViewProps) {
   // Advanced Search & Filter States
@@ -176,8 +180,8 @@ export default function InvoicesView({
   const today = new Date();
   const todayKey = `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, "0")}-${String(today.getDate()).padStart(2, "0")}`;
   const getInstallmentStatus = (installment: NonNullable<Invoice["installments"]>[number]) => {
-    const remaining = Math.max(0, Number(installment.amount) - Number(installment.paidAmount));
-    if (remaining === 0) return { label: "مسدد بالكامل", style: "bg-emerald-100 text-emerald-800" };
+    const remaining = invoiceInstallmentRemaining(installment);
+    if (remaining === 0) return { label: installment.returnCreditApplied ? "مسوّى بمرتجع" : "مسدد بالكامل", style: "bg-emerald-100 text-emerald-800" };
     if (installment.dueDate < todayKey) return {
       label: Number(installment.paidAmount) > 0 ? "متأخر · مسدد جزئياً" : "متأخر",
       style: "bg-rose-100 text-rose-800",
@@ -304,7 +308,8 @@ export default function InvoicesView({
               <button onClick={()=>actionsRef.current?.close()} aria-label="إغلاق"><X size={19}/></button></header>
             <button onClick={()=>{actionsRef.current?.close();openPreview(actionInvoice.id)}}><Printer size={18}/> معاينة وطباعة الوصل</button>
             <button onClick={()=>{actionsRef.current?.close();onSelectInvoiceForLedger(actionInvoice.customerId,actionInvoice.id)}}><BookOpen size={18}/> فتح الدفتر</button>
-            {!catalog.entries.has(actionInvoice.id)&&<button className="ih-remove" onClick={()=>{actionsRef.current?.close();handleDelete(actionInvoice.id,actionInvoice.invoiceNumber)}}><Trash2 size={18}/> حذف الفاتورة</button>}
+            {onReturnInvoice&&(catalog.entries.has(actionInvoice.id)||!returnUnavailable(actionInvoice)||actionInvoice.salesReturns?.length)&&<button onClick={()=>{actionsRef.current?.close();onReturnInvoice(actionInvoice.id)}}><FileText size={18}/> المرتجعات</button>}
+            {!catalog.entries.has(actionInvoice.id)&&!actionInvoice.salesReturns?.length&&!actionInvoice.items.some(r=>r.returnCreditSettlementId)&&<button className="ih-remove" onClick={()=>{actionsRef.current?.close();handleDelete(actionInvoice.id,actionInvoice.invoiceNumber)}}><Trash2 size={18}/> حذف الفاتورة</button>}
           </>}
         </dialog>
       </section>
@@ -610,7 +615,7 @@ export default function InvoicesView({
                         <th className="border p-2">الحالة</th>
                       </tr></thead>
                       <tbody>{previewInvoice.installments.map((installment, index) => {
-                        const remaining = Math.max(0, Number(installment.amount) - Number(installment.paidAmount));
+                        const remaining = invoiceInstallmentRemaining(installment);
                         const status = getInstallmentStatus(installment);
                         return <tr key={installment.id} className="bg-white">
                           <td className="border p-2 font-bold">القسط {index + 1}</td>

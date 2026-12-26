@@ -15,22 +15,25 @@ export function statementAmount(row: InvoiceItem) {
 }
 // Summary references carry their own outstanding balance, after the source discount.
 export function sheetTotals(rows: AccountingSheetRow[], extras?: AccountingSheet["invoiceExtras"]) {
-  let items = 0, references = 0;
+  let items = 0, references = 0, returns = 0;
   for (const row of rows) {
-    if (inSummary(row)) references += sheetLineAmount(row);
+    if (row.isSalesReturnAdjustment) returns += Math.max(0,-sheetLineAmount(row));
+    else if (inSummary(row)) references += sheetLineAmount(row);
     else items += sheetLineAmount(row);
   }
   const subtotal = Math.round(items * 100);
   const linked = Math.round(references * 100);
+  const returned=Math.round(returns*100);
   const value = Math.max(0, Number(extras?.discountValue) || 0);
   const requested = extras?.discountMode === "percentage" ? subtotal * Math.min(100, value) / 100 : value * 100;
   const discount = Math.max(0, Math.min(subtotal, Math.round(requested)));
   return {
-    itemTotal: subtotal / 100,
+    itemTotal: (subtotal-returned) / 100,
+    returnAmount:returned/100,
     referenceTotal: linked / 100,
-    total: (subtotal + linked) / 100,
+    total: (subtotal + linked-returned) / 100,
     discountAmount: discount / 100,
-    netTotal: (subtotal - discount + linked) / 100,
+    netTotal: (subtotal - discount + linked-returned) / 100,
   };
 }
 export function sheetNet(sheet: AccountingSheet) {
@@ -120,7 +123,7 @@ export function statementPaid(statement: Invoice) {
   if(statement.invoiceExtras)return sourcePaid({id:statement.id,name:"",rows:[],createdAt:statement.createdAt,invoiceExtras:statement.invoiceExtras});
   const payments = (statement.items || []).filter((r) => r.isSeparator || r.isPaymentRow);
   return payments.length
-    ? payments.reduce((n, r) => n + money(r.isSeparator ? r.paidAmount : r.total || r.unitPrice), 0)
+    ? Math.max(0, payments.reduce((n, r) => n + Math.round((Number(r.isSeparator ? r.paidAmount : r.total ?? r.unitPrice) || 0) * 100), 0) / 100)
     : money(statement.paidAmount);
 }
 export function sourcePaid(sheet: Source) {
@@ -129,7 +132,7 @@ export function sourcePaid(sheet: Source) {
     sheet.statementPaid ??
     money(
       money(extras?.installmentAgreement?.downPayment) +
-        (extras?.installmentPayments || []).reduce((n, p) => (p.cancelledAt ? n : n + money(p.amount)), 0),
+        (extras?.installmentPayments || []).reduce((n, p) => (p.cancelledAt ? n : n + (p.returnSettlement ? Math.round((Number(p.amount)||0)*100)/100 : money(p.amount))), 0),
     )
   );
 }

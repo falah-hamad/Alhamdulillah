@@ -84,7 +84,7 @@ export function InstallmentPlanEditor({ focusId, actionHost, agreement, payments
   const existing = agreement ? visibleInstallments(allocateInstallmentPayments(agreement, livePayments)) : [];
   const open = existing.filter(row => row.amount>0 && !row.id.startsWith("previous-"));
   const historical = agreement?.installments.filter(row=>!open.some(r=>r.id===row.id)) ?? [];
-  const lockedAt = (i:number)=>open[i]?.allocated>0;
+  const lockedAt = (i:number)=>!!open[i]&&isInstallmentLocked(open[i]);
   const lockedTotal = open.reduce((n,row)=>n+(isInstallmentLocked(row)?cents(row.amount):0),0);
   const protectedRows = open.map((row,index)=>({row,index})).filter(({row})=>isInstallmentLocked(row));
   const lockedCount = protectedRows.length;
@@ -151,7 +151,8 @@ export function InstallmentPlanEditor({ focusId, actionHost, agreement, payments
   const paid = livePayments.reduce((sum, entry) => sum + cents(entry.amount), 0);
   const net = cents(invoiceTotal - discountAmount);
   const financed = net - cents(Number(down));
-  const balance = financed - (agreement ? historical.reduce((sum,r)=>sum+cents(r.amount),0) : paid);
+  const credits=(agreement?.installments||[]).reduce((n,r)=>n+cents(r.returnCreditApplied||0),0);
+  const balance = financed + credits - (agreement ? historical.reduce((sum,r)=>sum+cents(r.amount),0) : paid);
   const adjustableBalance = balance - lockedTotal;
   const rows = buildUnifiedInstallments(draft, Number(count), start, balance, {firstDate:firstDue,period});
   const editable = rows.filter((_,i)=>!lockedAt(i));
@@ -238,7 +239,7 @@ export function InstallmentPlanEditor({ focusId, actionHost, agreement, payments
     if (!agreement) {
       const prior = { id: "previous-" + id, dueDate: today, amount: paid / 100 };
       return onApply({ ...next, installments: [prior, ...installments] },
-        payments.map(entry => ({ ...entry, installmentId: prior.id })));
+        payments.map(entry => entry.returnSettlement?entry:{ ...entry, installmentId: prior.id }));
     }
     const revised=lockedScheduleEdit(open,installments);
     if(!revised)return;

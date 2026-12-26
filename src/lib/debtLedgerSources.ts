@@ -21,21 +21,28 @@ export function getInvoiceLedgerTotals(invoice: Invoice): LedgerTotals {
   const sales = invoice.invoiceExtras ? sheetTotals(saleItems.map(r=>({...r,unit:r.unit||"",total:r.total||r.unitPrice})),invoice.invoiceExtras).netTotal : saleItems.reduce((sum, item) => sum + amount(item.total || item.unitPrice), 0);
   const paid = invoice.invoiceExtras ? statementPaid(invoice) : items.filter(item => item.isSeparator || item.isPaymentRow).reduce((sum, item) =>
     sum + amount(item.isSeparator ? item.paidAmount : item.total || item.unitPrice), 0);
+  const ledgerLines=(invoice.embeddedSheetId?(invoice.salesReturns||[]):invoice.salesReturnProjectionStart!==undefined?(invoice.salesReturns||[]).slice(invoice.salesReturnProjectionStart):[]).flatMap(r=>r.lines);
+  const reversedCost=ledgerLines.filter(l=>l.disposition==="restock").reduce((n,l)=>n+(l.unitCost||0)*l.quantity,0);
+  const returned=ledgerLines.filter(l=>l.disposition!=="credit-only").reduce((n,l)=>n+l.quantity,0);
   return {
     sales,
     paid,
     remaining: Math.max(0, sales - paid),
-    capital: saleItems.reduce((sum, item) => sum + amount(item.unitCost) * amount(item.quantity), 0),
-    quantity: saleItems.reduce((sum, item) => sum + amount(item.quantity), 0),
+    capital: saleItems.reduce((sum, item) => sum + amount(item.unitCost) * amount(item.quantity), 0)-reversedCost,
+    quantity: saleItems.reduce((sum, item) => sum + amount(item.quantity), 0)-returned,
   };
 }
 
 export function getCustomerLedgerTotals(customer: Customer, invoices: Invoice[]): LedgerTotals {
   const customerInvoices = invoices.filter(invoice => !invoice.isDeleted && invoice.customerId === customer.id);
   const invoiceTotals = customerInvoices.map(getInvoiceLedgerTotals);
-  const rows: AccountingSheetRow[] = Array.isArray(customer.accountingSheetRows) ? customer.accountingSheetRows : [];
+  const rows: AccountingSheetRow[] = customer.accountingSheets?.length?getCustomerAccountingSheets(customer).flatMap(s=>s.rows||[]):Array.isArray(customer.accountingSheetRows) ? customer.accountingSheetRows : [];
   const sheetSalesRows = rows.filter(row => !row.sheetReference && !row.isSeparator);
-  const sheetSales = sheetSalesRows.reduce((sum, row) => sum + amount(row.total || row.unitPrice), 0);
+  const savedSheets = customer.accountingSheets?.length?getCustomerAccountingSheets(customer):[];
+  const sheetSales = savedSheets.length?savedSheets.reduce((sum,s)=>sum+sheetTotals(s.rows,s.invoiceExtras).netTotal-s.rows.reduce((n,r)=>n+(r.sheetReference?.amount||0),0),0):sheetSalesRows.reduce((sum, row) => sum + amount(row.total || row.unitPrice), 0);
+  const sheetReturnLines=savedSheets.flatMap(s=>(s.salesReturns||[]).flatMap(r=>r.lines));
+  const restoredCost=sheetReturnLines.filter(l=>l.disposition==="restock").reduce((sum,l)=>sum+(l.unitCost||0)*l.quantity,0);
+  const returnedQuantity=sheetReturnLines.filter(l=>l.disposition!=="credit-only").reduce((sum,l)=>sum+l.quantity,0);
   const sheetPaid: AccountingSheetPayment[] = Array.isArray(customer.accountingSheetPayments) ? customer.accountingSheetPayments : [];
   const sheetPaidAmount = sheetPaid.reduce((sum, payment) => sum + amount(payment.amount), 0);
   const balances=customer.accountingSheets?.length ? customerSources(customer,customerInvoices) : undefined;
@@ -69,8 +76,8 @@ export function getCustomerLedgerTotals(customer: Customer, invoices: Invoice[])
     sales: invoiceTotals.reduce((sum, total) => sum + total.sales, 0) + sheetSales,
     paid: balances?.paid ?? invoiceTotals.reduce((sum, total) => sum + total.paid, 0) + sheetPaidAmount,
     remaining: balances?.remaining ?? [...outstanding.values()].reduce((sum, value) => sum + value, sheetBalance),
-    capital: invoiceTotals.reduce((sum, total) => sum + total.capital, 0) + sheetSalesRows.reduce((sum, row) => sum + amount(row.unitCost) * amount(row.quantity), 0),
-    quantity: invoiceTotals.reduce((sum, total) => sum + total.quantity, 0) + sheetSalesRows.reduce((sum, row) => sum + amount(row.quantity), 0),
+    capital: invoiceTotals.reduce((sum, total) => sum + total.capital, 0) + sheetSalesRows.reduce((sum, row) => sum + amount(row.unitCost) * amount(row.quantity), 0)-restoredCost,
+    quantity: invoiceTotals.reduce((sum, total) => sum + total.quantity, 0) + sheetSalesRows.reduce((sum, row) => sum + amount(row.quantity), 0)-returnedQuantity,
   };
 }
 
@@ -86,7 +93,7 @@ export function deriveLedgerPayments(customers: Customer[], invoices: Invoice[])
     for (const row of items) {
       const value = amount(row.paidAmount);
       const rowAmount = row.isSeparator ? value : amount(row.total || row.unitPrice);
-      if (!(row.isSeparator || row.isPaymentRow) || rowAmount <= 0) continue;
+      if (!(row.isSeparator || row.isPaymentRow) || row.isReturnCreditTransfer || rowAmount <= 0) continue;
       const date = row.paidDate || row.createdAt || invoice.date || invoice.createdAt;
       result.push({
         id: `ledger-vertical-${invoice.id}-${row.id}`,
@@ -111,7 +118,7 @@ export function deriveLedgerPayments(customers: Customer[], invoices: Invoice[])
       const x=sheet.invoiceExtras, plan=x?.installmentAgreement;
       if(plan?.downPayment)sheetPayments.push({id:"down-"+sheet.id+"-"+plan.id,amount:plan.downPayment,date:plan.createdAt,method:x?.paymentMethod,notes:"دفعة مقدمة · "+sheet.name});
       for(const p of x?.installmentPayments||[]){
-        if(!p.cancelledAt&&!seen.has(p.id)){sheetPayments.push({...p,notes:p.notes||sheet.name});seen.add(p.id)}
+        if(!p.cancelledAt&&!p.returnSettlement&&!seen.has(p.id)){sheetPayments.push({...p,notes:p.notes||sheet.name});seen.add(p.id)}
       }
     }
     for (const payment of sheetPayments) {

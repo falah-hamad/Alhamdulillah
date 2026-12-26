@@ -1,3 +1,4 @@
+import {invoiceInstallmentRemaining} from "../lib/returnInstallments";
 import BoundDocument from "../studio/BoundDocument";
 import {captureKind,type InvoicePrintSnapshot} from "../studio/invoiceDesign";
 import {templateDocuments,type SalesPrintRecord} from "../lib/templatePrintData";
@@ -20,7 +21,7 @@ import { getInvoiceLedgerTotals } from "../lib/debtLedgerSources";
 import { formatThousands } from "../utils/numberFormatting";
 import { exportElementToPDF, printElement } from "../utils/printUtils";
 
-export type SalesOperation = "create-invoice" | "pos" | "quotes" | "orders" | "returns" | "installments";
+export type SalesOperation = "create-invoice" | "pos" | "quotes" | "orders" | "installments";
 type SalesRecordKind = "quote" | "order" | "return";
 type SalesRecordStatus = "draft" | "sent" | "accepted" | "rejected" | "open" | "confirmed" | "delivered" | "converted" | "invoiced" | "cancelled" | "returned";
 interface SalesRecord {
@@ -42,7 +43,6 @@ interface SalesRecord {
 interface Props {
   key?: string;
   mode: SalesOperation;
-  openPosReturns?: ()=>void;
   till?: {
     draft?: Draft;
     hold: (draft:Draft)=>void;
@@ -65,7 +65,7 @@ interface Props {
 
 const titles: Record<SalesOperation, string> = {
   "create-invoice": salesBranches["create-invoice"], pos: "نقطة البيع السريعة", quotes: "عروض الأسعار", orders: "طلبات العملاء",
-  returns: salesBranches.returns, installments: "البيع الآجل والأقساط",
+  installments: "البيع الآجل والأقساط",
 };
 const money = (n: number, currency: string) => `${formatThousands(Number(n) || 0, { maximumFractionDigits: 6 })} ${currency}`;
 const dayKey = () => {
@@ -86,7 +86,7 @@ function buildInstallments(balance: number, count: number, frequency: "weekly" |
 const recordKey = (uid?: string) => `master-sales-records-${uid || "guest"}`;
 const inputClass = "w-full rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-sm outline-none focus:border-blue-500 focus:ring-2 focus:ring-blue-100";
 
-export default function SalesOperationsView({ mode, till, openPosReturns, recurring, invoiceTemplate, customers, products, invoices, settings, onAddInvoice, onUpdateInvoice, onUpdateProduct, onOpenInvoice }: Props) {
+export default function SalesOperationsView({ mode, till, recurring, invoiceTemplate, customers, products, invoices, settings, onAddInvoice, onUpdateInvoice, onUpdateProduct, onOpenInvoice }: Props) {
   const { currentUser } = useAuth();
   const uid = currentUser?.uid;
   const [records, setRecords] = useState<SalesRecord[]>([]);
@@ -115,9 +115,6 @@ export default function SalesOperationsView({ mode, till, openPosReturns, recurr
     quantity: item.quantity, unitPrice: item.unitPrice, total: item.total,
     unitCost: products.find(product => product.id === item.productId)?.purchasePrice ?? item.unitCost ?? 0,
   })) : []);
-  const [returnInvoiceId, setReturnInvoiceId] = useState("");
-  const [returnItemId, setReturnItemId] = useState("");
-  const [returnQty, setReturnQty] = useState("1");
   const [message, setMessage] = useState("");
   const [busy, setBusy] = useState(false);
   const autoTemplate = React.useRef(false);
@@ -137,7 +134,7 @@ export default function SalesOperationsView({ mode, till, openPosReturns, recurr
   const [showPrintPreview, setShowPrintPreview] = useState(true);
   const defaultTemplate = defaultInvoicePrintTemplate(settings,mode==="pos"?"pos":"sales");
   const draftPrint = useMemo(() => defaultTemplate ? captureInvoicePrint(settings, defaultTemplate) : null, [defaultTemplate, settings]);
-  const recordKind=mode==="quotes"?"quotes":mode==="orders"?"orders":mode==="returns"?"salesReturns":null;
+  const recordKind=mode==="quotes"?"quotes":mode==="orders"?"orders":null;
   const recordPrint=useMemo(()=>recordKind?captureKind(settings,recordKind):null,[settings,recordKind]);
   function recordDoc(record:SalesPrintRecord){
     return templateDocuments(record.kind==="quote"?"quotes":record.kind==="order"?"orders":"salesReturns",{
@@ -198,29 +195,12 @@ export default function SalesOperationsView({ mode, till, openPosReturns, recurr
     return () => { window.dispatchEvent(new CustomEvent("ledger-unsaved-change", {detail:{source,dirty:false}})); };
   }, [guardCart]);
   const finalItems = discount > 0 ? [...cart, { id: `discount-${Date.now()}`, details: "خصم على الفاتورة", quantity: 0, unitPrice: -discount, total: -discount, isDiscountRow: true } as InvoiceItem] : cart;
-  const selectedReturnInvoice = invoices.find((invoice) => invoice.id === returnInvoiceId);
-  const returnItem = selectedReturnInvoice?.items.find((item) => item.id === returnItemId);
   const collectibleInvoices = useMemo(() => invoices.filter((invoice) => getInvoiceLedgerTotals(invoice).remaining > 0), [invoices]);
   const productCategories = useMemo(() => ["الكل", ...new Set(products.map((product) => product.category?.trim()).filter(Boolean) as string[])], [products]);
   const visiblePosProducts = useMemo(() => products.filter((product) => !product.isDeleted && product.quantity > 0 && (posCategory === "الكل" || product.category === posCategory) && (!posSearch.trim() || [product.name, product.category, product.barcode, product.supplierName].some((value) => value?.toLowerCase().includes(posSearch.trim().toLowerCase())))), [products, posCategory, posSearch]);
 
-  function returnValue(selectedReturnInvoice:Invoice,returnItem:InvoiceItem,qty:number){
-    const itemQty=Number(returnItem.quantity);
-    const returnedGross = qty * ((Number(returnItem.total) || 0) / Math.max(0.000001, itemQty));
-    const productSubtotal = selectedReturnInvoice.items.filter((item) => item.productId && !item.isPaymentRow && !item.isSeparator && !item.isRefundRow).reduce((sum, item) => sum + (Number(item.total) || 0), 0);
-    const discountTotal = Math.abs(selectedReturnInvoice.items.filter((item) => item.isDiscountRow).reduce((sum, item) => sum + (Number(item.total) || 0), 0));
-    const discountReturned = productSubtotal > 0 ? returnedGross * Math.min(1, discountTotal / productSubtotal) : 0;
-    const returnedAmount = returnedGross - discountReturned;
-    return {returnedAmount,returnedGross,discountReturned};
-  }
   function draftRecord(){
-    const common={id:"مسودة",createdAt:dayKey(),note,customerName:selectedCustomer?.name||""};
-    if(mode!=="returns")return recordDoc({...common,kind:mode==="quotes"?"quote":"order",amount:netTotal,items:finalItems});
-    const qty=Number(returnQty);
-    if(!returnItem||!selectedReturnInvoice||!(qty>0&&qty<=returnItem.quantity))return;
-    const amount=returnValue(selectedReturnInvoice,returnItem,qty).returnedAmount;
-    return recordDoc({...common,kind:"return",customerName:selectedReturnInvoice.customerName,amount,
-      items:[{...returnItem,quantity:qty,unitPrice:amount/qty,total:amount}]});
+    return recordDoc({id:"مسودة",createdAt:dayKey(),note,customerName:selectedCustomer?.name||"",kind:mode==="quotes"?"quote":"order",amount:netTotal,items:finalItems});
   }
   const persist = async (record: SalesRecord) => {
     // Sales documents contain only JSON data. Omit optional undefined values
@@ -346,41 +326,11 @@ export default function SalesOperationsView({ mode, till, openPosReturns, recurr
     } catch (error) { setMessage(error instanceof Error ? error.message : "تعذر تسجيل التسليم."); }
     finally { setBusy(false); }
   };
-  const saveReturn = async () => {
-    if (selectedReturnInvoice?.pos) { setMessage("استخدم المرتجعات والاستبدال في نقاط البيع."); return; }
-    if (!selectedReturnInvoice || !returnItem || returnItem.isPaymentRow || returnItem.isSeparator) { setMessage("اختر فاتورة وبند بضاعة صالحاً للإرجاع."); return; }
-    const qty = Number(returnQty), itemQty = Number(returnItem.quantity) || 0;
-    if (!Number.isFinite(qty) || qty <= 0 || qty > itemQty) { setMessage("كمية الإرجاع غير صحيحة."); return; }
-    const {returnedAmount,returnedGross,discountReturned} = returnValue(selectedReturnInvoice,returnItem,qty);
-    const ledger = getInvoiceLedgerTotals(selectedReturnInvoice);
-    if (returnedAmount > ledger.sales + 0.00001 && selectedReturnInvoice.items.some(i => i.creditNoteAt)) {
-      setMessage("قيمة المرتجع تتجاوز صافي الفاتورة بعد الإشعارات الدائنة."); return;
-    }
-    const refundAmount = Math.max(0, returnedAmount - ledger.remaining);
-    const refundRow: InvoiceItem | null = refundAmount > 0 ? { id: `refund-${Date.now()}`, details: "رد مبلغ مرتجع", quantity: 1, unitPrice: -refundAmount, total: -refundAmount, isPaymentRow: true, isRefundRow: true, paidDate: dayKey(), paidNote: `رد مبلغ ${paymentMethod}`, paymentMethod } : null;
-    const items = selectedReturnInvoice.items.map((item) => {
-      if (item.id === returnItem.id) return { ...item, quantity: itemQty - qty, total: Math.max(0, Number(item.total) - returnedGross) };
-      if (item.isDiscountRow) return { ...item, total: Number(item.total) + discountReturned, unitPrice: Number(item.total) + discountReturned };
-      return item;
-    }).filter((item) => item.total !== 0 || item.isPaymentRow || item.isSeparator);
-    if (refundRow) items.push(refundRow);
-    const newTotal = Math.max(0, selectedReturnInvoice.grandTotal - returnedAmount);
-    const newPaid = Math.max(0, ledger.paid - refundAmount);
-    const nextInvoice = { ...selectedReturnInvoice, items, grandTotal: newTotal, paidAmount: newPaid, remainingAmount: Math.max(0, newTotal - newPaid) };
-    setBusy(true);
-    try {
-      await onUpdateInvoice(nextInvoice);
-      await persist({ printSnapshot:recordPrint,id: `sale-return-${Date.now()}`, kind: "return", status: "returned", customerId: selectedReturnInvoice.customerId, customerName: selectedReturnInvoice.customerName, createdAt: new Date().toISOString(), invoiceId: selectedReturnInvoice.id, amount: returnedAmount, note: `${note || `إرجاع ${qty} من ${returnItem.details}`}${refundAmount > 0 ? ` · رد ${money(refundAmount, settings.currency)} عبر ${paymentMethod}` : " · خُصم من الرصيد المستحق"}`, items: [{ ...returnItem, quantity: qty, unitPrice: returnedAmount / qty, total: returnedAmount }] });
-      setMessage(refundAmount > 0 ? `تم تسجيل المرتجع ورد ${money(refundAmount, settings.currency)} وتحديث المخزون.` : "تم تسجيل المرتجع وتخفيض دين العميل وتحديث المخزون."); setNote(""); setReturnQty("1"); setReturnItemId("");
-    } catch (error) { setMessage(error instanceof Error ? error.message : "تعذر تسجيل المرتجع."); }
-    finally { setBusy(false); }
-  };
-
   const recordInstallmentPayment = async (invoice: Invoice, installmentId: string) => {
     const amount = Number(installmentPayment);
     const plan = invoice.installments || [];
     const installment = plan.find((item) => item.id === installmentId);
-    if (!installment || !Number.isFinite(amount) || amount <= 0 || amount > installment.amount - installment.paidAmount) { setMessage("قيمة التسديد أكبر من المتبقي على هذا القسط أو غير صحيحة."); return; }
+    if (!installment || !Number.isFinite(amount) || amount <= 0 || amount > Math.min(invoiceInstallmentRemaining(installment),getInvoiceLedgerTotals(invoice).remaining)) { setMessage("قيمة التسديد أكبر من المتبقي على هذا القسط أو غير صحيحة."); return; }
     const nextPaid = installment.paidAmount + amount;
     const nextInstallments = plan.map((item) => item.id !== installmentId ? item : { ...item, paidAmount: nextPaid, status: nextPaid >= item.amount ? "paid" as const : "partial" as const });
     const paymentRow: InvoiceItem = { id: `installment-payment-${Date.now()}`, details: `تسديد قسط · ${installment.dueDate}`, quantity: 1, unitPrice: amount, total: amount, isPaymentRow: true, installmentId, paidDate: dayKey(), paidNote: `قسط · ${paymentMethod}`, paymentMethod };
@@ -441,7 +391,7 @@ export default function SalesOperationsView({ mode, till, openPosReturns, recurr
 
   return <div dir="rtl" className="space-y-5">
     <header className="flex items-center gap-3 rounded-2xl bg-white p-4 shadow-sm ring-1 ring-slate-100">
-      <span className="rounded-xl bg-blue-50 p-3 text-blue-700">{mode === "pos" ? <ShoppingCart /> : mode === "returns" ? <RotateCcw /> : mode === "orders" ? <ClipboardList /> : <FileText />}</span>
+      <span className="rounded-xl bg-blue-50 p-3 text-blue-700">{mode === "pos" ? <ShoppingCart /> : mode === "orders" ? <ClipboardList /> : <FileText />}</span>
       <div><h2 className="font-extrabold text-slate-900">{titles[mode]}</h2><p className="mt-1 text-xs text-slate-500">{mode === "pos" ? "أضف الأصناف إلى السلة، حدد طريقة التحصيل، ثم احفظ البيع في فاتورة العميل." : "كل مستند محفوظ مرتبط بالعميل والفاتورة والمخزون عند اعتماده."}</p></div>
     </header>
 
@@ -488,7 +438,7 @@ export default function SalesOperationsView({ mode, till, openPosReturns, recurr
       </section>
     </div>}
 
-    {recordPrint&&mode!=="returns"&&<BoundDocument draft doc={draftRecord()} settings={settings} snapshot={recordPrint}/>}
+    {recordPrint&&<BoundDocument draft doc={draftRecord()} settings={settings} snapshot={recordPrint}/>}
     {(creating || mode === "pos") && draftPrint && <section className="space-y-3 rounded-2xl bg-white p-4" aria-label="معاينة القالب الافتراضي">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <h3 className="font-bold">معاينة القالب الافتراضي: {draftPrint.name}</h3>
@@ -517,10 +467,8 @@ export default function SalesOperationsView({ mode, till, openPosReturns, recurr
       {mode === "quotes" ? <div className="space-y-2"><h3 className="font-extrabold">عروض الأسعار</h3>{quoteRecords.map((record) => <article key={record.id} className="space-y-3 rounded-xl border p-3"><div className="flex flex-wrap items-center justify-between gap-2"><div><b>{record.customerName}</b><div className="mt-1 text-xs text-slate-500">{new Date(record.createdAt).toLocaleDateString("ar-IQ")} · {record.items.length} أصناف · {money(record.amount, settings.currency)}{record.validUntil ? ` · صالح حتى ${record.validUntil}` : ""}</div></div><span className="rounded-full bg-slate-100 px-3 py-1 text-xs font-bold">{statusLabel[record.status]}</span></div><div className="flex flex-wrap gap-2"><button onClick={() => setPreviewRecord(record)} className="rounded-lg border px-3 py-2 text-xs font-bold text-slate-700">معاينة وطباعة</button>{record.status === "draft" && <button onClick={() => updateRecord(record, "sent")} className="rounded-lg bg-blue-50 px-3 py-2 text-xs font-bold text-blue-700">تسجيل إرساله للعميل</button>}{record.status === "sent" && <><button onClick={() => updateRecord(record, "accepted")} className="rounded-lg bg-emerald-50 px-3 py-2 text-xs font-bold text-emerald-700">اعتماد العرض</button><button onClick={() => updateRecord(record, "rejected")} className="rounded-lg bg-rose-50 px-3 py-2 text-xs font-bold text-rose-700">رفض العرض</button></>}{record.status === "accepted" && <button onClick={() => void convertAcceptedQuoteToOrder(record)} className="rounded-lg bg-emerald-700 px-3 py-2 text-xs font-bold text-white">تحويل إلى طلب عميل</button>}</div></article>)}{!quoteRecords.length && <p className="rounded-xl bg-slate-50 p-5 text-center text-sm text-slate-500">لا توجد عروض أسعار بعد.</p>}</div> : <div className="space-y-2"><h3 className="font-extrabold">طلبات العملاء</h3>{orderRecords.map((record) => <article key={record.id} className="space-y-3 rounded-xl border p-3"><div className="flex flex-wrap items-center justify-between gap-2"><div><b>{record.customerName}</b><div className="mt-1 text-xs text-slate-500">{new Date(record.createdAt).toLocaleDateString("ar-IQ")} · {record.items.length} أصناف · {money(record.amount, settings.currency)}{record.sourceId ? " · صادر عن عرض سعر" : ""}</div></div><span className="rounded-full bg-slate-100 px-3 py-1 text-xs font-bold">{statusLabel[record.status]}</span></div><div className="flex flex-wrap gap-2"><button onClick={() => setPreviewRecord(record)} className="rounded-lg border px-3 py-2 text-xs font-bold text-slate-700">معاينة وطباعة</button>{record.status === "open" && <button onClick={() => updateRecord(record, "confirmed")} className="rounded-lg bg-blue-50 px-3 py-2 text-xs font-bold text-blue-700">تأكيد الطلب</button>}{record.status === "confirmed" && <button disabled={busy} onClick={() => void deliverOrder(record)} className="rounded-lg bg-violet-50 px-3 py-2 text-xs font-bold text-violet-700 disabled:opacity-50">تسجيل التسليم وتحديث المخزون</button>}{["confirmed", "delivered"].includes(record.status) && <button onClick={() => convertToInvoice(record)} className="rounded-lg bg-emerald-700 px-3 py-2 text-xs font-bold text-white">إصدار فاتورة</button>}{["open", "confirmed"].includes(record.status) && <button onClick={() => updateRecord(record, "cancelled")} className="rounded-lg bg-rose-50 px-3 py-2 text-xs font-bold text-rose-700">إلغاء الطلب</button>}</div></article>)}{!orderRecords.length && <p className="rounded-xl bg-slate-50 p-5 text-center text-sm text-slate-500">لا توجد طلبات عملاء بعد.</p>}</div>}
     </section>}
 
-    {mode === "returns" && openPosReturns && <button type="button" className="rounded-xl border bg-white p-3 font-bold text-blue-800" onClick={openPosReturns}>مرتجعات واستبدال فواتير نقاط البيع</button>}
-    {mode === "returns" && <section className="space-y-4 rounded-2xl bg-white p-4 shadow-sm ring-1 ring-slate-100"><div><h3 className="font-extrabold">إنشاء مرتجع مرتبط بفاتورة</h3><p className="mt-1 text-xs text-slate-500">تُحدّث الكمية والمبلغ وتبقى الفاتورة الأصلية مرجعاً للعملية.</p></div><label className="block text-sm font-bold">فاتورة البيع<select className={`${inputClass} mt-1`} value={returnInvoiceId} onChange={(event) => { setReturnInvoiceId(event.target.value); setReturnItemId(""); }}><option value="">اختر الفاتورة</option>{invoices.filter(invoice=>!invoice.pos).map((invoice) => <option key={invoice.id} value={invoice.id}>{invoice.invoiceNumber} · {invoice.customerName}</option>)}</select></label><div className="grid gap-3 sm:grid-cols-[2fr_1fr_1fr]"><label className="text-sm font-bold">الصنف<select className={`${inputClass} mt-1`} value={returnItemId} onChange={(event) => setReturnItemId(event.target.value)}><option value="">اختر الصنف</option>{selectedReturnInvoice?.items.filter((item) => item.productId && !item.isPaymentRow && !item.isSeparator && !item.isRefundRow).map((item) => <option key={item.id} value={item.id}>{item.details} · المباع {item.quantity}</option>)}</select></label><label className="text-sm font-bold">كمية الإرجاع<input className={`${inputClass} mt-1`} type="number" min="0.01" step="any" value={returnQty} onChange={(event) => setReturnQty(event.target.value)} /></label><label className="text-sm font-bold">طريقة رد المبلغ<select className={`${inputClass} mt-1`} value={paymentMethod} onChange={(event) => setPaymentMethod(event.target.value)}><option>نقدي</option><option>تحويل بنكي</option><option>بطاقة</option><option>شيك</option></select></label></div><label className="block text-sm font-bold">سبب المرتجع/ملاحظات<input className={`${inputClass} mt-1`} value={note} onChange={(event) => setNote(event.target.value)} /></label><button disabled={busy || !returnItemId} onClick={() => void saveReturn()} className="rounded-xl bg-blue-700 px-5 py-3 font-bold text-white disabled:opacity-50">{busy ? "جارٍ تسجيل المرتجع…" : "اعتماد المرتجع"}</button><div className="space-y-2">{recordPrint&&<BoundDocument draft doc={draftRecord()} settings={settings} snapshot={recordPrint}/>}<h3 className="font-bold">سجل المرتجعات</h3>{records.filter((record) => record.kind === "return").map((record) => <article key={record.id} className="flex flex-wrap items-center justify-between gap-2 rounded-xl border p-3 text-sm"><span>{record.customerName} · {record.note}<div className="text-xs text-slate-500">مرجع الفاتورة: {invoices.find((invoice) => invoice.id === record.invoiceId)?.invoiceNumber || record.invoiceId}</div></span>{(recordPrint||record.printSnapshot)&&<BoundDocument settings={settings} snapshot={recordPrint??record.printSnapshot} doc={recordDoc(record)}/>}<b>{money(record.amount, settings.currency)}</b></article>)}</div></section>}
 
-    {mode === "installments" && <section className="space-y-3 rounded-2xl bg-white p-4 shadow-sm ring-1 ring-slate-100"><div><h3 className="font-extrabold">جدول الأقساط والمبالغ المستحقة</h3><p className="mt-1 text-xs text-slate-500">كل قسط له تاريخ وقيمة وحالة تسديد، ويمكن تسجيل دفعة جزئية عليه.</p></div>{collectibleInvoices.map((invoice) => { const plan = invoice.installments || []; const balance = getInvoiceLedgerTotals(invoice).remaining; return <article key={invoice.id} className="rounded-xl border p-3"><button onClick={() => onOpenInvoice(invoice.customerId, invoice.id)} className="flex w-full flex-wrap items-center justify-between gap-2 text-right"><span><b>{invoice.customerName}</b><span className="mr-2 text-xs text-slate-500">فاتورة {invoice.invoiceNumber}</span></span><b className="text-rose-700">المتبقي {money(balance, settings.currency)}</b></button>{plan.length ? <div className="mt-3 divide-y rounded-lg border">{plan.map((installment) => { const remaining = installment.amount - installment.paidAmount; return <div key={installment.id} className="flex flex-wrap items-center justify-between gap-2 p-3 text-sm"><span>قسط {installment.dueDate} · {money(installment.amount, settings.currency)} · مسدد {money(installment.paidAmount, settings.currency)}</span>{remaining > 0 && <button onClick={() => { setInstallmentTarget({ invoiceId: invoice.id, installmentId: installment.id }); setInstallmentPayment(String(remaining)); }} className="rounded-lg bg-blue-50 px-3 py-2 text-xs font-bold text-blue-700">تسجيل تسديد</button>}{remaining <= 0 && <span className="text-xs font-bold text-emerald-700">مسدد</span>}</div>; })}</div> : <p className="mt-3 rounded-lg bg-amber-50 p-3 text-xs text-amber-800">هذه فاتورة آجلة بتاريخ استحقاق {invoice.dueDate || "غير محدد"}، ولم يُنشأ لها جدول أقساط.</p>}</article>; })}{!collectibleInvoices.length && <p className="rounded-xl bg-slate-50 p-8 text-center text-sm text-slate-500">لا توجد ذمم آجلة أو أقساط مفتوحة.</p>}
+    {mode === "installments" && <section className="space-y-3 rounded-2xl bg-white p-4 shadow-sm ring-1 ring-slate-100"><div><h3 className="font-extrabold">جدول الأقساط والمبالغ المستحقة</h3><p className="mt-1 text-xs text-slate-500">كل قسط له تاريخ وقيمة وحالة تسديد، ويمكن تسجيل دفعة جزئية عليه.</p></div>{collectibleInvoices.map((invoice) => { const plan = invoice.installments || []; const balance = getInvoiceLedgerTotals(invoice).remaining; return <article key={invoice.id} className="rounded-xl border p-3"><button onClick={() => onOpenInvoice(invoice.customerId, invoice.id)} className="flex w-full flex-wrap items-center justify-between gap-2 text-right"><span><b>{invoice.customerName}</b><span className="mr-2 text-xs text-slate-500">فاتورة {invoice.invoiceNumber}</span></span><b className="text-rose-700">المتبقي {money(balance, settings.currency)}</b></button>{plan.length ? <div className="mt-3 divide-y rounded-lg border">{plan.map((installment) => { const remaining = invoiceInstallmentRemaining(installment); return <div key={installment.id} className="flex flex-wrap items-center justify-between gap-2 p-3 text-sm"><span>قسط {installment.dueDate} · {money(installment.amount, settings.currency)} · مسدد {money(installment.paidAmount, settings.currency)}{installment.returnCreditApplied? " · تسوية مرتجع "+money(installment.returnCreditApplied,settings.currency):""}</span>{remaining > 0 && <button onClick={() => { setInstallmentTarget({ invoiceId: invoice.id, installmentId: installment.id }); setInstallmentPayment(String(remaining)); }} className="rounded-lg bg-blue-50 px-3 py-2 text-xs font-bold text-blue-700">تسجيل تسديد</button>}{remaining <= 0 && <span className="text-xs font-bold text-emerald-700">{installment.returnCreditApplied?"مسوّى بمرتجع":"مسدد"}</span>}</div>; })}</div> : <p className="mt-3 rounded-lg bg-amber-50 p-3 text-xs text-amber-800">هذه فاتورة آجلة بتاريخ استحقاق {invoice.dueDate || "غير محدد"}، ولم يُنشأ لها جدول أقساط.</p>}</article>; })}{!collectibleInvoices.length && <p className="rounded-xl bg-slate-50 p-8 text-center text-sm text-slate-500">لا توجد ذمم آجلة أو أقساط مفتوحة.</p>}
       {installmentTarget && <form onSubmit={(event) => { event.preventDefault(); const invoice = invoices.find((item) => item.id === installmentTarget.invoiceId); if (invoice) void recordInstallmentPayment(invoice, installmentTarget.installmentId); }} className="grid gap-3 rounded-xl border border-blue-200 bg-blue-50 p-4 sm:grid-cols-[1fr_1fr_auto]"><label className="text-sm font-bold">مبلغ التسديد<input required className={`${inputClass} mt-1`} type="number" min="1" step="1" value={installmentPayment} onChange={(event) => setInstallmentPayment(event.target.value)} /></label><label className="text-sm font-bold">طريقة القبض<select className={`${inputClass} mt-1`} value={paymentMethod} onChange={(event) => setPaymentMethod(event.target.value)}><option>نقدي</option><option>تحويل بنكي</option><option>بطاقة</option><option>شيك</option></select></label><button disabled={busy} className="mt-auto rounded-xl bg-emerald-700 px-4 py-3 font-bold text-white">تأكيد سند التسديد</button></form>}
     </section>}
 

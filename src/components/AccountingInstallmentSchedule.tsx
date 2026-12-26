@@ -19,6 +19,7 @@ export function allocateInstallmentPayments(
   const targeted = new Map(agreement.installments.map(item => [item.id, 0]));
   let unallocated = 0;
   for (const payment of payments) {
+    if(payment.cancelledAt||payment.returnSettlement)continue;
     const splits = payment.installmentAllocations ?? [{ installmentId: payment.installmentId, amount: payment.amount }];
     for (const split of splits) {
       const amount = toMinorUnits(split.amount);
@@ -30,15 +31,16 @@ export function allocateInstallmentPayments(
 
   const installments = [...agreement.installments].sort((a, b) => a.dueDate.localeCompare(b.dueDate));
   for (const item of installments) {
-    unallocated += Math.max(0, (targeted.get(item.id) ?? 0) - toMinorUnits(item.amount));
+    unallocated += Math.max(0, (targeted.get(item.id) ?? 0) - Math.max(0,toMinorUnits(item.amount)-toMinorUnits(item.returnCreditApplied||0)));
   }
 
   return installments.map(item => {
     const due = toMinorUnits(item.amount);
-    const direct = Math.min(due, targeted.get(item.id) ?? 0);
-    const legacy = Math.min(due - direct, unallocated);
+    const capacity=Math.max(0,due-toMinorUnits(item.returnCreditApplied||0));
+    const direct = Math.min(capacity, targeted.get(item.id) ?? 0);
+    const legacy = Math.min(capacity - direct, Math.max(0,unallocated));
     unallocated -= legacy;
-    return { ...item, allocated: direct + legacy, remaining: (due - direct - legacy) / 100 };
+    return { ...item, allocated: direct + legacy, remaining: Math.max(0,due - direct - legacy - toMinorUnits(item.returnCreditApplied||0)) / 100 };
   });
 }
 
@@ -71,6 +73,7 @@ export function pinPayments(agreement: AccountingInvoiceInstallmentAgreement, pa
   const alreadyPinned = payments.filter(payment => payment.installmentAllocations || (payment.installmentId && ids.has(payment.installmentId)));
   let preceding = allocateInstallmentPayments({ ...agreement, installments: rows }, alreadyPinned);
   return payments.map(payment => {
+    if(payment.returnSettlement)return payment;
     if (alreadyPinned.includes(payment)) return payment;
     alreadyPinned.push(payment);
     const current = allocateInstallmentPayments({ ...agreement, installments: rows }, alreadyPinned);
@@ -164,7 +167,7 @@ export function AccountingInstallmentSchedule({ onHistory, agreement, payments, 
     const paid = item.allocated / 100;
     const remaining = item.remaining;
     const overdue = item.dueDate < today;
-    const status = remaining === 0 ? "مسدّد بالكامل" : paid > 0
+    const status = remaining === 0 ? item.returnCreditApplied?"مسوّى بمرتجع":"مسدّد بالكامل" : item.returnCreditApplied?"مسوّى جزئياً بمرتجع":paid > 0
       ? (overdue ? "مسدّد جزئياً ومتأخر" : "مسدّد جزئياً")
       : (overdue ? "متأخر" : "بانتظار التسديد");
     return { ...item, paid, status, isPartial: paid > 0 && remaining > 0 };
@@ -356,8 +359,8 @@ export function AccountingInstallmentSchedule({ onHistory, agreement, payments, 
               </button>
             </>
           )}
-          {!correction && selected.paid>0 && <p className="rounded-lg bg-slate-100 p-3 text-xs text-slate-700">{installmentLockMessage(selected)}</p>}
-          {!correction && selected.paid===0 && selected.remaining > 0 && !paymentDisabled && <>
+          {!correction && isInstallmentLocked(selected) && <p className="rounded-lg bg-slate-100 p-3 text-xs text-slate-700">{installmentLockMessage(selected)}</p>}
+          {!correction && !isInstallmentLocked(selected) && selected.remaining > 0 && !paymentDisabled && <>
             {onDateChange && <details>
               <summary className={actionStyle + " cursor-pointer list-none [&::-webkit-details-marker]:hidden"}><CalendarDays aria-hidden="true" className="text-indigo-600" />تغيير موعد الاستحقاق</summary>
               <label className="block px-4"><span className="sr-only">موعد الاستحقاق</span>
@@ -410,7 +413,7 @@ export function AccountingInstallmentSchedule({ onHistory, agreement, payments, 
                 </th>
                 <td className="whitespace-nowrap p-2" dir="ltr">{row.dueDate}</td>
                 <td className="whitespace-nowrap p-2 font-bold">{amountFormat.format(row.amount)} د.ع</td>
-                <td className="whitespace-nowrap p-2 text-emerald-800">{amountFormat.format(row.paid)} د.ع</td>
+                <td className="whitespace-nowrap p-2 text-emerald-800">{amountFormat.format(row.paid)} د.ع{row.returnCreditApplied?<small className="block text-blue-700">مرتجع {amountFormat.format(row.returnCreditApplied)}</small>:null}</td>
                 <td className="whitespace-nowrap p-2">{amountFormat.format(row.remaining)} د.ع</td>
                 <td className="p-2">
                   {(!row.balanceAction || row.balanceAction==="reschedule" || row.remaining > 0) && row.status}

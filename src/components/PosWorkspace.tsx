@@ -1,3 +1,5 @@
+import SalesReturnsWorkspace from "./SalesReturnsWorkspace";
+import type {SalesReturnRequest,SalesReturnRecord,ReturnCreditRequest,ReturnCreditSettlement} from "../lib/salesReturns";
 import BoundDocument from "../studio/BoundDocument";
 import {captureKind,resolvedInvoicePrint} from "../studio/invoiceDesign";
 import type {Adjustment} from "../lib/pos";
@@ -18,9 +20,11 @@ import SalesOperationsView from "./SalesOperationsView";
 
 type Props={
   key?:string; account?:string; owner:string; page:PosPage; navigate:(page:string)=>void;
-  invoices:Invoice[]; customers:Customer[]; products:Product[]; settings:SystemSettings;
+  invoices:Invoice[]; returnInvoices?:Invoice[]; customers:Customer[]; products:Product[]; settings:SystemSettings;
   addInvoice:(invoice:Omit<Invoice,"id"|"createdAt">)=>Invoice;
   updateInvoice:(invoice:Invoice)=>Promise<void>;
+  commitReturn:(id:string,request:SalesReturnRequest)=>Promise<SalesReturnRecord>;
+  settleReturnCredit:(id:string,request:ReturnCreditRequest)=>Promise<ReturnCreditSettlement>;
   addCustomer:(c:Omit<Customer,"id"|"createdAt">)=>Customer;
   updateProduct:(product:Product)=>void; openInvoice:(c:string,i:string)=>void;
 };
@@ -53,7 +57,7 @@ function Form({save,children,label,disabled=false}:{key?:string;save:(data:FormD
 function Amount({name,label}:{name:string;label:string}){
   return <label className="block">{label}<input className={field} name={name} type="number" min="0" step=".01" required inputMode="decimal"/></label>;
 }
-export default function PosWorkspace({account,owner,page,navigate,invoices,customers,products,settings,addInvoice,updateInvoice,addCustomer,updateProduct,openInvoice}:Props){
+export default function PosWorkspace({account,owner,page,navigate,invoices,returnInvoices,customers,products,settings,addInvoice,updateInvoice,addCustomer,updateProduct,openInvoice,commitReturn,settleReturnCredit}:Props){
   const {records,device,ready,error,put}=usePosRecords(account);
   const [message,say]=useState("");
   const [resume,setResume]=useState("");
@@ -64,6 +68,7 @@ export default function PosWorkspace({account,owner,page,navigate,invoices,custo
   const [line,setLine]=useState("");
   const [qty,setQty]=useState("1");
   const [swap,setSwap]=useState("");
+  const [returnMode,setReturnMode]=useState<"common"|"legacy">("common");
   const [units,setUnits]=useState("1");
   const [method,setMethod]=useState("نقدي");
   const [filters,filter]=useState({from:"",to:"",operator:"",terminal:"",shift:"",method:"",session:"",q:""});
@@ -218,24 +223,27 @@ export default function PosWorkspace({account,owner,page,navigate,invoices,custo
         </div>
       </>;
       case "pos-returns":return !rights.returns?denied:stateError?unavailable(stateError):<>
-        <Form label={swap?"اعتماد الاستبدال":"اعتماد المرتجع"} disabled={!line || !!selected?.installments?.length} save={async()=>{
+        <div className="flex flex-wrap gap-2"><button className={returnMode==="common"?btn:link} onClick={()=>setReturnMode("common")}>مرتجع جديد</button><button className={returnMode==="legacy"?btn:link} onClick={()=>setReturnMode("legacy")}>الاستبدال والسجل السابق</button></div>
+        {returnMode==="common"?<SalesReturnsWorkspace invoices={returnInvoices||invoices} settings={settings} initialInvoiceId={invoiceId||undefined} commit={async(id,req)=>{ensureDevice();return commitReturn(id,req)}} settleCredit={settleReturnCredit} openInvoice={openInvoice} openPos={()=>{}} posContext={{stamp,walkInIds:customers.filter(c=>c.posWalkIn).map(c=>c.id)}}/>:<>
+        <Form label="اعتماد الاستبدال" disabled={!line || !swap || !!selected?.installments?.length || !!selected?.salesReturns?.length} save={async()=>{
           ensureDevice();const next=adjust();await updateInvoice(next);setLine("");setSwap("");setQty("1");setUnits("1");say("تم تحديث الفاتورة والمخزون.");show(next);
         }}>
           <label>فاتورة نقطة البيع<select className={field} required value={invoiceId} onChange={e=>{pick(e.target.value);setLine("");setSwap("");}}>
             <option value="">اختر الفاتورة</option>{posSales.map(i=><option key={i.id} value={i.id}>{i.invoiceNumber} · {i.customerName}</option>)}</select></label>
-          {selected?.installments?.length?<p>الفواتير المرتبطة بجدول تقسيط غير متاحة للإرجاع هنا.</p>:<>
+          {selected?.salesReturns?.length?<p>لهذه الفاتورة مرتجع موثّق؛ استخدم المرتجع الجديد وبيعاً مستقلاً مع تسوية الرصيد بدل تعديل المستند.</p>:selected?.installments?.length?<p>الفواتير المرتبطة بجدول تقسيط غير متاحة للاستبدال هنا.</p>:<>
           <label>البضاعة المرتجعة<select className={field} required value={line} onChange={e=>{setLine(e.target.value);setSwap("");}}>
             <option value="">اختر الصنف</option>{selected?.items.filter(i=>i.productId && !i.isPaymentRow && i.quantity>0).map(i=><option key={i.id} value={i.id}>{i.details} · {i.quantity}</option>)}</select></label>
           <label>الكمية المرتجعة<input className={field} type="number" min="0.001" step="any" required value={qty} onChange={e=>setQty(e.target.value)}/></label>
           <label>البديل<select className={field} value={swap} onChange={e=>setSwap(e.target.value)}>
-            <option value="">إرجاع فقط</option>{products.filter(p=>p.quantity>0 && p.id!==selected?.items.find(i=>i.id===line)?.productId).map(p=>
+            <option value="">اختر البضاعة البديلة</option>{products.filter(p=>p.quantity>0 && p.id!==selected?.items.find(i=>i.id===line)?.productId).map(p=>
               <option key={p.id} value={p.id}>{p.name} · {money(p.salePrice)}</option>)}</select></label>
           {swap && <label>كمية البديل<input type="number" className={field} min="0.001" step="any" required value={units} onChange={e=>setUnits(e.target.value)}/></label>}
           <label>طريقة دفع الفرق<select className={field} value={method} onChange={e=>setMethod(e.target.value)}>{methods.map(m=><option key={m}>{m}</option>)}</select></label>
           <p className="font-bold text-blue-800">{preview}</p>{returnDraft&&<BoundDocument draft settings={settings} snapshot={returnPrint} doc={returnDraft}/>}</>}
         </Form>
-        {rows.filter(r=>!r.isSale).map(r=><div className={panel} key={r.invoice.id+r.at}>{r.invoice.invoiceNumber} · {r.description} · {money(r.returned)} · {dateTime(r.at)}
+        {rows.filter(r=>!r.isSale&&!r.invoice.salesReturns?.some(s=>s.id===(r as typeof r&{id?:string}).id||s.creditSettlements?.some(e=>e.id===(r as typeof r&{id?:string}).id))).map(r=><div className={panel} key={r.invoice.id+r.at}>{r.invoice.invoiceNumber} · {r.description} · {money(r.returned)} · {dateTime(r.at)}
           {r.invoice.posAdjustments?.filter(a=>a.at===r.at&&(returnPrint||a.printSnapshot)).map(a=><BoundDocument key={a.id} settings={settings} snapshot={returnPrint??a.printSnapshot} doc={returnDoc(r.invoice,a)}/> )}</div>)}
+        </>}
       </>;
       case "pos-cash":return !session||!summary?noSession:<>
         {cards({"رصيد الفتح":money(session.opening),"صافي النقد من البيع":money(summary.cash),"صافي الإيداع والسحب":money(summary.manual),"المتوقع في الدرج":money(summary.expected)})}

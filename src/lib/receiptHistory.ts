@@ -12,6 +12,8 @@ export function recordReceiptChanges(
   at: string,
 ): AccountingInvoiceExtras {
   const previous = extras.installmentPayments || [];
+  // Return-generated movements are maintained by the return workspace, not editable receipts.
+  next=[...next.filter(p=>!p.returnSettlement),...previous.filter(p=>p.returnSettlement)];
   const ids = new Set(next.map((p) => p.id));
   const removed = previous.filter((p) => !ids.has(p.id)).map((p) => ({ ...p, cancelledAt: at }));
   const installmentPayments = next.map((p) => {

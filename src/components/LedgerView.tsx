@@ -1,3 +1,4 @@
+import {embeddedReturnKey} from "../lib/embeddedReturnInvoice";
 import {recordPlanChanges} from "../lib/installmentDetails";
 import {lastPurchasedRow} from "../lib/receiptPosition";
 import type {InstallmentInfo} from "../types";
@@ -239,7 +240,8 @@ interface LedgerViewProps {
   deleteInvoice: (id: string) => void;
   onOpenNewCustomerModal: () => void;
   addCustomer?: (customer: Omit<Customer, "id" | "createdAt">) => Customer;
-  updateCustomer?: (customer: Customer) => Promise<void> | void;
+  updateCustomer?: (customer: Customer,options?:{postAccountingStock?:boolean}) => Promise<void> | void;
+  onOpenReturn?: (id:string)=>void;
   deleteCustomer?: (id: string) => void;
   restoreCustomer?: (id: string) => void;
   permanentDeleteCustomer?: (id: string) => void;
@@ -286,6 +288,7 @@ export default function LedgerView({
   onOpenNewCustomerModal,
   addCustomer,
   updateCustomer: saveCustomer,
+  onOpenReturn,
   deleteCustomer,
   restoreCustomer,
   permanentDeleteCustomer,
@@ -332,12 +335,12 @@ export default function LedgerView({
   const baseCustomer=customers.find(c=>c.id===selectedCustomerId&&!c.isDeleted);
   const projection=React.useMemo(()=>paperOnly&&baseCustomer?paperAccount(baseCustomer,rawInvoices):null,[paperOnly,baseCustomer,rawInvoices]);
   const invoices=React.useMemo(()=>projection?rawInvoices.filter(i=>i.customerId!==selectedCustomerId):rawInvoices,[projection,rawInvoices,selectedCustomerId]);
-  const updateCustomer=saveCustomer&& (async (next:Customer)=>{
-    if(!projection||next.id!==selectedCustomerId||!baseCustomer||next.accountingSheets===baseCustomer.accountingSheets)return saveCustomer(next);
+  const updateCustomer=saveCustomer&& (async (next:Customer,options?:{postAccountingStock?:boolean})=>{
+    if(!projection||next.id!==selectedCustomerId||!baseCustomer||next.accountingSheets===baseCustomer.accountingSheets)return saveCustomer(next,options);
     const {changed,removed,saved}=projection.split(next);
     if(removed.length&&(removed.length!==1||accountingManagerDialog?.kind!=="deleteSheet"||projection.originals.get(activeAccountingSheetId)?.id!==removed[0]))throw new Error("تغيّرت بيانات الفاتورة. أعد فتحها.");
     for(const i of changed)await updateInvoice(i);
-    await saveCustomer(saved);
+    await saveCustomer(saved,options);
     for(const id of removed)deleteInvoice(id);
   });
 
@@ -1379,6 +1382,11 @@ ${folderCustomers
     });
   };
   const changeReceipts = (updated: AccountingInvoicePaymentEntry[]) => {
+    const previous=accountingInvoiceExtrasDraft.installmentPayments||[];
+    const protectedIds=new Set((activeAccountingSheet?.salesReturns||[]).flatMap(r=>r.protectedReceiptIds||previous.filter(p=>!p.returnSettlement&&!p.cancelledAt).map(p=>p.id)));
+    if(previous.some(p=>protectedIds.has(p.id)&&!updated.some(n=>n.id===p.id&&n.amount===p.amount&&n.date===p.date&&n.method===p.method&&n.cancelledAt===p.cancelledAt))){
+      showToast("هذا التسديد مرتبط بمرتجع معتمد ولا يمكن إلغاؤه أو تغيير قيمته قبل تسوية المرتجع.");return;
+    }
     setAccountingInvoiceExtrasDraft(current => updateCashReceipts(current, updated, new Date().toISOString()));
   };
   const recordedSummary = settlementSummary(paymentInvoiceTotal, paymentDiscount,
@@ -1589,6 +1597,7 @@ ${folderCustomers
 
   const copyAccountingSheet = async () => {
     if (!selectedCustomer || !activeAccountingSheet) return;
+    if(activeAccountingSheet.salesReturns?.length||activeAccountingSheet.invoiceExtras?.installmentPayments?.some(p=>p.returnSettlement)){showToast("لا يمكن نسخ تسويات مرتجع معتمدة إلى فاتورة أخرى.");return;}
     const copy: AccountingSheet = {
       ...activeAccountingSheet,
       id: `accounting-sheet-${selectedCustomer.id}-${Date.now()}`,
@@ -1604,7 +1613,7 @@ ${folderCustomers
       copy.invoiceExtras = { ...copy.invoiceExtras, settlementMode: "free", installmentPayments: [],
         cancelledPayments: [], paymentMethod: "", paymentStatus: "غير مدفوعة" };
     }
-    copy.rows = copy.rows.map((row, index) => ({ ...row, id: `${copy.id}-row-${index + 1}-${Date.now()}` }));
+    copy.rows = copy.rows.map(({stockPostedQuantity:_q,stockPostedProductId:_p,...row}, index) => ({ ...row, id: `${copy.id}-row-${index + 1}-${Date.now()}` }));
     await persistAccountingCollections([...currentAccountingSheets, copy], currentAccountingCategories, copy.id, copy.categoryId || currentAccountingCategories[0]?.id || `accounting-category-${selectedCustomer.id}-default`);
     setAccountingSheetMenuOpen(false);
     setAccountingSelectedRow(0);
@@ -1866,9 +1875,8 @@ ${folderCustomers
       showToast("تعذّر توزيع الرصيد على الأقساط المفتوحة. جهّز جدولاً جديداً أو سجّل الشراء بفاتورة مستقلة.");
       return false;
     }
-    if (preview.extras && (invoiceExtrasDirty || preview.extras !== extras)) {
-      extras = { ...preview.extras, status: "saved", updatedAt: savedAt };
-    }
+    // Saving actual sale rows is the issue boundary; no stock is posted for a draft.
+    extras = { ...(preview.extras||extras||{}), status: "saved", updatedAt: savedAt };
     const nextSheets = currentAccountingSheets.map(sheet => ({
       ...sheet,
       ownerAccountId: selectedCustomer.id,
@@ -1881,7 +1889,7 @@ ${folderCustomers
       accountingSheetCategories: currentAccountingCategories.map(category => ({ ...category, ownerAccountId: selectedCustomer.id })),
       activeAccountingSheetId: activeAccountingSheet?.id,
       accountingSheetRows: flattenAccountingSheets(nextSheets),
-    }));
+    },{postAccountingStock:paperOnly}));
 
     if (extras) {
       setAccountingInvoiceExtrasDraft(current=>paperOnly&&paymentDirty?withSettlement(extras!,current):extras!);
@@ -5558,7 +5566,7 @@ ${folderCustomers
                               <button type="button" id="accounting-mode-edit" onClick={() => { setAccountingSheetMode("edit"); }} aria-pressed={accountingSheetMode === "edit"} className={`inline-flex items-center gap-1.5 rounded-lg border px-3 py-2 text-xs font-bold ${accountingSheetMode === "edit" ? "border-blue-600 bg-blue-600 text-white" : "border-slate-200 bg-white text-slate-700 hover:bg-slate-50"}`}><Pencil className="h-4 w-4"/> تعديل</button>
 </div>
                             {(accountingSheetMode === "edit" || invoiceExtrasDirty) && <div className="flex flex-wrap items-center gap-2">
-                              <button type="button" id="accounting-save-changes" onClick={() => { void saveAccountingInvoiceExtras().catch((error) => { console.error("Failed to save accounting sheet:", error); showToast("تعذر حفظ الفاتورة."); }); }} disabled={(!accountingRowsDirty && !invoiceExtrasDirty) || isSavingAccountingInvoiceExtras || isUploadingAccountingInvoiceAttachment} className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-600 px-3 py-2 text-xs font-bold text-white disabled:cursor-not-allowed disabled:opacity-50"><Check className="h-4 w-4"/> حفظ التغييرات</button>
+                              <button type="button" id="accounting-save-changes" onClick={() => { void saveAccountingInvoiceExtras().catch((error) => { console.error("Failed to save accounting sheet:", error); showToast(error instanceof Error ? error.message : "تعذر حفظ الفاتورة."); }); }} disabled={(!accountingRowsDirty && !invoiceExtrasDirty) || isSavingAccountingInvoiceExtras || isUploadingAccountingInvoiceAttachment} className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-600 px-3 py-2 text-xs font-bold text-white disabled:cursor-not-allowed disabled:opacity-50"><Check className="h-4 w-4"/> حفظ التغييرات</button>
                               <button type="button" id="accounting-cancel-changes" disabled={isSavingAccountingInvoiceExtras || isUploadingAccountingInvoiceAttachment} onClick={cancelAccountingRows} className="inline-flex items-center gap-1.5 rounded-lg border border-rose-200 bg-white px-3 py-2 text-xs font-bold text-rose-700 hover:bg-rose-50"><X className="h-4 w-4"/> إلغاء التغييرات</button>
                             </div>}
 </div>}
@@ -5718,7 +5726,14 @@ ${folderCustomers
 
 
 
-                                {accountingInvoiceExtraTab === "return" && <div className="grid gap-3 sm:grid-cols-3">
+                                {accountingInvoiceExtraTab === "return" && paperOnly&&onOpenReturn&&activeAccountingSheet&&selectedCustomer?<section className="space-y-3 rounded-2xl border bg-white p-3">
+                                  <h3 className="font-extrabold text-blue-900">مرتجعات الفاتورة</h3>
+                                  <p className="text-sm text-slate-600">سجّل المرتجع فعلياً ليؤثر على الدين والمخزون وفق الكميات الموثّقة.</p>
+                                  {(activeAccountingSheet.salesReturns||[]).map(r=><article key={r.id} className="rounded-xl border p-3 text-sm"><b>{r.kind==="credit-note"?"إشعار دائن":"فاتورة مرتجعة"} · {formatThousands(r.amount)} {settings.currency}</b><p>{r.at.slice(0,10)} · {r.reason}</p></article>)}
+                                  {(accountingInvoiceExtrasDraft.returnReason||accountingInvoiceExtrasDraft.returnStatus)&&<p className="rounded-xl bg-amber-50 p-3 text-xs">ملاحظة قديمة للترجيع (ليست قيداً محاسبياً): {accountingInvoiceExtrasDraft.returnStatus||""} {accountingInvoiceExtrasDraft.returnReason||""}</p>}
+                                  <button className="rounded-xl bg-blue-700 px-4 py-3 font-bold text-white" disabled={accountingRowsDirty||invoiceExtrasDirty||paymentDirty} onClick={()=>onOpenReturn(projection?.originals.get(activeAccountingSheet.id)?.id||embeddedReturnKey(selectedCustomer.id,activeAccountingSheet.id))}>إنشاء مرتجع / سجل المرتجعات</button>
+                                  {(accountingRowsDirty||invoiceExtrasDirty||paymentDirty)&&<p className="text-xs text-amber-800">احفظ التغييرات قبل فتح المرتجع.</p>}
+                                </section>:accountingInvoiceExtraTab === "return" && <div className="grid gap-3 sm:grid-cols-3">
                                   <label className="space-y-1 text-sm font-semibold text-slate-700">حالة الترجيع<select value={accountingInvoiceExtrasDraft.returnStatus || ""} onChange={e => updateAccountingInvoiceExtrasDraft("returnStatus", e.target.value)} className="w-full rounded-xl border border-slate-200 px-3 py-2.5 font-normal"><option value="">لا يوجد ترجيع</option><option>طلب ترجيع</option><option>تم الترجيع</option><option>ترجيع جزئي</option></select></label>
                                   <label className="space-y-1 text-sm font-semibold text-slate-700">طريقة إعادة المبلغ<select value={accountingInvoiceExtrasDraft.refundMethod || ""} onChange={e => updateAccountingInvoiceExtrasDraft("refundMethod", e.target.value)} className="w-full rounded-xl border border-slate-200 px-3 py-2.5 font-normal"><option value="">اختر الطريقة</option><option>رصيد للعميل</option><option>استرداد نقدي</option><option>عكس على الحساب</option></select></label>
                                   <label className="space-y-1 text-sm font-semibold text-slate-700 sm:col-span-3">سبب الترجيع<textarea rows={2} value={accountingInvoiceExtrasDraft.returnReason || ""} onChange={e => updateAccountingInvoiceExtrasDraft("returnReason", e.target.value)} className="w-full rounded-xl border border-slate-200 px-3 py-2.5 font-normal" placeholder="اكتب سبب الترجيع أو تفاصيله" /></label>
@@ -5780,7 +5795,7 @@ onReceiptFiles={(id,files)=>uploadInstallmentFiles("",files,id)}
                                         onReceiptInfo={(id,patch)=>setAccountingInvoiceExtrasDraft(current=>({
                                           ...current,installmentPayments:(current.installmentPayments||[]).map(p=>p.id===id?{...p,...patch}:p)
                                         }))}
-                                        onAmount={id=>{if(installmentRows.find(r=>r.id===id)?.allocated){showToast("ألغِ تسديدات القسط أولاً.");return;}setFocusInstallment(id);setIsInstallmentAgreementFormOpen(true)}}
+                                        onAmount={id=>{if(installmentRows.find(r=>r.id===id)?.allocated||installmentRows.find(r=>r.id===id)?.returnCreditApplied){showToast("ألغِ تسديدات القسط أولاً.");return;}setFocusInstallment(id);setIsInstallmentAgreementFormOpen(true)}}
                                         agreement={displayedInstallmentAgreement}
                                         payments={accountingInvoiceExtrasDraft.installmentPayments || []}
                                         paymentDisabled={!adjustmentAvailable}

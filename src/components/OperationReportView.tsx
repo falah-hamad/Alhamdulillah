@@ -1,3 +1,4 @@
+import {customerEmbeddedReturnInvoices} from "../lib/embeddedReturnInvoice";
 import { useMemo, useState } from "react";
 import type { Customer, Invoice, Product, Supplier } from "../types";
 import { inventoryReportRows, purchaseReportRows, REPORT_ROUTES, saleReportRows, type OperationReport } from "../lib/sidebarOperations";
@@ -18,7 +19,7 @@ export default function OperationReportView({ page, customers, invoices, supplie
   const [from, setFrom] = useState("");
   const [to, setTo] = useState("");
   const [index, setIndex] = useState(0);
-  const documents = useMemo(() => inventory ? [] : purchase ? purchaseReportRows(suppliers) : saleReportRows(customers, invoices), [inventory, purchase, suppliers, customers, invoices]);
+  const documents = useMemo(() => inventory ? [] : purchase ? purchaseReportRows(suppliers) : saleReportRows(customers, [...invoices,...customerEmbeddedReturnInvoices(customers)]), [inventory, purchase, suppliers, customers, invoices]);
   const stock = useMemo(() => inventory ? inventoryReportRows(products) : [], [inventory, products]);
   const query = normalizeNavigationSearch(search);
   const invalid = Boolean(from && to && from > to);
@@ -34,7 +35,7 @@ export default function OperationReportView({ page, customers, invoices, supplie
   const money = (n: number) => `${formatThousands(n)} ${currency}`;
   const caption = inventory ? "الكميات من رصيد الأصناف الحالي. القيمة تقديرية بالسعر الشرائي المحفوظ للصنف وليست تقييماً محاسبياً للمخزون."
     : purchase ? "فواتير الشراء المعتمدة في مسار المشتريات. البحث بالتاريخ يحدد الفواتير، والأرقام هي أرصدتها الحالية بعد المدفوعات والمرتجعات."
-    : "من كشوف البيع والديون المسجّلة، حسب تاريخ الكشف. المقبوض والمتبقي هما الرصيد الحالي لكل كشف، دون احتساب القوائم الحسابية المنفصلة.";
+    : "من كشوف البيع والديون المسجّلة، حسب تاريخ الكشف. المقبوض والمتبقي هما الرصيد الحالي لكل كشف، بما فيها فواتير الدفتر المحفوظة، ويظهر صافيها بعد المرتجعات.";
   return <section dir="rtl" className="space-y-4">
     <header className="space-y-2 rounded-xl bg-white p-4 shadow-sm">
       <h2 className="text-lg font-extrabold">{REPORT_ROUTES[page].title}</h2>

@@ -19,7 +19,7 @@ export type DetailActions={
 type Props=DetailActions & {
   dialogTitle?:string; resetDialog?:()=>void;
   invoiceBalances:{before:number;after:number;otherReceipts:boolean}|null;
-  row:{id:string;amount:number;paid:number;remaining:number;status:string;dueDate:string};
+  row:{id:string;amount:number;paid:number;remaining:number;status:string;dueDate:string;returnCreditApplied?:number};
   number:number;count:number;today:string;customer?:string;info:InstallmentInfo;
   receipts:{entry:Payment;portion:number}[];
   navigate:(index:number)=>void;close:()=>void;pay?:()=>void;children:ReactNode;disabled?:boolean;
@@ -89,7 +89,9 @@ export function InstallmentView({dialogTitle,resetDialog,invoiceBalances,navigat
   const switchTo=(index:number)=>{
     setChosen("");setTab(0);setNotice("");navigate(index);sheet.current?.scrollTo(0,0);
   };
-  const {status,pattern,timing,dateLabel,last,late}=installmentSummary(row.remaining,row.paid,row.dueDate,today,dates);
+  const summary=installmentSummary(row.remaining,row.paid,row.dueDate,today,dates);
+  const {pattern,timing,dateLabel,last,late}=summary;
+  const status=row.returnCreditApplied?(row.remaining?"مسوّى جزئياً بمرتجع":"مسوّى بمرتجع"):summary.status;
   const shared=timeline.some(r=>r.entry.amount!==r.portion);
   const percent=row.amount?Math.min(row.remaining?99.99:100,Math.round(row.paid*10000/row.amount)/100):0;
 
@@ -121,7 +123,7 @@ export function InstallmentView({dialogTitle,resetDialog,invoiceBalances,navigat
         {!dialogTitle && <>
         <button type="button" className={action+" bg-blue-50 !text-blue-700"} onClick={()=>show()}><Eye/>عرض</button>
         {pay&&row.remaining>0&&<button type="button" disabled={disabled||busy} className={action} onClick={pay}><Wallet/>{payLabel}</button>}
-        {onAmount&&!disabled&&row.paid===0&&row.remaining>0&&<button type="button" className={action} onClick={()=>{close();onAmount(row.id)}}><Pencil/>تعديل مبلغ القسط</button>}
+        {onAmount&&!disabled&&row.paid===0&&!row.returnCreditApplied&&row.remaining>0&&<button type="button" className={action} onClick={()=>{close();onAmount(row.id)}}><Pencil/>تعديل مبلغ القسط</button>}
         {row.remaining>0&&<button type="button" className={action} onClick={()=>show(3)}><Bell/>تذكير بالقسط</button>}
         {printPlan&&<button type="button" disabled={pending} className={action+" disabled:opacity-40"} onClick={async()=>{
           if(printable.current)try{await printPlan(printable.current)}catch{setNotice("تعذرت الطباعة")}
@@ -246,7 +248,7 @@ export function InstallmentView({dialogTitle,resetDialog,invoiceBalances,navigat
       <footer className="fixed inset-x-0 bottom-0 border-t bg-white p-3" style={{paddingBottom:"calc(12px + env(safe-area-inset-bottom))"}}>
         <div className={line+" mx-auto max-w-2xl font-bold"}>
           <button type="button" disabled={busy||number===1} onClick={()=>switchTo(number-2)} className="flex items-center gap-1 py-3 disabled:opacity-40"><ArrowRight size={16}/>السابق</button>
-          <button type="button" disabled={!pay||disabled||busy||!row.remaining} onClick={pay} className="rounded-xl bg-blue-600 px-4 py-3 text-white disabled:bg-slate-400">{row.remaining?payLabel:"مسدّد بالكامل"}</button>
+          <button type="button" disabled={!pay||disabled||busy||!row.remaining} onClick={pay} className="rounded-xl bg-blue-600 px-4 py-3 text-white disabled:bg-slate-400">{row.remaining?payLabel:row.returnCreditApplied?"مسوّى بمرتجع":"مسدّد بالكامل"}</button>
           <button type="button" disabled={busy||number===count} onClick={()=>switchTo(number)} className="flex items-center gap-1 py-3 disabled:opacity-40">التالي<ArrowLeft size={16}/></button>
         </div>
       </footer>

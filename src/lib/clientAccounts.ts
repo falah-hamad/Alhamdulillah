@@ -1,3 +1,4 @@
+import {invoiceInstallmentRemaining} from "./returnInstallments";
 import type {Customer, Invoice, Payment, SystemSettings} from "../types";
 import {customerSources, isStatementKey, statementPaid, sheetNet} from "./sheetReferences";
 import {getCustomerAccountingSheets} from "./accountingSheets";
@@ -30,7 +31,7 @@ export const day=(d=new Date())=>d.toLocaleDateString("sv-SE");
 export const phoneKey=(v:string)=>v.replace(/[٠-٩]/g,n=>String("٠١٢٣٤٥٦٧٨٩".indexOf(n))).replace(/\D/g,"").replace(/^00964/,"964").replace(/^0(?=7)/,"964");
 export type Due = {
  id:string; partyId:string; name:string; document:string; documentId?:string; source:string;
- installment?:string; amount:number; total:number; dueDate?:string;
+ installment?:string; paidAmount?:number; returnCreditApplied?:number; amount:number; total:number; dueDate?:string;
 };
 const round=(v:number)=>Math.round(v*100)/100;
 export function clientDues(c:Customer, invoices:Invoice[]):Due[]{
@@ -42,7 +43,7 @@ export function clientDues(c:Customer, invoices:Invoice[]):Due[]{
     const inv=isStatementKey(s.id)?byId.get(s.id.slice(10)):undefined;
     const x=s.invoiceExtras, plan=x?.installmentAgreement;
     const parts=plan?allocateInstallmentPayments(plan,(x?.installmentPayments||[]).filter(p=>!p.cancelledAt)):
-      (inv?.installments||[]).map(i=>({...i,remaining:round(Math.max(0,i.amount-i.paidAmount))}));
+      (inv?.installments||[]).map(i=>({...i,remaining:invoiceInstallmentRemaining(i)}));
     const balance=ownBalances.get(s.id)||0;
     const base={partyId:c.id,name:c.name,source:s.id,documentId:inv?.id};
     const label=inv?.displayName||inv?.invoiceNumber||s.name;
@@ -54,7 +55,7 @@ export function clientDues(c:Customer, invoices:Invoice[]):Due[]{
       continue;
     }
     parts.forEach((p,i)=>rows.push({...base,id:key+p.id,document:label+" · قسط "+(i+1),
-      amount:p.remaining,total:p.amount,installment:p.id,dueDate:calendarDate(p.dueDate)}));
+      amount:p.remaining,total:p.amount,installment:p.id,dueDate:calendarDate(p.dueDate),...(inv?.installments?.find(row=>row.id===p.id)?{paidAmount:inv.installments.find(row=>row.id===p.id)!.paidAmount,returnCreditApplied:inv.installments.find(row=>row.id===p.id)!.returnCreditApplied}: {})}));
     if(balance>scheduled)rows.push({...base,id:key,document:label+(parts.length?" · غير مجدول":""),
       amount:round(balance-scheduled),total:round(balance-scheduled),dueDate:parts.length?undefined:calendarDate(inv?.dueDate||x?.dueDate)});
   }
@@ -102,12 +103,15 @@ export function approveCredit(c:Customer,invoices:Invoice[],settings:SystemSetti
 }
 export function clientSales(c:Customer,invoices:Invoice[]){
   return [...invoices.filter(i=>i.customerId===c.id&&!i.isDeleted).flatMap(i=>
-    i.items.filter(r=>!r.sheetReference&&!r.isSeparator&&!r.isPaymentRow&&!r.isRemainingRow&&!r.openingBalance)
-      .map(r=>({id:i.id,date:(r.createdAt||i.date||i.createdAt).slice(0,10),amount:Number(r.total||r.unitPrice||0),cost:(r.unitCost||0)*r.quantity}))),
+    [...(i.salesReturnBase?.items||i.items).filter(r=>!r.sheetReference&&!r.isSeparator&&!r.isPaymentRow&&!r.isRemainingRow&&!r.openingBalance)
+      .map(r=>({id:i.id,date:(r.createdAt||i.date||i.createdAt).slice(0,10),amount:Number(r.total||r.unitPrice||0),cost:(r.unitCost||0)*r.quantity})),
+      ...(i.salesReturns||[]).map(r=>({id:r.id,date:r.at.slice(0,10),amount:-r.amount,cost:-(r.lines.filter(l=>l.disposition==="restock").reduce((n,l)=>n+(l.unitCost||0)*l.quantity,0))||0}))]),
     ...getCustomerAccountingSheets(c).flatMap(s=>{
-      const rows=s.rows.filter(r=>!r.sheetReference&&!r.isSeparator);
+      const rows=s.rows.filter(r=>!r.sheetReference&&!r.isSeparator&&!r.isSalesReturnAdjustment);
       const raw=rows.reduce((n,r)=>n+Number(r.total||r.unitPrice*r.quantity||0),0);
-      const net=Math.max(0,sheetNet(s)-s.rows.reduce((n,r)=>n+(r.sheetReference?.amount||0),0));
-      return rows.map(r=>({id:s.id,date:(r.createdAt||s.createdAt).slice(0,10),amount:raw?net*Number(r.total||r.unitPrice*r.quantity||0)/raw:0,cost:(r.unitCost||0)*r.quantity}));
+      const returns=(s.salesReturns||[]).reduce((n,r)=>n+r.amount,0);
+      const net=Math.max(0,sheetNet(s)+returns-s.rows.reduce((n,r)=>n+(r.sheetReference?.amount||0),0));
+      return [...rows.map(r=>({id:s.id,date:(r.createdAt||s.createdAt).slice(0,10),amount:raw?net*Number(r.total||r.unitPrice*r.quantity||0)/raw:0,cost:(r.unitCost||0)*r.quantity})),
+        ...(s.salesReturns||[]).map(r=>({id:r.id,date:r.at.slice(0,10),amount:-r.amount,cost:-(r.lines.filter(l=>l.disposition==="restock").reduce((n,l)=>n+(l.unitCost||0)*l.quantity,0))||0}))];
     })];
 }
