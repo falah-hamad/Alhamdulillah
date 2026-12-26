@@ -152,6 +152,7 @@ export default function App() {
 
   const [currentTab, setCurrentTabRaw] = useState("home");
   const [returnTarget,setReturnTarget]=useState<string>();
+  const [returnInitialLines,setReturnInitialLines]=useState<string[]>([]);
   const [invoiceTemplate, setInvoiceTemplate] = useState<ReadyInvoiceTemplate>();
   const [workPrint,setWorkPrint]=useState(false);
   const templatePage = Object.hasOwn(templatePages,currentTab) ? currentTab as keyof typeof templatePages : undefined;
@@ -206,10 +207,14 @@ export default function App() {
   }, []);
   guardedNavigationRef.current = requestLedgerNavigation;
   const setCurrentTab = useCallback((next: React.SetStateAction<string>) => {
-    const action = () => { setInitialLedgerMode("vertical"); setPurchaseTarget(undefined); setInvoiceTemplate(undefined); setWorkPrint(false); setCurrentTabRaw(next); };
+    const action = () => { setInitialLedgerMode("vertical"); setPurchaseTarget(undefined); setInvoiceTemplate(undefined); setWorkPrint(false); setReturnTarget(undefined); setReturnInitialLines([]); setCurrentTabRaw(next); };
     if (typeof next === "string" && next === currentTab) return;
     requestLedgerNavigation(action);
   }, [currentTab, requestLedgerNavigation]);
+
+  const openSalesReturn=useCallback((id:string,lines:string[]=[])=>{
+    requestLedgerNavigation(()=>{setInitialLedgerMode("vertical");setPurchaseTarget(undefined);setInvoiceTemplate(undefined);setWorkPrint(false);setReturnTarget(id);setReturnInitialLines(lines);setCurrentTabRaw("returns")});
+  },[requestLedgerNavigation]);
 
   useEffect(() => {
     const onLedgerGuardChange = (event: Event) => {
@@ -1071,7 +1076,7 @@ export default function App() {
               invoices={activeInvoices}
               settings={settings}
               deleteInvoice={deleteInvoice}
-              onReturnInvoice={id=>{setReturnTarget(id);setCurrentTab("returns")}}
+              onReturnInvoice={openSalesReturn}
               onSelectInvoiceForLedger={handleSelectInvoiceForLedger}
             />
           )}
@@ -1093,7 +1098,7 @@ export default function App() {
               commitReturn={commitSalesReturn} settleReturnCredit={commitReturnCredit} updateProduct={updateProduct} openInvoice={handleSelectInvoiceForLedger} />
           )}
 
-          {["returns","credit-notes"].includes(currentTab)&&<SalesReturnsWorkspace key={currentTab+(returnTarget||"")} financialOnly={currentTab==="credit-notes"} invoices={returnInvoices} settings={settings} initialInvoiceId={currentTab==="returns"?returnTarget:undefined}
+          {["returns","credit-notes"].includes(currentTab)&&<SalesReturnsWorkspace key={currentTab+(returnTarget||"")} financialOnly={currentTab==="credit-notes"} invoices={returnInvoices} settings={settings} initialInvoiceId={currentTab==="returns"?returnTarget:undefined} initialLineIds={currentTab==="returns"?returnInitialLines:undefined} customers={activeCustomers} products={products}
             commit={commitSalesReturn} settleCredit={commitReturnCredit} openInvoice={handleSelectInvoiceForLedger} openPos={()=>setCurrentTab("pos-returns")}/>}
           {["create-invoice", "quotes", "orders", "installments"].includes(currentTab) && (
             <SalesOperationsView
@@ -1183,7 +1188,7 @@ export default function App() {
               targetCustomerId={ledgerTargetCustomerId}
               targetInvoiceId={ledgerTargetInvoiceId}
               selectionStorageScope={currentUser?.uid || (isGuest ? "guest" : "local")}
-              onOpenReturn={id=>{setReturnTarget(id);setCurrentTab("returns")}}
+              onOpenReturn={openSalesReturn}
               onReturnToCustomerDataTable={customerDataTableReturnRequested ? () => setCurrentTab("customers") : undefined}
               clearTargets={() => {
                 setLedgerTargetCustomerId(null);
@@ -1521,7 +1526,7 @@ interface LedgerWrapperProps {
   targetInvoiceId: string | null;
   selectionStorageScope: string;
   onReturnToCustomerDataTable?: () => void;
-  onOpenReturn?: (id:string)=>void;
+  onOpenReturn?: (id:string,lines?:string[])=>void;
   clearTargets: () => void;
   changeLogs?: any[];
   isCloudSyncing?: boolean;

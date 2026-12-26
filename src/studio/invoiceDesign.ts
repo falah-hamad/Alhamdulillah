@@ -19,8 +19,8 @@ export function templateDesign(t:PrintTemplate,k:PrintKind){
  return d
 }
 
-// All invoice screens share one default. Keep non-invoice documents independent.
-const invoiceKinds:PrintKind[]=["sales","statement","sheets","pos","purchases","salesReturns","purchaseReturns"];
+// Ordinary invoices share a default. Sales returns are independent documents.
+const invoiceKinds:PrintKind[]=["sales","statement","sheets","pos","purchases","purchaseReturns"];
 export function isInvoiceKind(kind?:PrintKind){
   return !!kind && invoiceKinds.includes(kind);
 }
@@ -60,6 +60,25 @@ export function resolvedInvoicePrint(invoice: Invoice | undefined, settings: Sys
   const kind=invoice.pos?"pos":"sales";
   const template=override && settings.documentTemplates?.print?.find(t=>isInvoiceKind(t.documentKind)&&!t.archived&&t.id===override);
   return (template ? captureInvoicePrint(settings,template) : captureKind(settings,kind)) ?? invoice.printSnapshot ?? null;
+}
+
+/** Return documents must not be printed under a hard-coded sales-invoice
+ * heading or with columns from an unrelated document. Preserve the configured
+ * return design; otherwise use a dedicated safe form with the active branding. */
+export function returnPrintPreset(name="ماستر"):Design{
+ const design=preset("salesReturns",name);
+ const heading=design.blocks.find(b=>b.heading);if(heading){heading.text="{{العنوان}}";heading.h=9}
+ const index=design.blocks.findIndex(b=>b.type==="table");
+ design.blocks.splice(Math.max(0,index),0,{...block("text","رقم المستند: {{الرقم}}"),size:9,h:8,gap:1},{...block("text","الفاتورة الأصلية: {{رقم الفاتورة الأصلية}}"),size:10,h:7,gap:1});
+ return design;
+}
+export function captureReturnPrint(settings:SystemSettings,chosenId?:string):InvoicePrintSnapshot {
+ const returns=settings.documentTemplates?.print?.filter(t=>t.documentKind==="salesReturns"&&!t.archived)??[];
+ const chosen=returns.find(t=>t.id===chosenId)??returns.find(t=>t.isDefault);
+ if(chosen){try{const stored=captureInvoicePrint(settings,chosen);if(stored?.design.blocks?.length)return stored;}catch{/* retain user settings; use the safe return form for this operation */}}
+ const {companyName,companyPhone,companyAddress,companyDescription,logoUrl,currency}=settings;
+ const design=returnPrintPreset();
+ return {templateId:"builtin-sales-return",name:"قالب المرتجع الأساسي",design,branding:{companyName:companyName??"",companyPhone:companyPhone??"",companyAddress:companyAddress??"",companyDescription:companyDescription??"",logoUrl:logoUrl??"",currency:currency??""}};
 }
 
 export function captureKind(settings:SystemSettings,kind:PrintKind) {

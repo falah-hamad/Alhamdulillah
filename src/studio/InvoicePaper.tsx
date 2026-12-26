@@ -1,4 +1,5 @@
 import PageReader from "./PageReader";
+import ReturnRowPicker,{type PaperReturnSelection} from "./ReturnRowPicker";
 import {useInvoiceFonts} from "./InvoiceFontPicker";
 import React,{useState,useRef,useLayoutEffect} from "react";
 import {Sheet} from "./Studio";
@@ -12,8 +13,8 @@ type Line={id:string;details:string;quantity:number;unit?:string;unitPrice:numbe
 const labels={details:"التفاصيل",quantity:"الكمية",unit:"الوحدة",unitPrice:"سعر المفرد",total:"المبلغ"};
 const clean=(value:string)=>value.replace(/[٠-٩۰-۹]/g,c=>String(c.charCodeAt(0)%16)).replace(/٫/g,".").replace(/[,٬]/g,"");
 
-export default function InvoicePaper({design,doc,settings,editing,rows,selected,select,change,add,allowAmount=false,inspect,multi,hold,release,checked}:{
- multi?:boolean;hold?:(id:string)=>void;release?:()=>void;checked?:string[];key?:string;design:Design;doc:Doc;settings:SystemSettings;editing:boolean;rows:Line[];selected:number;
+export default function InvoicePaper({design,doc,settings,editing,rows,selected,select,change,add,allowAmount=false,inspect,multi,hold,release,checked,returnSelection}:{
+ returnSelection?:PaperReturnSelection;multi?:boolean;hold?:(id:string)=>void;release?:()=>void;checked?:string[];key?:string;design:Design;doc:Doc;settings:SystemSettings;editing:boolean;rows:Line[];selected:number;
  select:(index:number)=>void;change:(index:number,field:Field,value:string)=>void;add:()=>void;
  allowAmount?:boolean;inspect?:(index:number)=>void
 }){
@@ -115,6 +116,7 @@ export default function InvoicePaper({design,doc,settings,editing,rows,selected,
  <PageReader count={pages.length} index={index} change={n=>{focusCell(null);setPage(n)}}>
  {(i,near)=>{const p=pages[i];return <div className="relative mx-auto w-full" style={{aspectRatio:p.width+"/"+p.height,maxWidth:900}}>
    {near&&<Sheet d={design} settings={settings} page={p} index={i} count={pages.length} inspect={editing?undefined:inspect}/>}
+   {near&&returnSelection&&!editing&&<ReturnRowPicker page={p} doc={doc} selection={returnSelection}/>}
    {i===index&&cell&&editor}
    {editing&&i===index&&p.boxes.map((b,n)=>{
      if(b.b.type!=="table"||b.head||b.row==null||b.index==null||!rows[b.row])return null;

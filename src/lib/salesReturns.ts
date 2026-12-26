@@ -81,7 +81,8 @@ export function previewSalesReturn(invoice: Invoice, inputs: ReturnLineInput[],c
     if(invoice.installments?.length)allocateReturnAgainstInstallments(invoice.installments,money(before),money(debtApplied));
     return {lines:[] as SalesReturnLine[],gross:money(amount),discount:0,amount:money(amount),before:money(before),debtApplied:money(debtApplied),after:money(before-debtApplied),entitlement:money(amount-debtApplied),net:money(sales-amount),paid:money(paid)};
   }
-  if (!inputs.length || inputs.length > 100 || new Set(inputs.map(l=>l.lineId)).size!==inputs.length) throw Error("حدد أصنافاً مختلفة للإرجاع.");
+  if(inputs.length>100)throw Error("يمكن اعتماد 100 بند كحد أقصى في المستند الواحد؛ قسّم المرتجع الكبير إلى مستندات مستقلة.");
+  if (!inputs.length || new Set(inputs.map(l=>l.lineId)).size!==inputs.length) throw Error("حدد أصنافاً مختلفة للإرجاع.");
   const goods = returnGoods(invoice);
   if(usesLedgerRows(invoice)){
     const original=invoice.items.filter(isEmbeddedGoods);

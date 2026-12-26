@@ -94,7 +94,8 @@ test("return printing uses the saved operation once, not another refund document
  const i=source(100000),r=applySalesReturn(i,[product],request(i,30000));
  const docs=templateDocuments("salesReturns",{invoices:[r.invoice],customers:[],products:[],receipts:[],records:[],suppliers:[],entries:[],accounts:[],appointments:[]});
  assert.equal(docs.length,1);
- assert.equal(docs[0].reference,i.invoiceNumber);
+ assert.equal(docs[0].reference,r.record.id);
+ assert.ok(docs[0].note?.includes("مرجع فاتورة البيع: "+i.invoiceNumber));
  assert.equal(docs[0].totals?.find(x=>x[0]==="المردود فعلياً")?.[1],30000);
 });
 

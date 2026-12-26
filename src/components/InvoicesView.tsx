@@ -327,6 +327,7 @@ export default function InvoicesView({
               </div>
 
               <div className="flex flex-wrap items-center gap-2">
+                {onReturnInvoice&&!previewInvoice.pos&&(catalog.entries.has(previewInvoice.id)||!returnUnavailable(previewInvoice)||previewInvoice.salesReturns?.length)&&<button type="button" onClick={()=>{setPreviewInvoiceId(null);onReturnInvoice(previewInvoice.id)}} className="inline-flex items-center gap-1.5 rounded-lg border border-blue-200 bg-blue-50 px-3 py-2 text-xs font-bold text-blue-800"><RotateCcw size={16}/>إنشاء مرتجع</button>}
                 <button
                   type="button"
                   onClick={() => {

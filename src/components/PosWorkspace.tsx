@@ -224,7 +224,7 @@ export default function PosWorkspace({account,owner,page,navigate,invoices,retur
       </>;
       case "pos-returns":return !rights.returns?denied:stateError?unavailable(stateError):<>
         <div className="flex flex-wrap gap-2"><button className={returnMode==="common"?btn:link} onClick={()=>setReturnMode("common")}>مرتجع جديد</button><button className={returnMode==="legacy"?btn:link} onClick={()=>setReturnMode("legacy")}>الاستبدال والسجل السابق</button></div>
-        {returnMode==="common"?<SalesReturnsWorkspace invoices={returnInvoices||invoices} settings={settings} initialInvoiceId={invoiceId||undefined} commit={async(id,req)=>{ensureDevice();return commitReturn(id,req)}} settleCredit={settleReturnCredit} openInvoice={openInvoice} openPos={()=>{}} posContext={{stamp,walkInIds:customers.filter(c=>c.posWalkIn).map(c=>c.id)}}/>:<>
+        {returnMode==="common"?<SalesReturnsWorkspace key={invoiceId||"pos-returns"} invoices={returnInvoices||invoices} customers={customers} products={products} settings={settings} initialInvoiceId={invoiceId||undefined} commit={async(id,req)=>{ensureDevice();return commitReturn(id,req)}} settleCredit={settleReturnCredit} openInvoice={openInvoice} openPos={()=>{}} posContext={{stamp,walkInIds:customers.filter(c=>c.posWalkIn).map(c=>c.id)}}/>:<>
         <Form label="اعتماد الاستبدال" disabled={!line || !swap || !!selected?.installments?.length || !!selected?.salesReturns?.length} save={async()=>{
           ensureDevice();const next=adjust();await updateInvoice(next);setLine("");setSwap("");setQty("1");setUnits("1");say("تم تحديث الفاتورة والمخزون.");show(next);
         }}>

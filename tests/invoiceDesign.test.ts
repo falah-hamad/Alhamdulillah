@@ -126,7 +126,7 @@ test("management follows the current statement design for old, null and new invo
  assert.equal(captureInvoicePrint(settings)?.templateId,"a");
  const next={...first,id:"b",design:preset("sheets","القائمة الحسابية"),documentKind:"sheets" as const};
  settings.documentTemplates!.print=savePrintDesign([first],next);
- for(const kind of ["sales","statement","sheets","pos","purchases","purchaseReturns","salesReturns"] as const){
+ for(const kind of ["sales","statement","sheets","pos","purchases","purchaseReturns"] as const){
    assert.equal(captureKind(settings,kind)?.templateId,"b");
  }
  assert.equal(resolvedInvoicePrint(issued,settings)?.templateId,"b");

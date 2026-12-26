@@ -1,4 +1,7 @@
-import {embeddedReturnKey} from "../lib/embeddedReturnInvoice";
+import {embeddedReturnKey,embeddedReturnInvoice,nativeReturnInvoice} from "../lib/embeddedReturnInvoice";
+import {returnSourceLines} from "../lib/returnSelection";
+import {returnUnavailable} from "../lib/salesReturns";
+import {ReturnSourceList} from "./ReturnSourcePicker";
 import {recordPlanChanges} from "../lib/installmentDetails";
 import {lastPurchasedRow} from "../lib/receiptPosition";
 import type {InstallmentInfo} from "../types";
@@ -241,7 +244,7 @@ interface LedgerViewProps {
   onOpenNewCustomerModal: () => void;
   addCustomer?: (customer: Omit<Customer, "id" | "createdAt">) => Customer;
   updateCustomer?: (customer: Customer,options?:{postAccountingStock?:boolean}) => Promise<void> | void;
-  onOpenReturn?: (id:string)=>void;
+  onOpenReturn?: (id:string,lines?:string[])=>void;
   deleteCustomer?: (id: string) => void;
   restoreCustomer?: (id: string) => void;
   permanentDeleteCustomer?: (id: string) => void;
@@ -386,11 +389,14 @@ export default function LedgerView({
   const [accountingRowsDirty, setAccountingRowsDirty] = useState(false);
   const [editingAccountingRowId, setEditingAccountingRowId] = useState<string | null>(null);
   const [accountingSheetMode, setAccountingSheetMode] = useState<"view" | "edit">("view");
+  const [returnPick,setReturnPick]=useState<{sheet:string;ids:string[]}|null>(null);
+  const [returnList,setReturnList]=useState(false);
   const invoiceTabs=[["invoice","الفاتورة"],["installments","تسديد"],["return","الترجيع"],["delivery","التوصيل والتسليم"],["representative","المندوب"],["reminder","تذكير"],["discount","الخصم"],["notes","الملاحظات والشروط"],["attachments","المرفقات"]] as const;
   const [accountingInvoiceExtraTab,setAccountingInvoiceExtraTab]=useState<typeof invoiceTabs[number][0]>("invoice");
   const showInvoice=accountingInvoiceExtraTab==="invoice";
   const tabBar=useRef<HTMLElement>(null);
-  useLayoutEffect(()=>{setAccountingInvoiceExtraTab("invoice");if(tabBar.current)tabBar.current.scrollLeft=0},[selectedCustomerId,activeAccountingSheetId]);
+  useLayoutEffect(()=>{setAccountingInvoiceExtraTab("invoice");setReturnPick(null);setReturnList(false);if(tabBar.current)tabBar.current.scrollLeft=0},[selectedCustomerId,activeAccountingSheetId]);
+  useEffect(()=>{if(!showInvoice||accountingSheetMode!=="view"){setReturnPick(null);setReturnList(false)}},[showInvoice,accountingSheetMode]);
   const [accountingInvoiceExtrasDraft, setAccountingInvoiceExtrasDraft] = useState<AccountingInvoiceExtras>({ installmentPayments: [], attachments: [], discountMode: "amount", discountValue: 0 });
   const [savedAccountingExtras, setSavedAccountingExtras] = useState(accountingInvoiceExtrasDraft);
   const accountingOriginalRowsRef = useRef<AccountingSheetRow[]>([]);
@@ -1113,6 +1119,18 @@ ${folderCustomers
   const activeAccountingSheet = activeAccountingSheetId
     ? currentAccountingSheets.find(sheet => sheet.id === activeAccountingSheetId)
     : accountingSheetSelectionReady ? undefined : currentAccountingSheets[0];
+  const returnSource=useMemo(()=>{
+    if(!paperOnly||!selectedCustomer||!activeAccountingSheet||!onOpenReturn)return undefined;
+    const native=projection?.originals.get(activeAccountingSheet.id);
+    return native?nativeReturnInvoice(native):embeddedReturnInvoice(selectedCustomer,activeAccountingSheet);
+  },[paperOnly,selectedCustomer,activeAccountingSheet,projection,onOpenReturn]);
+  const returnLines=useMemo(()=>returnSource?returnSourceLines(returnSource):[],[returnSource]);
+  const returnBlocked=returnSource?returnUnavailable(returnSource):"";
+  const returnEligible=new Set<string>(returnLines.filter(l=>l.available>1e-8).map(l=>l.id));
+  const choosingReturn=!!returnSource&&!returnBlocked&&returnPick?.sheet===returnSource.id&&showInvoice&&accountingSheetMode==="view"&&!accountingRowsDirty&&!invoiceExtrasDirty&&!paymentDirty;
+  const pickedForReturn=choosingReturn?returnPick!.ids.filter(id=>returnEligible.has(id)):[];
+  const toggleReturnPick=(id:string)=>{if(choosingReturn&&returnEligible.has(id))setReturnPick(p=>p?{...p,ids:p.ids.includes(id)?p.ids.filter(x=>x!==id):[...p.ids,id]}:p)};
+  const returnSelection=choosingReturn?{eligible:returnEligible,selected:new Set<string>(pickedForReturn),toggle:toggleReturnPick}:undefined;
   const visibleAccountingSheets = currentAccountingSheets.filter(sheet => !activeAccountingCategoryId || activeAccountingCategoryId === "__all__" || (activeAccountingCategoryId === "__uncategorized__" ? !sheet.categoryId : sheet.categoryId === activeAccountingCategoryId));
   const currentVerticalCategories = (selectedCustomer?.verticalLedgerCategories || []).filter(category =>
     (!category.ownerAccountId || category.ownerAccountId === selectedCustomer?.id) &&
@@ -5564,6 +5582,7 @@ ${folderCustomers
 <div className="flex flex-wrap items-center gap-1.5">
                               <button type="button" id="accounting-mode-view" onClick={() => { if (accountingRowsDirty) { showToast("لديك تغييرات غير محفوظة؛ اختر حفظ التغييرات أو إلغاء."); return; } setAccountingSheetMode("view"); exitAccountingSelectionMode(); }} aria-pressed={accountingSheetMode === "view"} className={`inline-flex items-center gap-1.5 rounded-lg border px-3 py-2 text-xs font-bold ${accountingSheetMode === "view" ? "border-blue-600 bg-blue-600 text-white" : "border-slate-200 bg-white text-slate-700 hover:bg-slate-50"}`}><Eye className="h-4 w-4"/> عرض</button>
                               <button type="button" id="accounting-mode-edit" onClick={() => { setAccountingSheetMode("edit"); }} aria-pressed={accountingSheetMode === "edit"} className={`inline-flex items-center gap-1.5 rounded-lg border px-3 py-2 text-xs font-bold ${accountingSheetMode === "edit" ? "border-blue-600 bg-blue-600 text-white" : "border-slate-200 bg-white text-slate-700 hover:bg-slate-50"}`}><Pencil className="h-4 w-4"/> تعديل</button>
+{returnSource&&onOpenReturn&&accountingSheetMode==="view"&&!choosingReturn&&<button type="button" disabled={!!returnBlocked||accountingRowsDirty||invoiceExtrasDirty||paymentDirty} title={returnBlocked||"تحديد البضائع من هذه الفاتورة"} onClick={()=>{setReturnPick({sheet:returnSource.id,ids:[]});setReturnList(false)}} className="inline-flex items-center gap-1 rounded-lg border border-blue-200 bg-blue-50 px-3 py-2 text-xs font-bold text-blue-800 disabled:opacity-40"><Package size={15}/> إنشاء مرتجع</button>}
 </div>
                             {(accountingSheetMode === "edit" || invoiceExtrasDirty) && <div className="flex flex-wrap items-center gap-2">
                               <button type="button" id="accounting-save-changes" onClick={() => { void saveAccountingInvoiceExtras().catch((error) => { console.error("Failed to save accounting sheet:", error); showToast(error instanceof Error ? error.message : "تعذر حفظ الفاتورة."); }); }} disabled={(!accountingRowsDirty && !invoiceExtrasDirty) || isSavingAccountingInvoiceExtras || isUploadingAccountingInvoiceAttachment} className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-600 px-3 py-2 text-xs font-bold text-white disabled:cursor-not-allowed disabled:opacity-50"><Check className="h-4 w-4"/> حفظ التغييرات</button>
@@ -5690,7 +5709,9 @@ ${folderCustomers
                             .accounting-paper[data-accounting-font] .invoice-summary-label > :is(input,span){font:inherit!important}
                             .accounting-paper[data-accounting-font] .iraqi-ledger-input{font-size:${accountingFontSize}px!important;min-height:28px;padding:3px 2px}.accounting-paper[data-accounting-font] .iraqi-supplier-summary{font-family:"Almarai","Cairo",Tahoma,sans-serif!important;font-size:${accountingFontSize}px!important;line-height:1.45;font-weight:700}.accounting-paper[data-accounting-font] .accounting-cell[data-row-font-size="true"]{font-size:var(--row-font-size)!important}.accounting-paper[data-accounting-font] .accounting-cell[data-row-font-color="true"]{color:var(--row-font-color)!important}.accounting-paper[data-accounting-font] .accounting-cell[data-row-font-bold="true"]{font-weight:var(--row-font-weight)!important}.accounting-paper[data-accounting-font] .accounting-cell[data-row-font-italic="true"]{font-style:var(--row-font-style)!important}.accounting-paper[data-accounting-font] .accounting-cell[data-row-font-decoration="true"]{text-decoration:var(--row-text-decoration)!important}.accounting-paper[data-accounting-font] .accounting-cell[data-row-font-size="true"] .iraqi-ledger-input{font-size:var(--row-font-size)!important}.accounting-paper[data-accounting-font] .accounting-cell[data-row-font-color="true"] .iraqi-ledger-input{color:var(--row-font-color)!important}.accounting-paper[data-accounting-font] .accounting-cell[data-row-font-bold="true"] .iraqi-ledger-input{font-weight:var(--row-font-weight)!important}.accounting-paper[data-accounting-font] .accounting-cell[data-row-font-italic="true"] .iraqi-ledger-input{font-style:var(--row-font-style)!important}.accounting-paper[data-accounting-font] .accounting-cell[data-row-font-decoration="true"] .iraqi-ledger-input{text-decoration:var(--row-text-decoration)!important}.accounting-paper[data-accounting-font] .iraqi-ledger-footer{font-family:"Almarai","Cairo",Tahoma,sans-serif;font-size:${accountingFontSize}px!important;line-height:1.6}.accounting-paper[data-accounting-font] .iraqi-invoice-subheader{font-size:${accountingFontSize}px!important}.accounting-paper[data-accounting-font] .iraqi-invoice-field{font-size:${accountingFontSize}px!important}.accounting-paper[data-accounting-font] .iraqi-ledger-legal{font-family:"Almarai","Cairo",Tahoma,sans-serif;font-weight:800}.accounting-paper[data-accounting-font] .iraqi-ledger-signature{font-family:"Cairo","Almarai",Tahoma,sans-serif;font-weight:700;letter-spacing:.1px}.iraqi-invoice-header{display:grid;grid-template-columns:minmax(76px,18%) minmax(0,1fr) minmax(76px,19%);min-height:150px;border:1.5px solid #C84B31;border-radius:10px;overflow:hidden;background:linear-gradient(105deg,#fff 0%,#EBF4FA 78%);direction:rtl}.iraqi-invoice-company{font-family:'Cairo','Almarai',Tahoma,sans-serif}.iraqi-invoice-name{font-family:'Reem Kufi','Cairo',Tahoma,sans-serif;text-shadow:-1px -1px 0 #fff,1px 1px 1px rgba(255,255,255,.9),0 2px 2px rgba(10,54,126,.12)}.iraqi-invoice-info{font-family:'Cairo','Almarai',Tahoma,sans-serif}.iraqi-invoice-art{position:relative;overflow:hidden;background:linear-gradient(135deg,#0A367E,#1C65A5);clip-path:ellipse(105% 95% at 0% 50%);border-right:5px solid #5BA6D8}.iraqi-invoice-art:before{content:'';position:absolute;inset:-15% -15% 0 15%;background:linear-gradient(135deg,#F9A826 0 23%,transparent 23% 40%,#F27438 40% 62%,transparent 62%);opacity:.95;transform:rotate(-8deg)}.iraqi-invoice-art:after{content:'';position:absolute;width:110px;height:110px;border:2px solid rgba(255,255,255,.6);border-radius:50%;left:-35px;top:22px}.iraqi-invoice-ornament{position:relative;overflow:hidden;background:linear-gradient(135deg,#F9A826,#F27438);clip-path:polygon(0 0,100% 0,100% 100%,18% 100%,0 78%)}.iraqi-invoice-ornament:before{content:'';position:absolute;inset:0;background:linear-gradient(135deg,transparent 0 24%,rgba(255,255,255,.36) 24% 35%,transparent 35% 49%,rgba(200,75,49,.28) 49% 66%,transparent 66%);clip-path:polygon(0 0,100% 0,100% 100%,0 74%)}.iraqi-invoice-subheader{font-family:'Cairo','Almarai',Tahoma,sans-serif}.iraqi-invoice-field{min-width:0;width:100%;background:transparent;border:0;border-bottom:1px dotted #9E2A2B;border-radius:0;padding:3px 5px;color:#172033;outline:none}.iraqi-invoice-field:focus{background:rgba(235,244,250,.8);border-bottom:2px solid #0A367E}.iraqi-invoice-field:disabled{opacity:1;color:#172033;-webkit-text-fill-color:#172033}.accounting-paper[data-accounting-font] .iraqi-supplier-name{font-size:20px!important;line-height:1.2!important;font-weight:900!important}@media(min-width:640px){.accounting-paper[data-accounting-font] .iraqi-supplier-name{font-size:24px!important}}.accounting-paper[data-accounting-font] .iraqi-supplier-phone{width:16ch!important;max-width:52vw!important;flex:none!important}.iraqi-invoice-date{font-family:'Cairo','Almarai',Tahoma,sans-serif}.iraqi-invoice-number{font-family:'Courier Prime','Times New Roman',serif;letter-spacing:1px}@media(max-width:420px){.iraqi-invoice-header{grid-template-columns:58px minmax(0,1fr) 58px;min-height:116px}.iraqi-invoice-header .iraqi-invoice-name{font-size:clamp(15px,4.8vw,22px)!important}.iraqi-invoice-header .iraqi-invoice-specialty{font-size:10px!important}.iraqi-invoice-header .iraqi-invoice-contact{font-size:9px!important;gap:4px!important}.iraqi-invoice-header .iraqi-invoice-art svg{width:34px;height:34px}.iraqi-invoice-subheader{font-size:11px}.iraqi-invoice-subheader .iraqi-invoice-field{font-size:11px;padding:3px 2px}}@media print{.iraqi-invoice-header{min-height:120px;print-color-adjust:exact;-webkit-print-color-adjust:exact}.iraqi-invoice-art,.iraqi-invoice-ornament{print-color-adjust:exact;-webkit-print-color-adjust:exact}.iraqi-invoice-field{color:#111!important}}`}</style>
 <div hidden={!showInvoice} className="print:!block">                            <ReferenceNotice customer={selectedCustomer} rows={rows} statements={currentVerticalStatements} target={activeAccountingSheet.id} currency={settings.currency}/>
+                            {choosingReturn&&<div className="no-print rounded-xl border border-blue-200 bg-blue-50 p-3 space-y-2"><div className="flex justify-between gap-2"><b className="text-blue-900 text-sm">تحديد البضائع المرتجعة</b><button type="button" className="text-xs font-bold text-blue-800" onClick={()=>{setReturnPick(null);setReturnList(false)}}>إلغاء التحديد</button></div><p className="text-xs text-slate-600">اضغط على سطور البضاعة من نفس الفاتورة. لا يتغير أي مبلغ أو كمية فيها.</p><button type="button" className="rounded-lg border border-blue-200 bg-white px-3 py-2 text-xs font-bold text-blue-800" onClick={()=>setReturnList(v=>!v)}>{returnList?"إخفاء قائمة البنود":"اختيار من قائمة البنود"}</button><div className="flex items-center justify-between gap-2 rounded-lg border border-blue-200 bg-white p-2"><span className="text-xs font-bold text-blue-900">{pickedForReturn.length} صنف محدد</span><button type="button" disabled={!pickedForReturn.length} onClick={()=>returnSource&&onOpenReturn?.(returnSource.id,pickedForReturn)} className="rounded-lg bg-blue-700 px-4 py-2.5 text-sm font-bold text-white disabled:opacity-40">إضافة للمرتجع</button></div>{returnList&&returnSelection&&<ReturnSourceList lines={returnLines} selection={returnSelection} currency={settings.currency}/>}</div>}
                             <InvoicePaper key={activeAccountingSheet.id} design={printDesign("sheets")}
+                              returnSelection={returnSelection}
                               settings={sheetSettings} doc={activeSheetDoc()}
                               multi={accountingSelectionMode} checked={accountingSelectedRowIds} hold={startAccountingRowLongPress} release={clearAccountingRowLongPress}
                               editing={accountingSheetMode==="edit"} rows={itemMap.map(x=>x.row)}
@@ -5699,6 +5720,7 @@ ${folderCustomers
                                 if(accountingSelectionMode)toggleAccountingSelectedRow(entry.row.id)}}
                               change={(i,field,value)=>{if(field!=="total"&&itemMap[i]&&!accountingSelectionMode)changeCell(itemMap[i].index,field,value)}}
                               add={()=>insertAccountingRow("below")}/>
+
 </div>
 <section hidden={showInvoice} dir="rtl" className="no-print rounded-xl border border-slate-200 bg-white">
 <div className="space-y-4 p-3">

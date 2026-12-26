@@ -29,13 +29,14 @@ interface Sources {
   records:SalesPrintRecord[]; entries:JournalEntry[]; accounts:ChartAccount[];
   appointments:{ entry:Appointment; customer:string }[]; workOrders?:WorkOrder[];
 }
-export function salesReturnDocument(r:SalesReturnRecord):PrintableDocument{
-  const disposition={restock:"سليمة",damaged:"تالفة", "credit-only":"تعويض دون استلام","legacy-untracked":"مرتجع قديم دون تعديل المخزون"};
-  return {id:r.id,reference:r.invoiceNumber,title:r.kind==="credit-note"?"إشعار دائن":"فاتورة مرتجعة",label:r.invoiceNumber+" · "+r.customerName,party:r.customerName,date:r.at,
+export function salesReturnDocument(r:SalesReturnRecord):PrintableDocument & {fields:Record<string,string|number>}{
+  const disposition={restock:"سليمة",damaged:"تالفة", "credit-only":"تعويض دون استلام","legacy-untracked":"تسوية دون حركة مخزون"};
+  return {id:r.id,reference:r.id,title:r.kind==="credit-note"?"إشعار دائن":"فاتورة مرتجعة",label:r.invoiceNumber+" · "+r.customerName,party:r.customerName,date:r.at,
     headers:["البيان","الكمية","سعر الوحدة الأصلي","الخصم","حالة البضاعة","الصافي"],
     rows:r.lines.length?r.lines.map(l=>[l.name,l.quantity,l.originalUnitPrice,l.discount,disposition[l.disposition],l.amount]):[["تسوية مالية","","",0,"دون بضاعة",r.amount]],
     totals:[["قيمة المرتجع",r.amount],["الدين قبل المرتجع",r.before],["الخصم من الدين",r.debtApplied],["الدين بعد المرتجع",r.after],["المردود فعلياً",r.refundAmount],["رصيد دائن ناشئ",r.creditAmount]],
-    note:r.reason+(r.method?" · طريقة الرد: "+r.method:"")};
+    fields:{"رقم الفاتورة الأصلية":r.invoiceNumber,"رقم المرتجع":r.id,"سبب المرتجع":r.reason,"طريقة رد المبلغ":r.method||""},
+    note:"مرجع فاتورة البيع: "+r.invoiceNumber+" · "+r.reason+(r.method?" · طريقة الرد: "+r.method:"")};
 }
 export function templateDocuments(k:PrintKind,s:Sources):PrintableDocument[] {
   const details = (items:InvoiceItem[]) => items.filter(i=>!i.isSeparator&&!i.isPaymentRow&&!i.isRefundRow)

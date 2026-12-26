@@ -1,4 +1,4 @@
-import {captureInvoicePrint,isInvoiceKind,savePrintDesign,defaultInvoicePrintTemplate} from "../studio/invoiceDesign";
+import {returnPrintPreset,captureInvoicePrint,isInvoiceKind,savePrintDesign,defaultInvoicePrintTemplate} from "../studio/invoiceDesign";
 import Studio from "../studio/Studio";
 import Preview from "../studio/Preview";
 import {output} from "../studio/paint";
@@ -187,7 +187,8 @@ export default function TemplatesWorkspace(p:Props) {
           {group.kinds.filter(k=>kinds.includes(k)).map(k=><button type="button" aria-pressed={k===selectedKind}
             key={k} className={k===selectedKind?primary:button} onClick={()=>chooseKind(k)}>{printKinds[k][0]}</button>)}
         </div>}
-        {["sales","pos","quotes","orders","salesReturns","purchases","purchaseOrders","purchaseReturns","sheets","statement"].includes(selectedKind)&&
+        {selectedKind==="salesReturns"&&<section className="rounded-xl bg-blue-50 p-3 space-y-2"><h3 className="font-bold">تصاميم المرتجعات الجاهزة</h3><p className="text-xs text-slate-600">افتراضي مستقل عن قوالب فواتير البيع.</p><div className="grid grid-cols-2 gap-2">{["ماستر","زمرد","كلاسيكي","حراري 80"].map(name=><button type="button" key={name} className={button} onClick={()=>openStudio({...defaultPrintTemplate,name:"مرتجع · "+name,documentKind:"salesReturns",design:returnPrintPreset(name)})}>{name} · تخصيص</button>)}</div></section>}
+        {["sales","pos","quotes","orders","purchases","purchaseOrders","purchaseReturns","sheets","statement"].includes(selectedKind)&&
           <section className="rounded-xl bg-blue-50 p-3"><h3 className="mb-2 font-bold">قوالب جاهزة قابلة للتعديل</h3>
             {["كشف الحساب","القائمة الحسابية"].map(name=><div key={name} className="mb-2 flex flex-wrap gap-2"><button type="button" className={button}
               onClick={()=>openStudio({...defaultPrintTemplate,name,documentKind:selectedKind,design:preset(selectedKind,name)})}>
@@ -202,7 +203,7 @@ export default function TemplatesWorkspace(p:Props) {
                 },"تم تطبيق القالب على الفواتير")}>تعيين افتراضي</button>}
               </div>)}
           </section>}
-        <div className="flex flex-wrap gap-2"><button className={button} onClick={()=>openStudio({...defaultPrintTemplate,name:"تصميم فارغ",design:preset(selectedKind,"فارغ")})}>ورقة فارغة</button>
+        <div className="flex flex-wrap gap-2"><button className={button} onClick={()=>openStudio({...defaultPrintTemplate,name:"تصميم فارغ",documentKind:selectedKind,design:preset(selectedKind,"فارغ")})}>ورقة فارغة</button>
         <button className={button} onClick={()=>showArchive(!archive)}>{archive?"القوالب النشطة":"الأرشيف"}</button>
         <button className={button} onClick={()=>{setPrint({...defaultPrintTemplate,name:""});setPrintEditor(true)}}>المحرر المبسط</button></div>
         {currentDefault&&isInvoiceKind(selectedKind)&&<p className="rounded-xl bg-green-50 p-3 text-green-900">القالب الافتراضي للفواتير القديمة والجديدة · {currentDefault.name}</p>}
