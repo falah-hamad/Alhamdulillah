@@ -4,9 +4,9 @@ import {applySalesReturn,availableCredit,availableReturnQuantity,availableStockR
 import {allocateReturnAgainstInstallments,invoiceInstallmentRemaining} from "./returnInstallments";
 
 export type MovementStep =
- | {kind:"add"|"increase";id:string;productId:string;lineId?:string;quantity:number;unitPrice:number;discount:number}
+ | {kind:"add"|"increase";id:string;productId?:string;name?:string;unit?:string;lineId?:string;quantity:number;unitPrice:number;discount:number;total?:number}
  | {kind:"return";id:string;lineId:string;quantity:number;disposition:ReturnDisposition}
- | {kind:"price";id:string;lineId:string;unitPrice:number;discount:number};
+ | {kind:"price";id:string;lineId:string;unitPrice:number;discount:number;total?:number};
 export type MovementResult={id:string;kind:MovementStep["kind"];lineId:string;name:string;quantityBefore:number;quantityAfter:number;unitPriceBefore:number;unitPriceAfter:number;discount:number;delta:number;before:number;after:number;paid:number;stockIn:number;stockOut:number;returnId?:string;condition?:ReturnDisposition};
 export type MovementBatch={id:string;at:string;reason:string;requestKey:string;steps:MovementResult[];before:number;after:number;paid:number;remaining:number;credit:number;refund:number;printSnapshot?:import("../studio/invoiceDesign").InvoicePrintSnapshot|null};
 export type MovementRequest={id:string;at:string;reason:string;expected:string;steps:MovementStep[];installmentDate?:string;allowCreditSale?:boolean;refundAmount?:number;refundMethod?:string;printSnapshot?:import("../studio/invoiceDesign").InvoicePrintSnapshot|null};
@@ -27,6 +27,7 @@ export function movementUnavailable(i:Invoice){
  if(i.invoiceExtras?.deliveryStatus&& !["تم التسليم","مسلم","تم التوصيل","مكتمل"].includes(i.invoiceExtras.deliveryStatus))return "راجع حالة التسليم قبل صرف أو إرجاع البضاعة.";
  return "";
 }
+const exactTotal=(quantity:number,price:number,explicit?:number)=>{const calculated=money(quantity*price);if(explicit===undefined)return calculated;if(!Number.isFinite(explicit)||explicit<0||money(explicit)!==explicit||Math.abs(explicit-calculated)>quantity*0.005+0.011)throw Error("المبلغ لا يطابق كمية وسعر البند.");return explicit};
 const roundQty=(n:number)=>Math.round(n*1e8)/1e8;
 function totals(i:Invoice){const t=getInvoiceLedgerTotals(i);return {...t,sales:money(t.sales),paid:money(t.paid),remaining:money(t.remaining)}}
 function priorReturnLines(i:Invoice,id:string){
@@ -108,18 +109,21 @@ export function applyInvoiceMovements(source:Invoice,products:Product[],request:
   let name="",lineId="",qb=0,qa=0,pb=0,pa=0,discount=0,stockIn=0,stockOut=0,returnId:string|undefined;
   if(st.kind==="add"||st.kind==="increase"){
    if(st.kind==="increase"&&(!line||line.productId!==st.productId))throw Error("حدد بنداً موجوداً لزيادة الكمية.");
-   const p=product(st.productId),q=qty(st.quantity),price=netPrice(st.unitPrice,st.discount);
-   if(p.quantity+1e-8<q)throw Error("المخزون لا يكفي للصنف "+p.name);
-   lineId=id;name=p.name;qb=line?.quantity||0;qa=roundQty(qb+q);pb=line?.unitPrice||0;pa=price;discount=st.discount;stockOut=q;
-   const row:InvoiceItem={id:lineId,details:p.name,productId:p.id,quantity:q,unit:p.unitName||"",unitPrice:price,singleUnitPrice:price,total:money(q*price),unitCost:p.purchasePrice,createdAt:request.at,...(i.embeddedSheetId?{stockPostedQuantity:q,stockPostedProductId:p.id}:{})};
+   const p=st.productId?product(st.productId):undefined,q=qty(st.quantity),price=netPrice(st.unitPrice,st.discount);
+   if(p&&p.quantity+1e-8<q)throw Error("المخزون لا يكفي للصنف "+p.name);
+   const label=p?.name||st.name?.trim()||line?.details;
+   if(!label)throw Error("اكتب بيان البند غير المرتبط بالمخزون.");
+   lineId=id;name=label;qb=line?.quantity||0;qa=roundQty(qb+q);pb=line?.unitPrice||0;pa=price;discount=st.discount;stockOut=p?q:0;
+   const row:InvoiceItem={id:lineId,details:label,...(p?{productId:p.id}:{movementUntracked:true}),quantity:q,unit:p?.unitName||st.unit||line?.unit||"",unitPrice:price,singleUnitPrice:price,total:exactTotal(q,price,st.total),unitCost:p?.purchasePrice||0,createdAt:request.at,...(i.embeddedSheetId&&p?{stockPostedQuantity:q,stockPostedProductId:p.id}:{})};
    const raw=st.kind==="increase"&&line?i.items.find(x=>x.id===line.id):undefined;
-   const merge=raw&&raw.quantity===line!.quantity&&raw.unitCost===p.purchasePrice&&money(raw.total)===money(raw.quantity*price)&&money(raw.unitPrice)===price&&!priorReturnLines(i,raw.id).length;
+   const merge=raw&&raw.quantity===line!.quantity&&Number(raw.unitCost||0)===(p?.purchasePrice||0)&&money(raw.total)===money(raw.quantity*price)&&money(raw.unitPrice)===price&&!priorReturnLines(i,raw.id).length;
    if(merge){
     lineId=raw.id;
-    i={...i,items:i.items.map(r=>r.id===raw.id?{...r,quantity:roundQty(r.quantity+q),total:money(r.total+row.total),...(i.embeddedSheetId?{stockPostedQuantity:roundQty(Number(r.stockPostedQuantity||0)+q),stockPostedProductId:p.id}:{})}:r)};
+    i={...i,items:i.items.map(r=>r.id===raw.id?{...r,quantity:roundQty(r.quantity+q),total:money(r.total+row.total),...(i.embeddedSheetId&&p?{stockPostedQuantity:roundQty(Number(r.stockPostedQuantity||0)+q),stockPostedProductId:p.id}:{})}:r)};
    }else i={...i,items:[...i.items,row]};
-   const m:ProductStockMovement={id:id+"-out",type:"sale",quantity:-q,createdAt:request.at,referenceId:id,customerName:i.customerName,unitCost:p.purchasePrice,note:"إضافة بضاعة · "+i.invoiceNumber};
-   updates.set(p.id,{...p,quantity:roundQty(p.quantity-q),stockMovements:[m,...(p.stockMovements||[])].slice(0,250)});
+   if(p){const m:ProductStockMovement={id:id+"-out",type:"sale",quantity:-q,createdAt:request.at,referenceId:id,customerName:i.customerName,unitCost:p.purchasePrice,note:"إضافة بضاعة · "+i.invoiceNumber};
+   updates.set(p.id,{...p,quantity:roundQty(p.quantity-q),stockMovements:[m,...(p.stockMovements||[])].slice(0,250)});}
+
   }else if(st.kind==="return"){
    if(!line)throw Error("البضاعة غير متاحة للإرجاع.");
    if(st.disposition==="credit-only")throw Error("التعويض دون بضاعة يسجل من الإشعار الدائن.");
@@ -133,7 +137,7 @@ export function applyInvoiceMovements(source:Invoice,products:Product[],request:
    if(prior.some(r=>r.disposition==="credit-only"))throw Error("هذا البند لديه تعويض مالي سابق؛ راجع تخصيصه أولاً.");
    if(!ledgerRows(i)&&availableReturnQuantity(i,raw)!==raw.quantity)throw Error("راجع التعويض السابق على هذا البند.");
    name=line.details;lineId=line.id;qb=qa=line.quantity;pb=line.unitPrice;pa=price;discount=st.discount;
-   const nextTotal=money(qa*price),delta=money(nextTotal-line.total);
+   const nextTotal=exactTotal(qa,price,st.total),delta=money(nextTotal-line.total);
    if(!delta)throw Error("لم يتغير صافي سعر الصنف.");
    if(ledgerRows(i)&&prior.length){
     // Keep previously returned quantities and values attached to their original row.

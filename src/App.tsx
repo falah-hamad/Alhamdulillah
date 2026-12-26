@@ -1,3 +1,4 @@
+import type {MovementRequest,MovementBatch} from "./lib/invoiceMovements";
 import InvoiceMovementsWorkspace from "./components/InvoiceMovementsWorkspace";
 import {customerEmbeddedReturnInvoices,nativeReturnInvoice} from "./lib/embeddedReturnInvoice";
 import SalesReturnsWorkspace from "./components/SalesReturnsWorkspace";
@@ -154,6 +155,7 @@ export default function App() {
 
   const [currentTab, setCurrentTabRaw] = useState("home");
   const [returnTarget,setReturnTarget]=useState<string>();
+  const [movementEditorTarget,setMovementEditorTarget]=useState<string>();
   const [returnInitialLines,setReturnInitialLines]=useState<string[]>([]);
   const [invoiceTemplate, setInvoiceTemplate] = useState<ReadyInvoiceTemplate>();
   const [workPrint,setWorkPrint]=useState(false);
@@ -1102,7 +1104,7 @@ export default function App() {
               commitReturn={commitSalesReturn} settleReturnCredit={commitReturnCredit} updateProduct={updateProduct} openInvoice={handleSelectInvoiceForLedger} />
           )}
 
-          {currentTab==="invoice-movements"&&(()=>{const i=returnInvoices.find(i=>i.id===returnTarget);return i?<InvoiceMovementsWorkspace key={i.id} invoice={i} settings={settings} customers={activeCustomers} products={products} commit={commitInvoiceMovements} back={()=>handleSelectInvoiceForLedger(i.customerId,i.embeddedSheetId||i.id)} openReturns={()=>openSalesReturn(i.id)}/>:<p className="p-4">الفاتورة غير متاحة.</p>})()}
+          {currentTab==="invoice-movements"&&(()=>{const i=returnInvoices.find(i=>i.id===returnTarget);return i?<InvoiceMovementsWorkspace key={i.id} invoice={i} settings={settings} customers={activeCustomers} products={products} commit={commitInvoiceMovements} back={()=>handleSelectInvoiceForLedger(i.customerId,i.id)} startMovement={()=>{setMovementEditorTarget(i.id);handleSelectInvoiceForLedger(i.customerId,i.id)}} openReturns={()=>openSalesReturn(i.id)}/>:<p className="p-4">الفاتورة غير متاحة.</p>})()}
           {["returns","credit-notes"].includes(currentTab)&&<SalesReturnsWorkspace key={currentTab+(returnTarget||"")} financialOnly={currentTab==="credit-notes"} invoices={returnInvoices} settings={settings} initialInvoiceId={currentTab==="returns"?returnTarget:undefined} initialLineIds={currentTab==="returns"?returnInitialLines:undefined} customers={activeCustomers} products={products}
             commit={commitSalesReturn} settleCredit={commitReturnCredit} openInvoice={handleSelectInvoiceForLedger} openPos={()=>setCurrentTab("pos-returns")}/>}
           {["create-invoice", "quotes", "orders", "installments"].includes(currentTab) && (
@@ -1195,6 +1197,9 @@ export default function App() {
               selectionStorageScope={currentUser?.uid || (isGuest ? "guest" : "local")}
               onOpenReturn={openSalesReturn}
               onOpenMovements={openInvoiceMovements}
+              commitInvoiceMovements={commitInvoiceMovements}
+              movementEditorTarget={movementEditorTarget}
+              onMovementEditorOpened={()=>setMovementEditorTarget(undefined)}
               onReturnToCustomerDataTable={customerDataTableReturnRequested ? () => setCurrentTab("customers") : undefined}
               clearTargets={() => {
                 setLedgerTargetCustomerId(null);
@@ -1534,6 +1539,9 @@ interface LedgerWrapperProps {
   onReturnToCustomerDataTable?: () => void;
   onOpenReturn?: (id:string,lines?:string[])=>void;
   onOpenMovements?: (id:string)=>void;
+  commitInvoiceMovements?: (id:string,req:MovementRequest)=>Promise<MovementBatch>;
+  movementEditorTarget?:string;
+  onMovementEditorOpened?:()=>void;
   clearTargets: () => void;
   changeLogs?: any[];
   isCloudSyncing?: boolean;
@@ -1578,6 +1586,9 @@ function LedgerWrapper({
   onReturnToCustomerDataTable,
   onOpenReturn,
   onOpenMovements,
+  commitInvoiceMovements,
+  movementEditorTarget,
+  onMovementEditorOpened,
   clearTargets,
   changeLogs,
   isCloudSyncing,
@@ -1669,6 +1680,9 @@ function LedgerWrapper({
       onReturnToCustomerDataTable={onReturnToCustomerDataTable}
       onOpenReturn={onOpenReturn}
       onOpenMovements={onOpenMovements}
+      commitInvoiceMovements={commitInvoiceMovements}
+      movementEditorTarget={movementEditorTarget}
+      onMovementEditorOpened={onMovementEditorOpened}
       changeLogs={changeLogs}
       isCloudSyncing={isCloudSyncing}
       addChangeLog={addChangeLog}

@@ -31,7 +31,7 @@ function cents(n: number): number {
   return v;
 }
 const money = (n: number) => n / 100;
-const isGoods = (i: InvoiceItem) => !!i.productId && i.quantity > 0 && !i.isPaymentRow && !i.isSeparator && !i.isRemainingRow && !i.isDiscountRow && !i.sheetReference;
+const isGoods = (i: InvoiceItem) => (!!i.productId||!!i.movementUntracked) && i.quantity > 0 && !i.isPaymentRow && !i.isSeparator && !i.isRemainingRow && !i.isDiscountRow && !i.sheetReference;
 export function creditedQuantity(invoice: Invoice, lineId: string): number {
   return (invoice.salesReturns || []).flatMap(r=>r.lines).filter(l=>l.lineId===lineId&&l.disposition==="credit-only").reduce((n,l)=>n+l.quantity,0);
 }
@@ -125,10 +125,10 @@ export function previewSalesReturn(invoice: Invoice, inputs: ReturnLineInput[],c
   const lines = inputs.map(input=>{
     const l=goods.find(i=>i.id===input.lineId);
     if(!l || !Number.isFinite(input.quantity) || input.quantity<=0 || Math.round(input.quantity*1e8)/1e8!==input.quantity || input.quantity>availableReturnQuantity(invoice,l)+1e-8 ||
-      !["restock","damaged","credit-only"].includes(input.disposition)) throw Error("كمية أو حالة المرتجع غير صالحة.");
+      !["restock","damaged","credit-only","legacy-untracked"].includes(input.disposition)||input.disposition==="legacy-untracked"&&!!l.productId||!l.productId&&(input.disposition==="restock"||input.disposition==="damaged")) throw Error("كمية أو حالة المرتجع غير صالحة.");
     const gross = input.quantity>=l.quantity-1e-8 ? cents(l.total) : Math.round(cents(l.total)*input.quantity/l.quantity);
     if(gross<0||(gross===0&&input.disposition==="credit-only")) throw Error("قيمة التعويض المالي يجب أن تكون موجبة؛ يسمح بإرجاع بضاعة مجانية للمخزون.");
-    return {...input, productId:l.productId!, name:l.details, originalUnitPrice:l.unitPrice, ...(l.unitCost===undefined?{}:{unitCost:l.unitCost}), gross:money(gross), discount:0, amount:0};
+    return {...input, productId:l.productId||"", name:l.details, originalUnitPrice:l.unitPrice, ...(l.unitCost===undefined?{}:{unitCost:l.unitCost}), gross:money(gross), discount:0, amount:0};
   });
   const gross=lines.reduce((n,l)=>n+cents(l.gross),0);
   const discount=gross===grossTotal ? discountTotal : grossTotal?Math.round(discountTotal*gross/grossTotal):0;

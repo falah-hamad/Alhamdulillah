@@ -31,7 +31,7 @@ export function dispositionLimit(line:ReturnSourceLine,kind:ReturnDisposition){
 export function returnDispositionOptions(invoice:Invoice,line:ReturnSourceLine):ReturnDisposition[]{
  const kinds:ReturnDisposition[]=[];
  if(line.stock>0)kinds.push("restock","damaged");
- if((invoice.embeddedSheetId||invoice.invoiceExtras)&&line.available-line.stock>1e-8)kinds.push("legacy-untracked");
+ if(line.available-line.stock>1e-8)kinds.push("legacy-untracked");
  if(line.available>0)kinds.push("credit-only");
  return kinds;
 }

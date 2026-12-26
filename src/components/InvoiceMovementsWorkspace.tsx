@@ -22,8 +22,8 @@ const signed=(v:number)=>(v>0?"+":"")+number(v);
 const color=(v:number)=>v<0?"text-rose-700":v>0?"text-emerald-700":"text-slate-600";
 type Draft={id:string;at:string;expected:string;steps:MovementStep[];reason:string;installmentDate:string;allowCreditSale:boolean;refundAmount:string;refundMethod:string};
 const fresh=(i:Invoice):Draft=>({id:"MOV-"+crypto.randomUUID(),at:new Date().toISOString(),expected:movementVersion(i),steps:[],reason:"",installmentDate:i.installments?.at(-1)?.dueDate||new Date().toISOString().slice(0,10),allowCreditSale:false,refundAmount:"0",refundMethod:"نقدي"});
-type Props={key?:string;invoice:Invoice;customers:Customer[];products:Product[];settings:SystemSettings;commit:(id:string,r:MovementRequest)=>Promise<MovementBatch>;back:()=>void;openReturns:()=>void};
-export default function InvoiceMovementsWorkspace({invoice,customers,products,settings,commit,back,openReturns}:Props){
+type Props={key?:string;invoice:Invoice;customers:Customer[];products:Product[];settings:SystemSettings;commit:(id:string,r:MovementRequest)=>Promise<MovementBatch>;back:()=>void;startMovement?:()=>void;openReturns:()=>void};
+export default function InvoiceMovementsWorkspace({invoice,customers,products,settings,commit,back,startMovement,openReturns}:Props){
  const {currentUser}=useAuth();
  const key="master-invoice-movement-draft:"+JSON.stringify([currentUser?.uid||"guest",invoice.id]);
  const [draft,setDraft]=useState<Draft>(()=>fresh(invoice)),[screen,setScreen]=useState<"history"|"create"|"detail">("history");
@@ -69,7 +69,7 @@ export default function InvoiceMovementsWorkspace({invoice,customers,products,se
    window.dispatchEvent(new CustomEvent("ledger-unsaved-change",{detail:{source:"invoice-movements",dirty:true,label:"مسودة حركات الفاتورة",save:saveDraft,cancel:clear}}));
    return ()=>window.dispatchEvent(new CustomEvent("ledger-unsaved-change",{detail:{source:"invoice-movements",dirty:false}}));
  },[draft,screen]);
- const start=()=>{setDraft(fresh(invoice));setShowOriginal(false);resetForm();setScreen("create");setMessage("");setReview(false)};
+ const start=()=>{if(startMovement){startMovement();return;}setDraft(fresh(invoice));setShowOriginal(false);resetForm();setScreen("create");setMessage("");setReview(false)};
  const selectMode=(m:MovementStep["kind"])=>{resetForm();setMode(m);setShowOriginal(false);setMessage("");if(m==="add")setTimeout(()=>formRef.current?.scrollIntoView({block:"nearest"}),80)};
  const selectRow=(id:string)=>{const r=live.find(r=>r.id===id);if(!r)return;setRowId(id);setProductId(r.productId||"");setPrice(String(r.unitPrice));setDiscount("0");setQ("1");const raw=effective.items.find(x=>x.id===id);setDisposition(raw&&availableStockReturnQuantity(effective,raw)>0?"restock":"legacy-untracked");setTimeout(()=>formRef.current?.scrollIntoView({block:"nearest"}),80)};
  const stage=()=>{
@@ -83,7 +83,7 @@ export default function InvoiceMovementsWorkspace({invoice,customers,products,se
    const result=calculate(next);if(result.error){setMessage(result.error);return;}
    setDraft(d=>({...d,steps:next,refundAmount:"0"}));setMessage("أُضيفت الخطوة للمسودة. لم تُعتمد بعد.");resetForm();
  };
- const editStep=(index:number)=>{const s=draft.steps[index];setEdit(index);setMode(s.kind);setRowId("lineId" in s?s.lineId||"":"");setProductId("productId" in s?s.productId:"");setQ("quantity" in s?String(s.quantity):"1");setPrice("unitPrice" in s?String(s.unitPrice):"");setDiscount("discount" in s?String(s.discount):"0");setDisposition(s.kind==="return"?s.disposition:"restock");setShowOriginal(false);setReview(false);setTimeout(()=>formRef.current?.scrollIntoView({block:"nearest"}),80)};
+ const editStep=(index:number)=>{const s=draft.steps[index];setEdit(index);setMode(s.kind);setRowId("lineId" in s?s.lineId||"":"");setProductId("productId" in s?s.productId||"":"");setQ("quantity" in s?String(s.quantity):"1");setPrice("unitPrice" in s?String(s.unitPrice):"");setDiscount("discount" in s?String(s.discount):"0");setDisposition(s.kind==="return"?s.disposition:"restock");setShowOriginal(false);setReview(false);setTimeout(()=>formRef.current?.scrollIntoView({block:"nearest"}),80)};
  const approve=async()=>{if(busy||preview.error||mode||!draft.steps.length||cashNeedsChoice&&!draft.allowCreditSale||!Number.isFinite(netRefund)||netRefund<0||netRefund>credit)return;setBusy(true);setMessage("");try{
   const r=await commit(invoice.id,{...toRequest(draft.steps,netRefund),allowCreditSale:draft.allowCreditSale,reason:draft.reason.trim()||"حركة بطلب العميل"});
   try{localStorage.removeItem(key)}catch{}setSaved(null);setDraft(fresh(invoice));setDetail({batch:r});setScreen("detail");setReview(false);resetForm();setMessage("اعتُمدت الحركات وحُفظت تفاصيلها.");
