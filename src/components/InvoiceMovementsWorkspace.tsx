@@ -4,7 +4,7 @@ import {useEffect,useMemo,useRef,useState} from "react";
 import {ArrowRight,ClipboardList,FileText,Plus,Minus,ArrowUp,Tag,Check,Trash2,Pencil,History,Save} from "lucide-react";
 import type {Customer,Invoice,Product,SystemSettings} from "../types";
 import {useAuth} from "../contexts/AuthContext";
-import {applyInvoiceMovements,liveMovementRows,movementUnavailable,movementWorkingInvoice,movementVersion,type MovementBatch,type MovementRequest,type MovementStep,type MovementResult} from "../lib/invoiceMovements";
+import {applyInvoiceMovements,liveMovementRows,movementWorkingInvoice,movementVersion,type MovementBatch,type MovementRequest,type MovementStep,type MovementResult} from "../lib/invoiceMovements";
 import {availableReturnQuantity,availableStockReturnQuantity,returnGoods,type ReturnDisposition} from "../lib/salesReturns";
 import {getInvoiceLedgerTotals} from "../lib/debtLedgerSources";
 import {invoicePaper} from "../lib/invoicePaper";
@@ -24,8 +24,8 @@ const signed=(v:number)=>(v>0?"+":"")+number(v);
 const color=(v:number)=>v<0?"text-rose-700":v>0?"text-emerald-700":"text-slate-600";
 type Draft={id:string;at:string;expected:string;steps:MovementStep[];reason:string;installmentDate:string;allowCreditSale:boolean;refundAmount:string;refundMethod:string};
 const fresh=(i:Invoice):Draft=>({id:"MOV-"+crypto.randomUUID(),at:new Date().toISOString(),expected:movementVersion(i),steps:[],reason:"",installmentDate:i.installments?.at(-1)?.dueDate||new Date().toISOString().slice(0,10),allowCreditSale:false,refundAmount:"0",refundMethod:"نقدي"});
-type Props={key?:string;invoice:Invoice;customers:Customer[];products:Product[];settings:SystemSettings;commit:(id:string,r:MovementRequest)=>Promise<MovementBatch>;back:()=>void;startMovement?:()=>void;openReturns:(recordId?:string)=>void};
-export default function InvoiceMovementsWorkspace({invoice,customers,products,settings,commit,back,startMovement,openReturns}:Props){
+type Props={key?:string;invoice:Invoice;customers:Customer[];products:Product[];settings:SystemSettings;commit:(id:string,r:MovementRequest)=>Promise<MovementBatch>;openReturns:(recordId?:string)=>void};
+export default function InvoiceMovementsWorkspace({invoice,customers,products,settings,commit,openReturns}:Props){
  const {currentUser}=useAuth();
  const key="master-invoice-movement-draft:"+JSON.stringify([currentUser?.uid||"guest",invoice.id]);
  const [draft,setDraft]=useState<Draft>(()=>fresh(invoice)),[screen,setScreen]=useState<"history"|"create"|"detail">("history");
@@ -35,7 +35,6 @@ export default function InvoiceMovementsWorkspace({invoice,customers,products,se
  const [showOriginal,setShowOriginal]=useState(false);
  const [list,setList]=useState(false);
  const formRef=useRef<HTMLDivElement>(null);
- const blocked=movementUnavailable(invoice);
  const customer=customers.find(c=>c.id===invoice.customerId)||{id:invoice.customerId,name:invoice.customerName,phone:invoice.customerPhone,address:invoice.customerAddress,createdAt:invoice.createdAt};
  const snapshot=useMemo(()=>{try{return captureKind(settings,"sales")??invoice.printSnapshot}catch{return invoice.printSnapshot}},[settings,invoice.printSnapshot]);
  const movementTemplate=useMemo(()=>{try{return captureKind(settings,"invoiceMovements")}catch{return null}},[settings]);
@@ -67,7 +66,6 @@ export default function InvoiceMovementsWorkspace({invoice,customers,products,se
    window.dispatchEvent(new CustomEvent("ledger-unsaved-change",{detail:{source:"invoice-movements",dirty:true,label:"مسودة حركات الفاتورة",save:saveDraft,cancel:clear}}));
    return ()=>window.dispatchEvent(new CustomEvent("ledger-unsaved-change",{detail:{source:"invoice-movements",dirty:false}}));
  },[draft,screen]);
- const start=()=>{if(startMovement){startMovement();return;}setDraft(fresh(invoice));setShowOriginal(false);resetForm();setScreen("create");setMessage("");setReview(false)};
  const selectMode=(m:MovementStep["kind"])=>{resetForm();setMode(m);setShowOriginal(false);setMessage("");if(m==="add")setTimeout(()=>formRef.current?.scrollIntoView({block:"nearest"}),80)};
  const selectRow=(id:string)=>{const r=live.find(r=>r.id===id);if(!r)return;setRowId(id);setProductId(r.productId||"");setPrice(String(r.unitPrice));setDiscount("0");setQ("1");const raw=effective.items.find(x=>x.id===id);setDisposition(raw&&availableStockReturnQuantity(effective,raw)>0?"restock":"legacy-untracked");setTimeout(()=>formRef.current?.scrollIntoView({block:"nearest"}),80)};
  const stage=()=>{
@@ -113,12 +111,10 @@ export default function InvoiceMovementsWorkspace({invoice,customers,products,se
  const maxStock=liveRaw?availableStockReturnQuantity(effective,liveRaw):0;
  const currentRows=preview.result?.batch.steps||[];
  return <div dir="rtl" className="mx-auto max-w-5xl min-w-0 space-y-3 p-2 sm:p-4">
-  <header className="flex items-center justify-between gap-2 rounded-2xl border bg-white p-3 shadow-sm"><div><h2 className="text-lg font-extrabold text-slate-900">حركات الفاتورة</h2><p className="text-xs text-slate-500">{invoice.customerName} · {invoice.invoiceNumber}</p></div><button onClick={back} className={neutral}><ArrowRight className="inline ml-1" size={15}/>الفاتورة</button></header>
   {message&&<p role="status" className="rounded-xl border border-blue-200 bg-blue-50 p-3 text-sm text-blue-950">{message}</p>}
   {screen==="history"&&<>
    <section className="grid grid-cols-2 sm:grid-cols-4 gap-2 rounded-2xl border border-blue-200 bg-blue-50 p-3">{[["قيمة الفاتورة الحالية",base.sales],["المسدّد",base.paid],["المتبقي",base.remaining],["رصيد لصالح العميل",Math.max(0,base.paid-base.sales)]].map(([label,value])=><div key={label} className="rounded-xl bg-white p-3"><p className="text-xs text-slate-500">{label}</p><b>{number(Number(value))}</b></div>)}</section>
-   <div className="flex flex-wrap gap-2"><button className={primary} disabled={!!blocked} onClick={start}><Plus className="inline ml-1" size={16}/>تسجيل حركة جديدة</button>{saved&&<button className={neutral} onClick={()=>{if(saved.expected!==movementVersion(invoice)){setMessage("تغيرت الفاتورة. ابدأ مسودة جديدة بعد مراجعة الحركات السابقة.");return}setDraft(saved);setScreen("create");resetForm()}}>استعادة المسودة</button>}</div>
-   {blocked&&<p className="rounded-xl bg-amber-50 p-3 text-xs text-amber-900">{blocked}</p>}
+   {saved&&<button className={neutral} onClick={()=>{if(saved.expected!==movementVersion(invoice)){setMessage("تغيرت الفاتورة. ابدأ مسودة جديدة بعد مراجعة الحركات السابقة.");return}setDraft(saved);setScreen("create");resetForm()}}>استعادة المسودة</button>}
    {invoice.salesReturnBase&&<p className="text-sm text-slate-600">قبل أول حركة · {number(invoice.salesReturnBase.total)} {settings.currency}</p>}
    <section className={panel}><div className="flex flex-wrap items-center justify-between gap-2"><h3 className="font-bold"><History className="inline ml-1" size={17}/>سجل الحركات</h3><div className="flex gap-1"><button className={neutral} disabled={!filtered.length} onClick={()=>void print(printable,"print")}>طباعة الكشف</button><button className={neutral} disabled={!filtered.length} onClick={()=>void print(printable,"pdf")}>PDF</button></div></div>
    <div className="flex flex-wrap gap-2"><select className={field+" max-w-52"} value={filter} onChange={e=>setFilter(e.target.value as typeof filter)}><option value="all">جميع الأنواع</option>{Object.entries(title).map(([k,v])=><option key={k} value={k}>{v}</option>)}</select><button className={neutral} onClick={()=>setGroup(!group)}>{group?"حسب النوع":"حسب التاريخ"}</button></div>

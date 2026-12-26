@@ -1,5 +1,5 @@
+import {currentSheet} from "../lib/invoiceViews";
 import {invoiceInstallmentRemaining} from "../lib/returnInstallments";
-import { returnUnavailable } from "../lib/salesReturns";
 import {invoicePaper} from "../lib/invoicePaper";
 import { isInvoiceKind, resolveInvoiceView, invoicePrintSettings } from "../studio/invoiceDesign";
 import Preview from "../studio/Preview";
@@ -58,7 +58,6 @@ interface InvoicesViewProps {
   invoices: Invoice[];
   settings: SystemSettings;
   deleteInvoice: (id: string) => void;
-  onReturnInvoice?: (id:string)=>void;
   onSelectInvoiceForLedger: (customerId: string, invoiceId: string) => void;
 }
 
@@ -66,7 +65,6 @@ export default function InvoicesView({
   invoices, onCreate, customers, products,
   settings,
   deleteInvoice,
-  onReturnInvoice,
   onSelectInvoiceForLedger,
 }: InvoicesViewProps) {
   // Advanced Search & Filter States
@@ -135,8 +133,8 @@ export default function InvoicesView({
   const catalog=React.useMemo(()=>unifiedInvoices(customers||[],invoices),[customers,invoices]);
   function invoiceDocument(inv:Invoice){
     const saved=catalog.entries.get(inv.id);
-    if(!saved){const customer=customers?.find(c=>c.id===inv.customerId);return customer&&!inv.pos?sheetDoc(customer,invoicePaper(inv)):sale(inv,customer,products)}
-    return sheetDoc(saved.customer,saved.sheet);
+    if(!saved){const customer=customers?.find(c=>c.id===inv.customerId);return customer&&!inv.pos?sheetDoc(customer,currentSheet(invoicePaper(inv))):sale(inv,customer,products)}
+    return sheetDoc(saved.customer,currentSheet(saved.sheet));
   }
   const safeInvoices = React.useMemo(()=>catalog.all.map(inv=>({
     ...inv, items:Array.isArray(inv.items)?inv.items.filter(Boolean):[],
@@ -167,12 +165,24 @@ export default function InvoicesView({
     return (order==="old"?1:-1)*a.inv.date.localeCompare(b.inv.date);
   });
 
-  const previewInvoice = safeInvoices.find((inv) => inv.id === previewInvoiceId);
+  const rawPreview = safeInvoices.find(inv=>inv.id===previewInvoiceId);
+  const previewSheet=React.useMemo(()=>rawPreview&&!rawPreview.pos
+    ?currentSheet(catalog.entries.get(rawPreview.id)?.sheet??invoicePaper(rawPreview)):undefined,[rawPreview,catalog]);
+  const previewInvoice=React.useMemo(()=>{
+    if(!rawPreview||!previewSheet||!rawPreview.items.some(r=>r.isSalesReturnAdjustment))return rawPreview;
+    const rows=new Map<string,import("../types").AccountingSheetRow>(previewSheet.rows.map(row=>[row.id,row] as const));
+    return {...rawPreview,invoiceExtras:rawPreview.invoiceExtras?previewSheet.invoiceExtras:undefined,
+      items:rawPreview.items.flatMap<Invoice["items"][number]>(r=>{
+        if(r.isPaymentRow||r.isSeparator||r.isRemainingRow)return [r];
+        const row=rows.get(r.id);
+        return row?[{...r,quantity:row.quantity,total:row.total,unitPrice:row.unitPrice}]:[];
+      })};
+  },[rawPreview,previewSheet]);
   const automatic = React.useMemo(()=>resolveInvoiceView(previewInvoice,settings),[previewInvoice,settings]);
   const {snapshot:printSnapshot,invalid} = React.useMemo(()=>designId?resolveInvoiceView(previewInvoice,settings,designId):automatic,[automatic,previewInvoice,settings,designId]);
   const design = printSnapshot?.design;
   const printSettings = printSnapshot ? invoicePrintSettings(printSnapshot, settings) : settings;
-  const savedSheet=previewInvoice&&catalog.entries.get(previewInvoice.id)?.sheet;
+  const savedSheet=previewInvoice&&catalog.entries.has(previewInvoice.id)?previewSheet:undefined;
   const previewTotals = previewInvoice ? (savedSheet?{sales:previewInvoice.grandTotal,paid:previewInvoice.paidAmount,remaining:previewInvoice.remainingAmount}:getInvoiceLedgerTotals(previewInvoice)) : null;
   const previewDiscount = savedSheet?sheetTotals(savedSheet.rows,savedSheet.invoiceExtras).discountAmount:previewInvoice?.items
     .filter((item) => item.isDiscountRow)
@@ -307,8 +317,7 @@ export default function InvoicesView({
             <header><strong>{actionInvoice.customerName} · <bdi>{actionInvoice.invoiceNumber}</bdi></strong>
               <button onClick={()=>actionsRef.current?.close()} aria-label="إغلاق"><X size={19}/></button></header>
             <button onClick={()=>{actionsRef.current?.close();openPreview(actionInvoice.id)}}><Printer size={18}/> معاينة وطباعة الوصل</button>
-            <button onClick={()=>{actionsRef.current?.close();onSelectInvoiceForLedger(actionInvoice.customerId,actionInvoice.id)}}><BookOpen size={18}/> فتح الدفتر</button>
-            {onReturnInvoice&&(catalog.entries.has(actionInvoice.id)||!returnUnavailable(actionInvoice)||actionInvoice.salesReturns?.length)&&<button onClick={()=>{actionsRef.current?.close();onReturnInvoice(actionInvoice.id)}}><FileText size={18}/> المرتجعات</button>}
+            <button onClick={()=>{actionsRef.current?.close();onSelectInvoiceForLedger(actionInvoice.customerId,actionInvoice.id)}}><BookOpen size={18}/> فتح الفاتورة</button>
             {!catalog.entries.has(actionInvoice.id)&&!actionInvoice.salesReturns?.length&&!actionInvoice.items.some(r=>r.returnCreditSettlementId)&&<button className="ih-remove" onClick={()=>{actionsRef.current?.close();handleDelete(actionInvoice.id,actionInvoice.invoiceNumber)}}><Trash2 size={18}/> حذف الفاتورة</button>}
           </>}
         </dialog>
@@ -327,7 +336,6 @@ export default function InvoicesView({
               </div>
 
               <div className="flex flex-wrap items-center gap-2">
-                {onReturnInvoice&&!previewInvoice.pos&&(catalog.entries.has(previewInvoice.id)||!returnUnavailable(previewInvoice)||previewInvoice.salesReturns?.length)&&<button type="button" onClick={()=>{setPreviewInvoiceId(null);onReturnInvoice(previewInvoice.id)}} className="inline-flex items-center gap-1.5 rounded-lg border border-blue-200 bg-blue-50 px-3 py-2 text-xs font-bold text-blue-800"><RotateCcw size={16}/>إنشاء مرتجع</button>}
                 <button
                   type="button"
                   onClick={() => {
@@ -338,7 +346,7 @@ export default function InvoicesView({
                   title="فتح في دفتر وسجل الحسابات لتعديل المواد أو إضافة فواصل حسابية"
                 >
                   <BookOpen className="w-3.5 h-3.5 text-blue-600" />
-                  <span>فتح في سجل الحساب</span>
+                  <span>فتح الفاتورة</span>
                 </button>
 
                 <button

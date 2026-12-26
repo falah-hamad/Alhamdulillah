@@ -1080,7 +1080,6 @@ export default function App() {
               invoices={activeInvoices}
               settings={settings}
               deleteInvoice={deleteInvoice}
-              onReturnInvoice={openSalesReturn}
               onSelectInvoiceForLedger={handleSelectInvoiceForLedger}
             />
           )}
