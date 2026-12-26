@@ -20,7 +20,7 @@ export function returnSourceLines(invoice:Invoice):ReturnSourceLine[]{
  return source.map(row=>{
    const live=eligible.get(row.id),already=returnedQuantity(invoice,row.id);
    const available=live?availableReturnQuantity(invoice,live):0;
-   return {id:row.id,name:row.details,sold:Math.max(row.quantity,available+already),available,returned:already,unitPrice:row.unitPrice,unit:row.unit,stock:live?availableStockReturnQuantity(invoice,live):0};
+   return {id:row.id,name:row.details,sold:Math.max(row.quantity,available+already),available,returned:already,unitPrice:live?.unitPrice??row.unitPrice,unit:row.unit,stock:live?availableStockReturnQuantity(invoice,live):0};
  });
 }
 export function dispositionLimit(line:ReturnSourceLine,kind:ReturnDisposition){

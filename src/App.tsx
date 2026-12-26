@@ -1,3 +1,4 @@
+import InvoiceMovementsWorkspace from "./components/InvoiceMovementsWorkspace";
 import {customerEmbeddedReturnInvoices,nativeReturnInvoice} from "./lib/embeddedReturnInvoice";
 import SalesReturnsWorkspace from "./components/SalesReturnsWorkspace";
 import WorkOrdersView from "./components/WorkOrdersView";
@@ -128,6 +129,7 @@ export default function App() {
     addInvoice,
     updateInvoice,
     commitSalesReturn,
+    commitInvoiceMovements,
     commitReturnCredit,
     deleteInvoice,
     addPayment,
@@ -211,6 +213,8 @@ export default function App() {
     if (typeof next === "string" && next === currentTab) return;
     requestLedgerNavigation(action);
   }, [currentTab, requestLedgerNavigation]);
+
+  const openInvoiceMovements=useCallback((id:string)=>{requestLedgerNavigation(()=>{setReturnTarget(id);setCurrentTabRaw("invoice-movements")})},[requestLedgerNavigation]);
 
   const openSalesReturn=useCallback((id:string,lines:string[]=[])=>{
     requestLedgerNavigation(()=>{setInitialLedgerMode("vertical");setPurchaseTarget(undefined);setInvoiceTemplate(undefined);setWorkPrint(false);setReturnTarget(id);setReturnInitialLines(lines);setCurrentTabRaw("returns")});
@@ -1098,6 +1102,7 @@ export default function App() {
               commitReturn={commitSalesReturn} settleReturnCredit={commitReturnCredit} updateProduct={updateProduct} openInvoice={handleSelectInvoiceForLedger} />
           )}
 
+          {currentTab==="invoice-movements"&&(()=>{const i=returnInvoices.find(i=>i.id===returnTarget);return i?<InvoiceMovementsWorkspace key={i.id} invoice={i} settings={settings} customers={activeCustomers} products={products} commit={commitInvoiceMovements} back={()=>handleSelectInvoiceForLedger(i.customerId,i.embeddedSheetId||i.id)} openReturns={()=>openSalesReturn(i.id)}/>:<p className="p-4">الفاتورة غير متاحة.</p>})()}
           {["returns","credit-notes"].includes(currentTab)&&<SalesReturnsWorkspace key={currentTab+(returnTarget||"")} financialOnly={currentTab==="credit-notes"} invoices={returnInvoices} settings={settings} initialInvoiceId={currentTab==="returns"?returnTarget:undefined} initialLineIds={currentTab==="returns"?returnInitialLines:undefined} customers={activeCustomers} products={products}
             commit={commitSalesReturn} settleCredit={commitReturnCredit} openInvoice={handleSelectInvoiceForLedger} openPos={()=>setCurrentTab("pos-returns")}/>}
           {["create-invoice", "quotes", "orders", "installments"].includes(currentTab) && (
@@ -1189,6 +1194,7 @@ export default function App() {
               targetInvoiceId={ledgerTargetInvoiceId}
               selectionStorageScope={currentUser?.uid || (isGuest ? "guest" : "local")}
               onOpenReturn={openSalesReturn}
+              onOpenMovements={openInvoiceMovements}
               onReturnToCustomerDataTable={customerDataTableReturnRequested ? () => setCurrentTab("customers") : undefined}
               clearTargets={() => {
                 setLedgerTargetCustomerId(null);
@@ -1527,6 +1533,7 @@ interface LedgerWrapperProps {
   selectionStorageScope: string;
   onReturnToCustomerDataTable?: () => void;
   onOpenReturn?: (id:string,lines?:string[])=>void;
+  onOpenMovements?: (id:string)=>void;
   clearTargets: () => void;
   changeLogs?: any[];
   isCloudSyncing?: boolean;
@@ -1570,6 +1577,7 @@ function LedgerWrapper({
   selectionStorageScope,
   onReturnToCustomerDataTable,
   onOpenReturn,
+  onOpenMovements,
   clearTargets,
   changeLogs,
   isCloudSyncing,
@@ -1660,6 +1668,7 @@ function LedgerWrapper({
       setSelectedInvoiceId={handleSelectedInvoiceChange}
       onReturnToCustomerDataTable={onReturnToCustomerDataTable}
       onOpenReturn={onOpenReturn}
+      onOpenMovements={onOpenMovements}
       changeLogs={changeLogs}
       isCloudSyncing={isCloudSyncing}
       addChangeLog={addChangeLog}

@@ -4,7 +4,7 @@ const round=(n:number)=>Math.round(n*1e8)/1e8;
 const amount=(v:unknown)=>Number(v)||0;
 const saleRow=(r:AccountingSheetRow)=>!!r.productId&&!r.sheetReference&&!r.isSeparator&&!r.isSalesReturnAdjustment&&r.quantity>0;
 const financial=(r:AccountingSheetRow)=>JSON.stringify([r.id,r.productId||"",r.quantity,r.unitPrice,r.total,!!r.isSalesReturnAdjustment]);
-const history=(s:AccountingSheet)=>JSON.stringify({returns:(s.salesReturns||[]).map(r=>[r.id,(r.creditSettlements||[]).map(e=>e.id)]),managed:(s.invoiceExtras?.installmentPayments||[]).filter(p=>p.returnSettlement).map(p=>[p.id,p.amount,p.salesReturnId,p.returnCreditTransfer||false]),adjustments:s.rows.filter(r=>r.isSalesReturnAdjustment).map(financial)});
+const history=(s:AccountingSheet)=>JSON.stringify({movements:s.invoiceMovements||[],returns:(s.salesReturns||[]).map(r=>[r.id,(r.creditSettlements||[]).map(e=>e.id)]),managed:(s.invoiceExtras?.installmentPayments||[]).filter(p=>p.returnSettlement).map(p=>[p.id,p.amount,p.salesReturnId,p.returnCreditTransfer||false]),adjustments:s.rows.filter(r=>r.isSalesReturnAdjustment).map(financial)});
 export function accountingVersion(c:Customer){
  const value={sheets:getCustomerAccountingSheets(c),customerPayments:c.accountingSheetPayments||[]};
  return JSON.stringify(value,(_k,v)=>v&&typeof v==="object"&&!Array.isArray(v)?Object.fromEntries(Object.keys(v).sort().filter(k=>v[k]!=null).map(k=>[k,v[k]])):v);
@@ -27,14 +27,14 @@ export function prepareEmbeddedStockSave(previous:Customer,next:Customer,product
    moves.set(p.id,rows);
  };
  for(const old of oldSheets){
-   if(!incoming.some(s=>s.id===old.id)&&(old.salesReturns?.length||old.invoiceExtras?.installmentPayments?.some(p=>p.returnSettlement)||old.rows.some(r=>amount(r.stockPostedQuantity)>0)))throw Error("لا يمكن حذف فاتورة لها حركة مخزون أو تسوية مرتجع موثّقة. استخدم المستند المرتبط.");
+   if(!incoming.some(s=>s.id===old.id)&&(old.invoiceMovements?.length||old.salesReturns?.length||old.invoiceExtras?.installmentPayments?.some(p=>p.returnSettlement)||old.rows.some(r=>amount(r.stockPostedQuantity)>0)))throw Error("لا يمكن حذف فاتورة لها حركة مخزون أو تسوية مرتجع موثّقة. استخدم المستند المرتبط.");
  }
  const sheets=incoming.map(sheet=>{
    const old=oldById.get(sheet.id),oldRows=old?.rows||[];
    const priorById=new Map(oldRows.map(r=>[r.id,r]));
    if(new Set(sheet.rows.map(r=>r.id)).size!==sheet.rows.length)throw Error("تكرر مرجع الصنف في الفاتورة.");
    if(old&&history(old)!==history(sheet))throw Error("تغيّر سجل المرتجعات أو تسوياته. أعد فتح الفاتورة.");
-   if(!old&&(sheet.salesReturns?.length||sheet.invoiceExtras?.installmentPayments?.some(p=>p.returnSettlement)||sheet.rows.some(r=>r.isSalesReturnAdjustment)))throw Error("لا يمكن نسخ حركة مرتجع إلى فاتورة جديدة.");
+   if(!old&&(sheet.invoiceMovements?.length||sheet.salesReturns?.length||sheet.invoiceExtras?.installmentPayments?.some(p=>p.returnSettlement)||sheet.rows.some(r=>r.isSalesReturnAdjustment)))throw Error("لا يمكن نسخ حركة مرتجع إلى فاتورة جديدة.");
    if(old?.salesReturns?.length){
      const protectedIds=new Set(old.salesReturns.flatMap(r=>r.protectedReceiptIds||(old.invoiceExtras?.installmentPayments||[]).filter(p=>!p.returnSettlement&&!p.cancelledAt).map(p=>p.id)));
      for(const receipt of old.invoiceExtras?.installmentPayments||[]){

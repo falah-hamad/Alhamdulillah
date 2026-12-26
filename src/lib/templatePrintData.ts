@@ -1,3 +1,4 @@
+import type {MovementBatch,MovementResult} from "./invoiceMovements";
 import type {SalesReturnRecord} from "./salesReturns";
 import {receiptDoc,sale,sheetDoc} from "../studio/model";
 import {getCustomerAccountingSheets} from "./accountingSheets";
@@ -8,12 +9,12 @@ import { purchaseTotals } from "./purchaseWorkflow";
 import { statementAmount } from "./sheetReferences";
 import type { ChartAccount, JournalEntry } from "./generalLedger";
 
-export type PrintKind = "pos"|"orders"|"sheets"|"statement"| "sales"|"quotes"|"salesReturns"|"purchases"|"purchaseOrders"|"purchaseReceipt"|"purchaseReturns"|"receipts"|"supplierPayments"|"customerPayments"|"expenses"|"customers"|"count"|"stock"|"journals"|"appointments"|"workOrders";
+export type PrintKind = "pos"|"orders"|"sheets"|"statement"| "sales"|"quotes"|"salesReturns"|"invoiceMovements"|"purchases"|"purchaseOrders"|"purchaseReceipt"|"purchaseReturns"|"receipts"|"supplierPayments"|"customerPayments"|"expenses"|"customers"|"count"|"stock"|"journals"|"appointments"|"workOrders";
 export const printKinds: Record<PrintKind, [string, AppModule[]]> = {
   sheets:["القوائم الحسابية",["receivables"]],statement:["كشف الحساب العمودي",["receivables"]],
   pos:["فواتير نقاط البيع",["sales"]], orders:["طلبات العملاء",["sales"]],
   sales:["فواتير البيع",["sales"]], quotes:["عروض الأسعار",["sales"]],
-  salesReturns:["مرتجعات المبيعات",["sales"]], purchases:["فواتير الشراء",["inventory","suppliers"]],
+  salesReturns:["مرتجعات المبيعات",["sales"]], invoiceMovements:["حركات الفاتورة",["sales"]], purchases:["فواتير الشراء",["inventory","suppliers"]],
   purchaseOrders:["أوامر الشراء",["inventory","suppliers"]], purchaseReceipt:["مذكرات استلام البضاعة",["inventory","suppliers"]],
   purchaseReturns:["مرتجعات المشتريات",["inventory","suppliers"]],
   receipts:["سندات القبض",["sales"]], customerPayments:["مدفوعات العملاء",["sales"]], expenses:["المصروفات",["finance"]], supplierPayments:["سندات دفع الموردين",["inventory","suppliers"]],
@@ -38,6 +39,15 @@ export function salesReturnDocument(r:SalesReturnRecord):PrintableDocument & {fi
     fields:{"رقم الفاتورة الأصلية":r.invoiceNumber,"رقم المرتجع":r.id,"سبب المرتجع":r.reason,"طريقة رد المبلغ":r.method||""},
     note:"مرجع فاتورة البيع: "+r.invoiceNumber+" · "+r.reason+(r.method?" · طريقة الرد: "+r.method:"")};
 }
+const movementLabels:Record<MovementResult["kind"],string>={add:"إضافة بضاعة",increase:"زيادة كمية",return:"ترجيع بضاعة",price:"تعديل السعر والخصم"};
+export function invoiceMovementDocument(invoice:{id:string;invoiceNumber:string;customerName:string},rows:{batch:MovementBatch;step:MovementResult}[],single=false,summary?:{sales:number;paid:number;remaining:number}):PrintableDocument & {fields:Record<string,string|number>}{
+ const first=rows[0],heading=single&&first?movementLabels[first.step.kind]:"كشف حركات الفاتورة";
+ return {id:single&&first?first.step.id:invoice.id+"-movements",title:heading,label:invoice.customerName+" · "+heading,reference:single&&first?first.step.id:invoice.invoiceNumber,party:invoice.customerName,date:first?.batch.at,
+ headers:["التاريخ","الحركة","الصنف","الكمية قبل","الكمية بعد","السعر قبل","السعر بعد","الفرق"],
+ rows:rows.map(({batch,step})=>[batch.at.slice(0,10),movementLabels[step.kind],step.name,step.quantityBefore,step.quantityAfter,step.unitPriceBefore,step.unitPriceAfter,step.delta]),
+ totals:[["صافي الحركات",Math.round(rows.reduce((n,r)=>n+r.step.delta,0)*100)/100],...(single&&first?[["القيمة قبل",first.step.before],["القيمة بعد",first.step.after],["المسدد عند الحركة",first.step.paid]] as [string,number][]:summary?[["قيمة الفاتورة الحالية",summary.sales],["المسدد",summary.paid],["المتبقي",summary.remaining]] as [string,number][]:[])],
+ fields:{"رقم الفاتورة الأصلية":invoice.invoiceNumber,"نوع الحركة":heading,"رقم الحركة":single&&first?first.step.id:"","سبب الحركة":single&&first?first.batch.reason:"","دخول المخزون":rows.reduce((n,r)=>n+r.step.stockIn,0),"خروج المخزون":rows.reduce((n,r)=>n+r.step.stockOut,0)},note:"الفاتورة الأصلية: "+invoice.invoiceNumber+(single&&first?" · "+first.batch.reason:" · الحركات المعتمدة فقط")};
+}
 export function templateDocuments(k:PrintKind,s:Sources):PrintableDocument[] {
   const details = (items:InvoiceItem[]) => items.filter(i=>!i.isSeparator&&!i.isPaymentRow&&!i.isRefundRow)
     .map(i=>[i.details,i.sheetReference||i.isDiscountRow?"":i.quantity,i.sheetReference||i.isDiscountRow?"":i.unitPrice,statementAmount(i)]);
@@ -57,6 +67,11 @@ export function templateDocuments(k:PrintKind,s:Sources):PrintableDocument[] {
         id:i.id+"-"+r.id,title:"رد مبلغ على فاتورة",label:i.invoiceNumber+" · "+i.customerName,party:i.customerName,date:r.createdAt||i.date,
         headers:["البيان","المبلغ المردود"],rows:[[r.details,Math.abs(r.total)]]
       })))];
+    }
+    case "invoiceMovements": {
+      const native=s.invoices.filter(i=>!i.isDeleted).flatMap(i=>(i.invoiceMovements||[]).flatMap(batch=>batch.steps.map(step=>invoiceMovementDocument(i,[{batch,step}],true))));
+      const embedded=s.customers.filter(c=>!c.isDeleted).flatMap(c=>getCustomerAccountingSheets(c).flatMap(sheet=>(sheet.invoiceMovements||[]).flatMap(batch=>batch.steps.map(step=>invoiceMovementDocument({id:sheet.id,invoiceNumber:sheet.name,customerName:c.name},[{batch,step}],true)))));
+      return [...native,...embedded];
     }
     case "receipts": case "customerPayments": return s.receipts.filter(p=>k==="receipts"||!!p.invoiceId).map(receiptDoc);
     case "purchases": case "purchaseOrders": case "purchaseReceipt": case "purchaseReturns": case "supplierPayments":

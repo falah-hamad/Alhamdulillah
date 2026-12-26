@@ -31,13 +31,13 @@ const pretty=(v:string|number)=>typeof v==="number"?v.toLocaleString("en-US",{ma
 const safeName=(raw:string)=>raw.replace(/[\\/]/g,"_").slice(0,140);
 const dateSpan=(raw?:string)=>raw?.slice(0,10)||"";
 const previewId="master-template-preview";
-const printIcons = {pos:ReceiptText,orders:ClipboardList,statement:FileText,sheets:FileText,sales:ReceiptText,quotes:FileText,salesReturns:RotateCcw,purchases:ShoppingBag,purchaseOrders:ClipboardList,purchaseReceipt:Package,purchaseReturns:RotateCcw,
+const printIcons = {pos:ReceiptText,orders:ClipboardList,statement:FileText,sheets:FileText,sales:ReceiptText,quotes:FileText,salesReturns:RotateCcw,invoiceMovements:ClipboardList,purchases:ShoppingBag,purchaseOrders:ClipboardList,purchaseReceipt:Package,purchaseReturns:RotateCcw,
   receipts:HandCoins,customerPayments:Wallet,supplierPayments:ArrowUpRight,expenses:Wallet,customers:Users,count:ClipboardList,
   stock:Package,journals:BookOpen,appointments:CalendarDays,workOrders:ClipboardList};
 type PrintGroup={id:string;title:string;detail:string;kinds:PrintKind[]};
 const printGroups:PrintGroup[]=[
   {id:"ledger",title:"الكشوف والقوائم الحسابية",detail:"تصاميم الحساب العمودي والقائمة الحسابية",kinds:["statement","sheets"]},
-  {id:"sale",title:"عروض الأسعار والفواتير",detail:"تصاميم فواتير البيع والعروض والمرتجعات.",kinds:["sales","pos","quotes","orders","salesReturns"]},
+  {id:"sale",title:"عروض الأسعار والفواتير",detail:"تصاميم فواتير البيع والعروض والمرتجعات.",kinds:["sales","pos","quotes","orders","salesReturns","invoiceMovements"]},
   {id:"purchase",title:"فواتير الشراء",detail:"تصاميم فواتير الشراء والأوامر والاستلام والمرتجعات.",kinds:["purchases","purchaseOrders","purchaseReceipt","purchaseReturns"]},
   {id:"expenses",title:"المصروفات",detail:"تصميم قسائم الصرف من قيود المصروف الفعلية.",kinds:["expenses"]},
   {id:"receipts",title:"سندات القبض",detail:"تصاميم السندات المحفوظة في سجل التحصيل.",kinds:["receipts"]},

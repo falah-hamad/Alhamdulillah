@@ -23,7 +23,7 @@ export type SalesReturnRecord = {
   after: number; refundAmount: number; creditAmount: number; method: string;
   requestKey: string; protectedReceiptIds?:string[]; posStamp?: Stamp; installmentAllocations?: {installmentId:string;amount:number}[]; creditSettlements?: ReturnCreditSettlement[]; printSnapshot?: InvoicePrintSnapshot | null;
 };
-export type ReturnBase = { capturedAt: string; items: InvoiceItem[]; total: number; paid: number; installments?:Invoice["installments"] };
+export type ReturnBase = { capturedAt: string; items: InvoiceItem[]; total: number; paid: number; invoiceExtras?:Invoice["invoiceExtras"]; installments?:Invoice["installments"] };
 
 function cents(n: number): number {
   const v = Math.round(n * 100);
@@ -55,7 +55,7 @@ export function returnUnavailable(invoice: Invoice,financialOnly=false,allowPos=
   return "";
 }
 export function returnVersion(invoice: Invoice): string {
-  return JSON.stringify({ id: invoice.id, items: invoice.items, extras: invoice.invoiceExtras, installments: invoice.installments, records: (invoice.salesReturns || []).map(r=>r.id) }, (_key,value)=>value&&typeof value==="object"&&!Array.isArray(value)?Object.fromEntries(Object.keys(value).sort().filter(k=>value[k]!=null).map(k=>[k,value[k]])):value);
+  return JSON.stringify({ id: invoice.id, items: invoice.items, extras: invoice.invoiceExtras, installments: invoice.installments, records: (invoice.salesReturns || []).map(r=>[r.id,(r.creditSettlements||[]).map(e=>e.id)]), movements:(invoice.invoiceMovements||[]).map(b=>b.id) }, (_key,value)=>value&&typeof value==="object"&&!Array.isArray(value)?Object.fromEntries(Object.keys(value).sort().filter(k=>value[k]!=null).map(k=>[k,value[k]])):value);
 }
 export function hasIncomingInvoiceReference(invoiceId:string,invoices:Invoice[],customer?:Customer):boolean{
  const key="statement:"+invoiceId;
@@ -228,7 +228,7 @@ export function applySalesReturn(invoice: Invoice, products: Product[], request:
   return {invoice:updated,products:[...updates.values()],record,duplicate:false};
 }
 
-export type ReturnCreditSettlement = {id:string;at:string;kind:"apply"|"refund";amount:number;targetInvoiceId?:string;targetInvoiceNumber?:string;method?:string};
+export type ReturnCreditSettlement = {id:string;at:string;kind:"apply"|"refund"|"offset";amount:number;targetInvoiceId?:string;targetInvoiceNumber?:string;method?:string};
 export type ReturnCreditRequest = {id:string;at:string;returnId:string;kind:"apply"|"refund";amount:number;targetInvoiceId?:string;method?:string;posStamp?:Stamp};
 export function availableCredit(record:SalesReturnRecord):number{
  return money(Math.max(0,cents(record.creditAmount)-(record.creditSettlements||[]).reduce((s,e)=>s+cents(e.amount),0)));

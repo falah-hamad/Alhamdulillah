@@ -1,3 +1,4 @@
+import {applyInvoiceMovements,type MovementRequest,type MovementBatch} from "../lib/invoiceMovements";
 import {accountingVersion,prepareEmbeddedStockSave} from "../lib/embeddedStock";
 import {embeddedReturnInvoice,parseEmbeddedReturnKey,writeEmbeddedReturnInvoice,nativeReturnInvoice} from "../lib/embeddedReturnInvoice";
 import {getCustomerAccountingSheets} from "../lib/accountingSheets";
@@ -784,7 +785,7 @@ export function useAccountingData() {
     const changed=prior&&(post||accountingVersion(prior)!==accountingVersion(updated));
     if(prior&&changed){
       const op=createUniqueRecordId("sheet-stock"),at=new Date().toISOString();
-      const protectedSheet=getCustomerAccountingSheets(prior).some(s=>s.salesReturns?.length||s.rows.some(r=>r.stockPostedQuantity)||s.invoiceExtras?.installmentPayments?.some(p=>p.returnSettlement));
+      const protectedSheet=getCustomerAccountingSheets(prior).some(s=>s.invoiceMovements?.length||s.salesReturns?.length||s.rows.some(r=>r.stockPostedQuantity)||s.invoiceExtras?.installmentPayments?.some(p=>p.returnSettlement));
       const result=prepareEmbeddedStockSave(prior,updated,local.products,op,at,post);
       if(uid&&(post||protectedSheet||result.products.length)){
         const ref=doc(db,"users",uid,"customers",updated.id);
@@ -1492,6 +1493,41 @@ export function useAccountingData() {
     return result.record;
   };
 
+  const commitInvoiceMovements=async(invoiceId:string,request:MovementRequest):Promise<MovementBatch>=>{
+    const uid=currentUser?.uid,key=parseEmbeddedReturnKey(invoiceId);
+    if(uid)return runTransaction(db,async tx=>{
+      const ref=key?doc(db,"users",uid,"customers",key.customerId):doc(db,"users",uid,"invoices",invoiceId);
+      const snap=await tx.get(ref);if(!snap.exists())throw Error("الفاتورة غير موجودة.");
+      const customer=key?{...snap.data(),id:key.customerId} as Customer:undefined;
+      const invoice=key?embeddedInvoiceFrom(customer,invoiceId):nativeReturnInvoice({...snap.data(),id:invoiceId} as Invoice);
+      const owner=customer||await tx.get(doc(db,"users",uid,"customers",invoice.customerId)).then(s=>s.exists()?{...s.data(),id:s.id} as Customer:undefined);
+      if(!owner||owner.isDeleted||owner.posWalkIn)throw Error("يلزم حساب عميل صالح.");
+      const ids=[...new Set([...request.steps.flatMap(st=>"productId" in st?[st.productId]:[]),...request.steps.flatMap(st=>st.kind==="return"?[invoice.items.find(r=>r.id===st.lineId)?.productId]:[])].filter((id):id is string=>!!id))];
+      const ps=await Promise.all(ids.map(id=>tx.get(doc(db,"users",uid,"products",id))));
+      const result=applyInvoiceMovements(invoice,ps.filter(s=>s.exists()).map(s=>({...s.data(),id:s.id} as Product)),request);
+      if(result.duplicate)return result.batch;
+      if(key){checkEmbeddedReferences(invoice,owner);const next=writeEmbeddedReturnInvoice(owner,result.invoice);tx.update(ref,cleanForFirestore({accountingSheets:next.accountingSheets,accountingSheetRows:next.accountingSheetRows}));}
+      else{checkReturnReferences(invoice,owner);const n=result.invoice;tx.update(ref,cleanForFirestore({items:n.items,grandTotal:n.grandTotal,paidAmount:n.paidAmount,remainingAmount:n.remainingAmount,invoiceMovements:n.invoiceMovements,salesReturns:n.salesReturns||[],salesReturnBase:n.salesReturnBase,...(n.invoiceExtras?{invoiceExtras:n.invoiceExtras}:{}),...(n.installments?{installments:n.installments}:{}),...(n.salesReturnProjectionStart!==undefined?{salesReturnProjectionStart:n.salesReturnProjectionStart}:{})}));}
+      for(const p of result.products)tx.update(doc(db,"users",uid,"products",p.id),cleanForFirestore({quantity:p.quantity,stockMovements:p.stockMovements}));
+      return result.batch;
+    });
+    const state=latestState.current,raw=state.invoices.find(i=>i.id===invoiceId),customer=state.customers.find(c=>c.id===(key?.customerId||raw?.customerId));
+    if(!customer||customer.isDeleted||customer.posWalkIn)throw Error("يلزم حساب عميل صالح.");
+    const invoice=key?embeddedInvoiceFrom(customer,invoiceId):raw?nativeReturnInvoice(raw):undefined;
+    if(!invoice)throw Error("الفاتورة غير موجودة.");
+    const result=applyInvoiceMovements(invoice,state.products,request);
+    if(result.duplicate)return result.batch;
+    const byId=new Map(result.products.map(p=>[p.id,p])),nextProducts=state.products.map(p=>byId.get(p.id)||p);
+    if(key){checkEmbeddedReferences(invoice,customer);const saved=writeEmbeddedReturnInvoice(customer,result.invoice),nextCustomers=state.customers.map(c=>c.id===saved.id?saved:c);
+      commitGuestAccountingMutation(localStorage,{customers:[saved],products:result.products},{customers:nextCustomers,...(byId.size?{products:nextProducts}:{})});
+      state.customers=nextCustomers;setCustomers(nextCustomers);
+    }else{checkReturnReferences(invoice,customer);const nextInvoices=state.invoices.map(i=>i.id===invoiceId?result.invoice:i);
+      commitGuestAccountingMutation(localStorage,{invoices:[result.invoice],products:result.products},{invoices:nextInvoices,...(byId.size?{products:nextProducts}:{})});
+      state.invoices=nextInvoices;setInvoices(nextInvoices);
+    }
+    state.products=nextProducts;setProducts(nextProducts);return result.batch;
+  };
+
   const commitReturnCredit = async (sourceId:string,request:ReturnCreditRequest)=>{
     const uid=currentUser?.uid;
     const sourceKey=parseEmbeddedReturnKey(sourceId),targetKey=request.targetInvoiceId?parseEmbeddedReturnKey(request.targetInvoiceId):undefined;
@@ -1578,6 +1614,7 @@ export function useAccountingData() {
     // In that rare case, use the supplied items as the baseline so existing stock is not
     // deducted a second time; the invoice itself is still persisted below.
     const oldInvoice = latestState.current.invoices.find((inv) => inv.id === updated.id) || updated;
+    if(JSON.stringify(updated.invoiceMovements||[])!==JSON.stringify(oldInvoice.invoiceMovements||[]))throw Error("تغير سجل حركات الفاتورة، أعد فتحها قبل التعديل.");
     if(oldInvoice.salesReturns?.length){
       const history=(i:Invoice)=>JSON.stringify(i.salesReturns?.map(r=>[r.id,(r.creditSettlements||[]).map(e=>e.id)]));
       if(history(updated)!==history(oldInvoice))throw Error("تغير سجل المرتجعات. أعد فتح الفاتورة قبل الحفظ.");
@@ -1681,7 +1718,7 @@ export function useAccountingData() {
 
   const deleteInvoice = async (id: string) => {
     const invoice = invoices.find((inv) => inv.id === id);
-    if(invoice?.salesReturns?.length||invoice?.items.some(r=>r.returnCreditSettlementId))throw Error("لا يمكن حذف فاتورة مرتبطة بمرتجعات أو أرصدة دائنة معتمدة.");
+    if(invoice?.invoiceMovements?.length||invoice?.salesReturns?.length||invoice?.items.some(r=>r.returnCreditSettlementId))throw Error("لا يمكن حذف فاتورة مرتبطة بمرتجعات أو أرصدة دائنة معتمدة.");
     if (invoice) {
       const updatedProducts = [...products];
       let productsChanged = false;
@@ -2372,6 +2409,7 @@ export function useAccountingData() {
     addInvoice,
     updateInvoice,
     commitSalesReturn,
+    commitInvoiceMovements,
     commitReturnCredit,
     deleteInvoice,
     addPayment,

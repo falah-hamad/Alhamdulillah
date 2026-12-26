@@ -31,7 +31,7 @@ export function embeddedReturnInvoice(customer:Customer,sheet:AccountingSheet):I
    customerId:customer.id,customerName:customer.name,customerPhone:customer.phone||"",customerAddress:customer.address,
    invoiceNumber:sheet.name,displayName:sheet.name,date:sheet.createdAt.slice(0,10),createdAt:sheet.createdAt,
    items:sheet.rows.map(r=>({...r})),grandTotal:t.netTotal,paidAmount:paid,remainingAmount:Math.max(0,Math.round((t.netTotal-paid)*100)/100),
-   invoiceExtras:extras||{},installments,salesReturns:sheet.salesReturns,salesReturnBase:sheet.salesReturnBase,printSnapshot:sheet.printSnapshot};
+   invoiceExtras:extras||{},installments,salesReturns:sheet.salesReturns,invoiceMovements:sheet.invoiceMovements,salesReturnBase:sheet.salesReturnBase,printSnapshot:sheet.printSnapshot};
 }
 export function customerEmbeddedReturnInvoices(customers:Customer[]):Invoice[]{
  return customers.filter(c=>!c.isDeleted).flatMap(c=>getCustomerAccountingSheets(c).filter(s=>s.rows.some(r=>!r.isSeparator&&(r.details||r.total))||s.salesReturns?.length).map(s=>embeddedReturnInvoice(c,s)));
@@ -42,6 +42,6 @@ export function writeEmbeddedReturnInvoice(customer:Customer,invoice:Invoice):Cu
  if(!sheets.some(s=>s.id===invoice.embeddedSheetId))throw Error("فاتورة الدفتر غير موجودة.");
  const updated=sheets.map(s=>s.id===invoice.embeddedSheetId?{...s,
    rows:invoice.items.filter(r=>!r.isPaymentRow).map(r=>({...r,unit:r.unit||""} as AccountingSheetRow)),
-   invoiceExtras:invoice.invoiceExtras,salesReturnBase:invoice.salesReturnBase,salesReturns:invoice.salesReturns}:s);
+   invoiceExtras:invoice.invoiceExtras,salesReturnBase:invoice.salesReturnBase,salesReturns:invoice.salesReturns,invoiceMovements:invoice.invoiceMovements}:s);
  return {...customer,accountingSheets:updated,accountingSheetRows:flattenAccountingSheets(updated)};
 }

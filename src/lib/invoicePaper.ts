@@ -16,7 +16,7 @@ export function invoicePaper(i:Invoice):AccountingSheet{
  });
  if(!payments.length&&statementPaid(i)>0){undated.push("paid-"+i.id);payments.push({id:"paid-"+i.id,amount:statementPaid(i),date:i.date,ledgerDateUnknown:true})}
  return {printUndatedReceiptIds:i.invoiceExtras?[]:undated,id:statementKey(i.id),ownerAccountId:i.customerId,name:invoiceName(i.displayName,i.invoiceNumber||"فاتورة"),
-  categoryId:i.verticalCategoryId,salesReturns:i.salesReturns,salesReturnBase:i.salesReturnBase,createdAt:i.date||i.createdAt,printSnapshot:i.printSnapshot,isPinned:i.isPinned,isFavorite:i.isFavorite,
+  categoryId:i.verticalCategoryId,salesReturns:i.salesReturns,invoiceMovements:i.invoiceMovements,salesReturnBase:i.salesReturnBase,createdAt:i.date||i.createdAt,printSnapshot:i.printSnapshot,isPinned:i.isPinned,isFavorite:i.isFavorite,
   rows:items.filter(r=>!r.isPaymentRow&&!r.isSeparator&&!r.isRemainingRow).map((r,k)=>{
    const total=statementAmount(r),quantity=Number(r.quantity)||0;
    return {...r,id:r.id||"line-"+k,details:r.details||"",quantity,unit:r.unit||"",total,

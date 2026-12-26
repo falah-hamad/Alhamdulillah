@@ -158,6 +158,7 @@ export interface AccountingInvoiceExtras {
 export interface AccountingSheet {
   salesReturns?: import("./lib/salesReturns").SalesReturnRecord[];
   salesReturnBase?: import("./lib/salesReturns").ReturnBase;
+  invoiceMovements?: import("./lib/invoiceMovements").MovementBatch[];
   /** Derived on legacy invoice view only; do not infer historical receipt dates for print. */
   printUndatedReceiptIds?: string[];
   printSnapshot?: import("./studio/invoiceDesign").InvoicePrintSnapshot | null;
@@ -374,6 +375,7 @@ export interface Invoice {
   pos?: import("./lib/pos").Ticket;
   posAdjustments?: import("./lib/pos").Adjustment[];
   salesReturnBase?: import("./lib/salesReturns").ReturnBase;
+  invoiceMovements?: import("./lib/invoiceMovements").MovementBatch[];
   /** Index where a native invoice switched to append-only ledger adjustments. */
   salesReturnProjectionStart?: number;
   salesReturns?: import("./lib/salesReturns").SalesReturnRecord[];

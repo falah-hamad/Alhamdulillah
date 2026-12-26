@@ -1,0 +1,94 @@
+import {test} from "node:test";
+import assert from "node:assert/strict";
+import type {Invoice,Product,Customer,AccountingSheet} from "../src/types";
+import {applyInvoiceMovements,liveMovementRows,movementVersion,type MovementStep,type MovementRequest} from "../src/lib/invoiceMovements";
+import {embeddedReturnInvoice,writeEmbeddedReturnInvoice} from "../src/lib/embeddedReturnInvoice";
+import {availableCredit,applySalesReturn,returnVersion} from "../src/lib/salesReturns";
+import {getInvoiceLedgerTotals} from "../src/lib/debtLedgerSources";
+import {invoiceInstallmentRemaining} from "../src/lib/returnInstallments";
+const at="2026-12-26T12:00:00Z";
+const products=[{id:"chair",name:"كرسي",quantity:10,salePrice:20000,purchasePrice:10000},{id:"lamp",name:"مصباح",quantity:10,salePrice:10000,purchasePrice:5000},{id:"shelf",name:"رف",quantity:10,salePrice:12000,purchasePrice:6000}] as Product[];
+function native(paid=60000):Invoice{return {id:"inv",invoiceNumber:"1",customerId:"c",customerName:"أحمد",customerPhone:"",date:at.slice(0,10),createdAt:at,grandTotal:100000,paidAmount:paid,remainingAmount:100000-paid,items:[{id:"c1",details:"كرسي",productId:"chair",quantity:3,unitPrice:20000,total:60000,unitCost:10000},{id:"l1",details:"مصباح",productId:"lamp",quantity:4,total:40000,unitPrice:10000,unitCost:5000},...(paid?[{id:"p",details:"تسديد",quantity:1,total:paid,unitPrice:paid,isPaymentRow:true}]:[])]}}
+function embedded(paid=60000,posted=true){
+ const n=native(0);const s:AccountingSheet={id:"s",name:"1",createdAt:at,rows:n.items.map(r=>({...r,unit:"قطعة",...(posted?{stockPostedQuantity:r.quantity,stockPostedProductId:r.productId}:{})})),invoiceExtras:{status:"saved",settlementMode:"free",installmentPayments:paid?[{id:"p",amount:paid,date:at.slice(0,10),method:"نقدي"}]:[]}};
+ const c:Customer={id:"c",name:"أحمد",phone:"",createdAt:at,accountingSheets:[s]};return {c,i:embeddedReturnInvoice(c,s)};
+}
+const combined:MovementStep[]=[
+ {id:"a",kind:"add",productId:"shelf",quantity:1,unitPrice:12000,discount:0},
+ {id:"b",kind:"increase",lineId:"c1",productId:"chair",quantity:2,unitPrice:20000,discount:0},
+ {id:"c",kind:"return",lineId:"l1",quantity:1,disposition:"restock"},
+ {id:"d",kind:"price",lineId:"l1",unitPrice:10000,discount:2000}
+];
+const req=(i:Invoice,steps=combined,extra:Partial<MovementRequest>={}):MovementRequest=>({id:"m",at,reason:"عميل",expected:movementVersion(i),steps,...extra});
+for(const mode of ["native","embedded"] as const){
+ test(mode+" all four steps and persisted effective repriced goods",()=>{
+  const pair=embedded(),i=mode==="native"?native():pair.i;
+  const r=applyInvoiceMovements(i,products,req(i));
+  assert.deepEqual(r.batch.steps.map(s=>s.delta),[12000,40000,-10000,-6000]);
+  assert.equal(r.batch.after,136000);assert.equal(r.batch.remaining,76000);assert.equal(r.batch.steps.length,4);
+  assert.equal(r.invoice.salesReturnBase?.total,100000);
+  assert.equal(r.products.find(p=>p.id==="chair")?.quantity,8);assert.equal(r.products.find(p=>p.id==="lamp")?.quantity,11);assert.equal(r.products.find(p=>p.id==="shelf")?.quantity,9);
+  assert.equal(i.items[0].quantity,3);assert.equal(i.items[1].quantity,4);
+  const saved=mode==="embedded"?writeEmbeddedReturnInvoice(pair.c,r.invoice):null;
+  const reload=saved?embeddedReturnInvoice(saved,saved.accountingSheets![0]):r.invoice;
+  assert.equal(reload.invoiceMovements?.[0].steps.length,4);
+  assert.equal(getInvoiceLedgerTotals(reload).remaining,76000);
+  const lamp=liveMovementRows(reload).find(x=>x.productId==="lamp")!;
+  assert.equal(lamp.quantity,3);assert.equal(lamp.unitPrice,8000);assert.equal(lamp.total,24000);
+  const later=applySalesReturn(reload,r.products,{id:"later",at,reason:"return after price",expected:returnVersion(reload),lines:[{lineId:lamp.id,quantity:3,disposition:"restock"}],refundAmount:0,method:""});
+  assert.equal(later.record.amount,24000);assert.equal(later.invoice.grandTotal,112000);
+  const dup=applyInvoiceMovements(reload,[],req(i));assert.equal(dup.duplicate,true);assert.equal(dup.products.length,0);
+ });
+ test(mode+" exchange after full settlement, net credit and refund once",()=>{
+   const i=mode==="native"?native(100000):embedded(100000).i;
+   const steps:MovementStep[]=[{id:"r",kind:"return",lineId:"c1",quantity:1,disposition:"restock"},{id:"a",kind:"add",productId:"shelf",quantity:1,unitPrice:12000,discount:0}];
+   const r=applyInvoiceMovements(i,products,req(i,steps,{refundAmount:3000,refundMethod:"نقدي"}));
+   assert.equal(r.batch.after,92000);assert.equal(r.batch.paid,97000);assert.equal(r.batch.credit,5000);
+   assert.equal(r.invoice.salesReturns?.reduce((n,r)=>n+availableCredit(r),0),5000);
+   assert.equal(r.invoice.salesReturns?.[0].creditSettlements?.find(s=>s.kind==="offset")?.amount,12000);
+   assert.equal(getInvoiceLedgerTotals(r.invoice).remaining,0);
+ });
+}
+test("stale, repeat, oversized return, missing stock, no mutation",()=>{
+ const i=native();
+ assert.throws(()=>applyInvoiceMovements(i,products,req(i,[{id:"r",kind:"return",lineId:"c1",quantity:4,disposition:"restock"}])));
+ assert.throws(()=>applyInvoiceMovements(i,products,req(i,[{id:"a",kind:"add",productId:"shelf",quantity:11,unitPrice:12000,discount:0}])));
+ assert.throws(()=>applyInvoiceMovements(i,products,{...req(i),expected:"stale"}));
+ const r=applyInvoiceMovements(i,products,req(i));assert.throws(()=>applyInvoiceMovements(r.invoice,products,req(i,combined.slice(1))));
+ assert.equal(products[0].quantity,10);
+});
+test("legacy stock stays unchanged; damaged does not increase sellable stock",()=>{
+ const untracked=embedded(0,false).i;
+ assert.throws(()=>applyInvoiceMovements(untracked,products,req(untracked,[{id:"r",kind:"return",lineId:"l1",quantity:1,disposition:"restock"}])));
+ const old=applyInvoiceMovements(untracked,products,req(untracked,[{id:"r",kind:"return",lineId:"l1",quantity:1,disposition:"legacy-untracked"}]));
+ assert.equal(old.products.length,0);assert.equal(old.batch.after,90000);
+ const i=native(0),damaged=applyInvoiceMovements(i,products,req(i,[{id:"r",kind:"return",lineId:"l1",quantity:1,disposition:"damaged"}]));
+ assert.equal(damaged.products[0].quantity,10);
+});
+test("installment delta preserves paid installment, adds due amount and applies return credit",()=>{
+ const i=native(60000);i.installments=[{id:"paid",dueDate:"2026-12-01",amount:60000,paidAmount:60000,status:"paid"},{id:"remaining",dueDate:"2027-01-01",amount:40000,paidAmount:0,status:"due"}];
+ const r=applyInvoiceMovements(i,products,req(i,[{id:"a",kind:"add",productId:"shelf",quantity:1,unitPrice:12000,discount:0},{id:"r",kind:"return",lineId:"l1",quantity:1,disposition:"restock"}],{installmentDate:"2027-02-01"}));
+ assert.deepEqual(r.invoice.installments?.[0],i.installments[0]);
+ assert.equal(r.invoice.installments?.reduce((n,p)=>n+invoiceInstallmentRemaining(p),0),42000);
+ assert.equal(r.batch.remaining,42000);
+});
+test("cash positive requires explicit credit choice and no receipt invented",()=>{
+ const i=embedded(100000).i;i.invoiceExtras!.settlementMode="cash";
+ const st:MovementStep[]=[{id:"a",kind:"add",productId:"shelf",quantity:1,unitPrice:12000,discount:0}];
+ assert.throws(()=>applyInvoiceMovements(i,products,req(i,st)),/نقدية/);
+ const r=applyInvoiceMovements(i,products,req(i,st,{allowCreditSale:true}));assert.equal(r.invoice.invoiceExtras?.settlementMode,"free");assert.equal(r.batch.remaining,12000);assert.equal(r.batch.paid,100000);
+});
+test("increase with identical sale price and cost keeps one visible line",()=>{
+ const i=native(0),r=applyInvoiceMovements(i,products,req(i,[{id:"x",kind:"increase",lineId:"c1",productId:"chair",quantity:2,unitPrice:20000,discount:0}]));
+ assert.equal(r.invoice.items.filter(x=>x.productId==="chair").length,1);
+ assert.equal(r.invoice.items.find(x=>x.id==="c1")?.quantity,5);
+ assert.equal(r.batch.steps[0].quantityBefore,3);assert.equal(r.batch.steps[0].quantityAfter,5);
+});
+test("original global discount allocated exactly once, then additions and returns use net lot",()=>{
+ const i=embedded(0).i;i.invoiceExtras!.discountMode="percentage";i.invoiceExtras!.discountValue=10;
+ const r=applyInvoiceMovements(i,products,req(i,[{id:"r",kind:"return",lineId:"l1",quantity:1,disposition:"restock"},{id:"a",kind:"add",productId:"shelf",quantity:1,unitPrice:12000,discount:0}]));
+ assert.equal(r.batch.before,90000);assert.equal(r.batch.steps[0].delta,-9000);assert.equal(r.batch.after,93000);
+ assert.equal(r.invoice.salesReturnBase?.invoiceExtras?.discountValue,10);
+ assert.equal(r.invoice.invoiceExtras?.discountValue,0);
+ assert.equal(liveMovementRows(r.invoice).find(x=>x.productId==="lamp")?.unitPrice,9000);
+});
