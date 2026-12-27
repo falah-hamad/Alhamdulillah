@@ -1,6 +1,7 @@
 import {receiptField,type ReceiptDesign,type ReceiptText,type ReceiptSelection} from "./receiptDesign";
 import {settlementTimeline,selectedSettlementFields,closingFieldLabel,closingFields,type PaymentDisplay} from "./settlementPresentation";
 import {areaOf,matches,zones,numberSpace} from "./zones";
+import type {DocumentTableGroup} from "../lib/templatePrintData";
 import type { SystemSettings } from "../types";
 import {sample,dimensions,values,column,type Block,type Design,type Doc,type Cell,type DataTable} from "./model";
 
@@ -163,8 +164,8 @@ function flow(d:LayoutDesign,doc:Doc,s:SystemSettings,ctx:Measure,limits?:Limits
    const val=format(v,d);return !d.currency||!val?val:d.currencyFirst?s.currency+" "+val:val+" "+s.currency
  };
  let cumulative=0;
- function table(b:Block,w:number,x:number){
-   let data=source(b,doc);
+ function table(b:Block,w:number,x:number,group?:DocumentTableGroup){
+   let data=group??source(b,doc);
    if(w<80&&(b.type==="plan"||b.type==="payments")&&data.rows.length){
      data={headers:["البيان","القيمة"],rows:data.rows.flatMap(r=>data.headers.map((k,j)=>[k,r[j]]))};
    }
@@ -211,7 +212,7 @@ function flow(d:LayoutDesign,doc:Doc,s:SystemSettings,ctx:Measure,limits?:Limits
      const first=Math.max(0,d.top+b.y);
      y=Math.min(limits?Math.max(top,first):first,Math.max(top,bottom-hh-Math.max(b.row,fontSize(b)*b.spacing+2*b.pad)));
    }
-   const carry=d.carry&&b.type==="table";
+   const carry=d.carry&&b.type==="table"&&!group;
    function continued(){
      next();
      if(carry&&bottom-y>hh+18){page.boxes.push({x,w,y,h:7,lines:["المرحّل "+amount(cumulative)],b:{...b,align:"right",size:9}});y+=7}
@@ -221,7 +222,7 @@ function flow(d:LayoutDesign,doc:Doc,s:SystemSettings,ctx:Measure,limits?:Limits
     const need=data.rows.reduce((sum,row,i)=>sum+size(make(row,i)),hh);
     if(need<=bottom-top&&need>bottom-y)next()
    }
-   const enhanced=b.id===settlementTarget?.id?presentation:undefined;
+   const enhanced=!group&&b.id===settlementTarget?.id?presentation:undefined;
    const each=d.settlementRepeat!=="نهاية الكشف";
    const finish=d.settlementRepeat!=="بعد كل تسديد";
    let started=false,headerPage:Paper|undefined;
@@ -382,13 +383,29 @@ function flow(d:LayoutDesign,doc:Doc,s:SystemSettings,ctx:Measure,limits?:Limits
      }
      if(summary) y+=gap;
    }
+   const bandStyle:Block={...b,align:"right",bold:true,heading:false,bg:b.stripeColor||"#eff5fb",color:d.accent,stroke:"",radius:0,angle:0,pad:1.5,padTop:-1,padBottom:-1,padLeft:-1,padRight:-1};
+   const band=(label:string,style=bandStyle)=>{
+     const ls=lines(style,label,w),h=Math.max(b.row,ls.length*fontSize(style)*style.spacing+2*style.pad);
+     return {b:style,x,w,h,lines:ls};
+   };
+   const heading=group?band(group.heading):undefined;
+   const summary=group?band(group.summaryLabel+": "+amount(group.summaryValue),{...bandStyle,align:"right",bg:b.stripeColor||"#eff5fb"}):undefined;
+   if(heading){
+     const firstRow=data.rows.length?size(make(data.rows[0],0)):0;
+     const need=heading.h+hh+Math.min(firstRow,Math.max(b.row,bottom-top-heading.h-hh));
+     if(y+need>bottom&&y>top)next();
+     if(y+heading.h+hh>bottom)throw Error("مساحة عنوان العملية غير كافية");
+     page.boxes.push({...heading,y});y+=heading.h;
+   }
    const sequence=enhanced&&each?enhanced.steps:Array.from({length:data.rows.length},(_,index)=>({kind:"item" as const,index,amount:0}));
    const actual=sequence.concat(Array.from({length:Math.max(0,b.minimum-data.rows.length)},(_,j)=>({kind:"item" as const,index:data.rows.length+j,amount:0})));
    for(const movement of actual){
      if(movement.kind==="payment"){displayPayment(movement.display);continue}
      const i=movement.index;
      const row=data.rows[i]||[],cells=make(row,i),h=size(cells);
-     if(!started||headerPage!==page&&b.repeatHeader&&withHead){if(y+hh+h>bottom&&y>top)next();if(hh){place(header,hh);headerPage=page}started=true}
+     const keep=summary&&i===data.rows.length-1&&h+summary.h+hh<=bottom-top?summary.h:0;
+     if(started&&keep&&y+h+keep>bottom&&y>top)continued();
+     if(!started||headerPage!==page&&b.repeatHeader&&withHead){if(y+hh+h>bottom&&y>top&&!(heading&&!started))next();if(hh){place(header,hh);headerPage=page}started=true}
      else if(y+h>bottom&&(!d.splitRows||bottom-y<fontSize(b)*b.spacing+2*b.pad))continued();
      if(h<=bottom-y)place(cells,h);
      else {
@@ -402,6 +419,10 @@ function flow(d:LayoutDesign,doc:Doc,s:SystemSettings,ctx:Measure,limits?:Limits
        }
      }
      const last=row[doc.headers.length-1];if(typeof last==="number")cumulative+=last
+   }
+   if(summary){
+     if(y+summary.h>bottom&&y>top)next();
+     page.boxes.push({...summary,y});y+=summary.h;
    }
    if(enhanced&&finish)displayPayment(enhanced.summary,true);
    if(enhanced&&each&&enhanced.warning){
@@ -432,6 +453,21 @@ function flow(d:LayoutDesign,doc:Doc,s:SystemSettings,ctx:Measure,limits?:Limits
  function element(b:Block,fixed:boolean){
    const w=inside*Math.min(100,Math.max(1,b.w))/100,x=Math.max(0,Math.min(width-w,d.left+b.x));
    if(b.type==="break"){next();return}
+   if(b.type==="table"&&doc.tableGroups?.length){
+     doc.tableGroups.forEach((group,index)=>{
+       // Map template formatting by column meaning; the new quantity-of-change
+       // column has no corresponding old index and receives a sensible default.
+       const aliases:Record<string,string>={"سعر المفرد":"السعر قبل","مبلغ المرتجع":"الفرق","مبلغ الإضافة":"الفرق","فرق المبلغ":"الفرق","المبلغ الدائن":"الفرق","البيان":"الصنف","الكمية":"الكمية قبل"};
+       const columns:Block["columns"]={},styles:Block["styles"]={};
+       group.headers.forEach((label,j)=>{
+         const oldIndex=doc.headers.indexOf(aliases[label]||label),old=b.columns[oldIndex];
+         columns[j]={...column(),width:j===0?2.3:1,align:j===0?"right":"center",...old,label:"",order:-1,hidden:false};
+         if(oldIndex>=0&&b.styles?.["col:"+oldIndex])styles["col:"+j]=b.styles["col:"+oldIndex];
+       });
+       table({...b,placement:index===0?b.placement:"flow",columns,styles,minimum:0,rowSizes:{},only:"",merge:"",gap:Math.max(3,b.gap)},w,x,group);
+     });
+     return
+   }
    if(tables.includes(b.type)){table(b,w,x);return}
    const t=text(b),isText=["text","field"].includes(b.type);
    if(isText&&!t&&b.hideBlank)return;

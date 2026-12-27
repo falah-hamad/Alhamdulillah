@@ -24,7 +24,8 @@ export const printKinds: Record<PrintKind, [string, AppModule[]]> = {
   appointments:["مواعيد العملاء",["customers"]], workOrders:["أوامر الشغل",["sales","customers"]],
 };
 export type SalesPrintRecord = { id:string; kind:"quote"|"order"|"return"; customerName:string; createdAt:string; items:InvoiceItem[]; amount:number; note?:string };
-export type PrintableDocument = { id:string; title:string; label:string; date?:string; party?:string; headers:string[]; rows:(string|number)[][]; totals?:[string,string|number][]; note?:string; reference?:string };
+export type DocumentTableGroup={heading:string;headers:string[];rows:(string|number)[][];summaryLabel:string;summaryValue:number};
+export type PrintableDocument = {tableGroups?:DocumentTableGroup[]; id:string; title:string; label:string; date?:string; party?:string; headers:string[]; rows:(string|number)[][]; totals?:[string,string|number][]; note?:string; reference?:string };
 type Appointment = { id:string; title?:string; date?:string; time?:string; notes?:string };
 interface Sources {
   invoices:Invoice[]; receipts:Payment[]; customers:Customer[]; suppliers:Supplier[]; products:Product[];
@@ -65,6 +66,41 @@ export function movementHistoryRows(records:InvoiceHistoryEntry[]):PrintableDocu
   const difference=roundMoney(r.delta-lines.reduce((sum,l)=>sum+l.delta,0));
   if(difference)rows.push([date,label,"فرق تسوية المستند","","","","",difference]);
   return rows;
+ });
+}
+// Print a transaction's heading and total once, with independent item rows.
+export function movementHistoryGroups(records:InvoiceHistoryEntry[]):DocumentTableGroup[]{
+ const grouped:{key:string;entries:InvoiceHistoryEntry[]}[]=[];
+ for(const r of records){
+  const key=r.detail?r.detail.batch.id+"|"+r.kind:r.id;
+  const last=grouped.at(-1);
+  if(last?.key===key)last.entries.push(r);else grouped.push({key,entries:[r]});
+ }
+ const unknown="غير متوفر",roundQty=(n:number)=>Math.round(n*1e8)/1e8;
+ return grouped.map(({entries},index)=>{
+  const first=entries[0],kind=first.kind,delta=roundMoney(entries.reduce((n,r)=>n+r.delta,0));
+  const headers=kind==="return"?["الصنف","الكمية قبل","الكمية المرتجعة","الكمية بعد","سعر المفرد","الخصم","مبلغ المرتجع"]:
+   kind==="credit"?["البيان","المبلغ الدائن"]:
+   kind==="add"||kind==="increase"?["الصنف","الكمية قبل","الكمية المضافة","الكمية بعد","سعر المفرد","خصم المفرد","مبلغ الإضافة"]:
+   ["الصنف","الكمية","السعر قبل","السعر بعد","خصم المفرد","فرق المبلغ"];
+  const rows:DocumentTableGroup["rows"]=entries.flatMap(r=>{
+   const step=r.detail?.step;
+   if(step){
+    if(kind==="return")return [[step.name,step.quantityBefore,roundQty(step.quantityBefore-step.quantityAfter),step.quantityAfter,step.unitPriceBefore,r.lines?.[0]?.discount??0,-step.delta]];
+    if(kind==="add"||kind==="increase")return [[step.name,step.quantityBefore,roundQty(step.quantityAfter-step.quantityBefore),step.quantityAfter,step.unitPriceAfter,step.discount,step.delta]];
+    return [[step.name,step.quantityBefore,step.unitPriceBefore,step.unitPriceAfter,step.discount,step.delta]];
+   }
+   if(kind==="credit")return [[r.name,-r.delta]];
+   const lines=r.lines||[];
+   if(!lines.length)return [[r.name,unknown,unknown,unknown,unknown,unknown,-r.delta]];
+   const parts:DocumentTableGroup["rows"]=lines.map(l=>[l.name+(l.financialOnly?" (تعويض مالي)":""),l.quantityBefore??unknown,l.financialOnly?"—":l.quantity??unknown,l.quantityAfter??unknown,l.unitPrice??unknown,l.discount??unknown,-l.delta]);
+   const difference=roundMoney(-r.delta+lines.reduce((n,l)=>n+l.delta,0));
+   if(difference)parts.push(["فرق تسوية المستند","—","—","—","—","—",difference]);
+   return parts;
+  });
+  return {heading:historyLabels[kind]+" رقم "+(index+1)+"  |  "+first.at.slice(0,10),headers,rows,
+   summaryLabel:kind==="return"?"إجمالي الترجيع":kind==="credit"?"إجمالي الإشعار الدائن":kind==="price"?"صافي فرق السعر":"إجمالي الإضافة",
+   summaryValue:kind==="return"||kind==="credit"?-delta:delta};
  });
 }
 export function templateDocuments(k:PrintKind,s:Sources):PrintableDocument[] {

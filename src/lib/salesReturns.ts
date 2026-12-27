@@ -15,6 +15,7 @@ export type SalesReturnRequest = {
 export type SalesReturnLine = ReturnLineInput & {
   productId: string; name: string; originalUnitPrice: number; unitCost?: number;
   gross: number; discount: number; amount: number;
+  quantityBefore?:number; quantityAfter?:number;
 };
 export type SalesReturnRecord = {
   id: string; kind?: "credit-note" | "return"; invoiceId: string; invoiceNumber: string; customerId: string; customerName: string;
@@ -166,7 +167,12 @@ export function applySalesReturn(invoice: Invoice, products: Product[], request:
   const refund=cents(request.refundAmount);
   if(refund<0||refund>cents(p.entitlement)||request.refundAmount!==money(refund)||(refund>0&&!request.method.trim())) throw Error("المبلغ المردود يجب ألا يتجاوز حق العميل. حدد طريقة الرد.");
   const record: SalesReturnRecord={id:request.id,kind:request.creditOnlyAmount!==undefined?"credit-note":"return",invoiceId:invoice.id,invoiceNumber:invoice.invoiceNumber,
-    customerId:invoice.customerId,customerName:invoice.customerName,at:request.at,reason,lines:p.lines,
+    customerId:invoice.customerId,customerName:invoice.customerName,at:request.at,reason,lines:p.lines.map(l=>{
+      const original=invoice.items.find(r=>r.id===l.lineId);
+      if(!original||l.disposition==="credit-only")return l;
+      const quantityBefore=availableReturnQuantity(invoice,original);
+      return {...l,quantityBefore,quantityAfter:Math.round((quantityBefore-l.quantity)*1e8)/1e8};
+    }),
     amount:p.amount,gross:p.gross,discount:p.discount,before:p.before,debtApplied:p.debtApplied,after:p.after,
     refundAmount:money(refund),creditAmount:money(cents(p.entitlement)-refund),method:refund?request.method:"",
     requestKey,protectedReceiptIds:invoice.invoiceExtras?(invoice.invoiceExtras.installmentPayments||[]).filter(r=>!r.cancelledAt&&!r.returnSettlement&&r.amount>0).map(r=>r.id):invoice.items.filter(r=>(r.isPaymentRow||r.isSeparator)&&!r.isRefundRow&&!r.isReturnCreditTransfer&&Number(r.isSeparator?r.paidAmount:r.total)>0).map(r=>r.id),...(request.posStamp?{posStamp:request.posStamp}:{}),...(request.printSnapshot?{printSnapshot:request.printSnapshot}:{})};

@@ -160,3 +160,43 @@ test("movement-derived and linked return rows are never counted twice",()=>{
  assert.equal(rows.length,batch.steps.length);
  assert.equal(rows.reduce((sum,r)=>sum+Number(r[7]),0),batch.after-batch.before);
 });
+
+import {movementHistoryGroups} from "../src/lib/templatePrintData";
+import {layout} from "../src/studio/layout";
+import {preset} from "../src/studio/model";
+test("multi-item return grouped heading once, detailed quantities and exact return subtotal",()=>{
+ const {i}=embedded(0);
+ const {invoice,record}=applySalesReturn(i,products,{id:"grp",at,reason:"ترجيع صنفين",expected:returnVersion(i),lines:[{lineId:"c1",quantity:1,disposition:"restock"},{lineId:"l1",quantity:2,disposition:"restock"}],refundAmount:0,method:""});
+ assert.deepEqual(record.lines.map(l=>[l.quantityBefore,l.quantity,l.quantityAfter]),[[3,1,2],[4,2,2]]);
+ const old={...invoice,salesReturns:invoice.salesReturns!.map(r=>({...r,lines:r.lines.map(({quantityBefore,quantityAfter,...line})=>line)}))};
+ const groups=movementHistoryGroups(invoiceHistory(old));
+ assert.equal(groups.length,1);assert.equal(groups[0].heading,"ترجيع بضاعة رقم 1  |  2026-12-26");
+ assert.deepEqual(groups[0].rows,[["كرسي",3,1,2,20000,0,20000],["مصباح",4,2,2,10000,0,20000]]);
+ assert.equal(groups[0].summaryValue,40000);
+ const missing={...old,salesReturnBase:undefined};
+ assert.deepEqual(movementHistoryGroups(invoiceHistory(missing))[0].rows[0].slice(1,4),["غير متوفر",1,"غير متوفر"]);
+ const inconsistent={...old,items:old.items.map(r=>r.id==="c1"?{...r,quantity:4}:r)};
+ assert.equal(movementHistoryGroups(invoiceHistory(inconsistent))[0].rows[0][1],"غير متوفر");
+ assert.equal(getInvoiceLedgerTotals(invoice).sales,60000);
+});
+test("two consecutive old returns reconstruct the before and after from preserved quantities",()=>{
+ const {i}=embedded(0);
+ const first=applySalesReturn(i,products,{id:"r1",at,reason:"أول",expected:returnVersion(i),lines:[{lineId:"c1",quantity:1,disposition:"restock"}],refundAmount:0,method:""});
+ const second=applySalesReturn(first.invoice,products.map(p=>first.products.find(x=>x.id===p.id)||p),{id:"r2",at:"2026-12-26T15:00:00Z",reason:"ثاني",expected:returnVersion(first.invoice),lines:[{lineId:"c1",quantity:1,disposition:"restock"}],refundAmount:0,method:""});
+ const old={...second.invoice,salesReturns:second.invoice.salesReturns!.map(r=>({...r,lines:r.lines.map(({quantityBefore,quantityAfter,...line})=>line)}))};
+ const groups=movementHistoryGroups(invoiceHistory(old));
+ assert.deepEqual(groups.map(g=>g.rows[0].slice(1,4)),[[3,1,2],[2,1,1]]);
+});
+test("grouped document paginates item details, prints heading and subtotal only once per operation",()=>{
+ const group={heading:"ترجيع بضاعة رقم 1 | 2026-12-26",headers:["الصنف","الكمية قبل","الكمية المرتجعة","الكمية بعد","سعر المفرد","الخصم","مبلغ المرتجع"],rows:Array.from({length:35},(_,i)=>["صنف "+i,5,2,3,3000,0,6000]),summaryLabel:"إجمالي الترجيع",summaryValue:210000};
+ const second={...group,heading:"ترجيع بضاعة رقم 2 | 2026-12-27",rows:[["صنف آخر",3,1,2,1000,0,1000]],summaryValue:1000};
+ const doc={id:"test",title:"كشف حركات الفاتورة",label:"test",headers:["التاريخ","الحركة","الصنف","الكمية قبل","الكمية بعد","السعر قبل","السعر بعد","الفرق"],rows:[],tableGroups:[group,second],totals:[["صافي الحركات",-211000]] as [string,number][]};
+ const ctx={font:"",measureText:(text:string)=>({width:text.length*1.1} as TextMetrics)};
+ const {pages}=layout(preset("statement"),doc,{companyName:"ماستر",currency:"د.ع"} as import("../src/types").SystemSettings,ctx);
+ assert.ok(pages.length>1);
+ const boxes=pages.flatMap(p=>p.boxes);
+ for(const g of [group,second])assert.equal(boxes.filter(b=>b.lines.join(" ")===g.heading).length,1);
+ assert.equal(boxes.filter(b=>b.lines.join(" ").includes("إجمالي الترجيع:")).length,2);
+ assert.equal(boxes.filter(b=>b.lines.join(" ")==="صافي الحركات").length,1);
+ assert.ok(pages.every(p=>p.boxes.every(b=>b.y+b.h<=p.height+.01)));
+});

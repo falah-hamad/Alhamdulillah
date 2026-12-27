@@ -9,7 +9,7 @@ import {availableReturnQuantity,availableStockReturnQuantity,returnGoods,type Re
 import {getInvoiceLedgerTotals} from "../lib/debtLedgerSources";
 import {invoicePaper} from "../lib/invoicePaper";
 import {captureKind,invoicePrintSettings} from "../studio/invoiceDesign";
-import {invoiceMovementDocument,movementHistoryRows} from "../lib/templatePrintData";
+import {invoiceMovementDocument,movementHistoryGroups,movementHistoryRows} from "../lib/templatePrintData";
 import {sheetDoc,preset,column,type Doc} from "../studio/model";
 import {output} from "../studio/paint";
 import InvoicePaper from "../studio/InvoicePaper";
@@ -93,6 +93,7 @@ export default function InvoiceMovementsWorkspace({invoice,customers,products,se
    const d:Doc=invoiceMovementDocument(invoice,rows,single,base);
    if(!single){
      d.rows=movementHistoryRows(filtered);
+     d.tableGroups=movementHistoryGroups(filtered);
      d.date=filtered[0].at;
      d.totals![0]=["صافي الحركات",Math.round(filtered.reduce((sum,r)=>sum+r.delta,0)*100)/100];
    }
@@ -100,7 +101,7 @@ export default function InvoiceMovementsWorkspace({invoice,customers,products,se
    const design=template?.design??preset("statement");
    // Preserve explicitly chosen column widths. Default movement report gives
    // descriptive names more breathing room than the numeric columns.
-   const reportDesign={...design,blocks:design.blocks.map(b=>b.type==="table"&&!Object.keys(b.columns).length?{...b,columns:{"2":{...column(),width:2.2,align:"right"},"1":{...column(),width:1.3},"0":{...column(),width:1.2}}}:b)};
+   const reportDesign={...design,blocks:design.blocks.map(b=>single&&b.type==="table"&&!Object.keys(b.columns).length?{...b,columns:{"2":{...column(),width:2.2,align:"right"},"1":{...column(),width:1.3},"0":{...column(),width:1.2}}}:b)};
    try{await output(reportDesign,d,template?invoicePrintSettings(template,settings):settings,kind)}catch(e){setMessage(String(e))}
  };
  const printable=filtered.flatMap(r=>r.detail?[r.detail]:[]);
