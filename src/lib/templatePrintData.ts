@@ -43,12 +43,12 @@ export function salesReturnDocument(r:SalesReturnRecord):PrintableDocument & {fi
 }
 const movementLabels:Record<MovementResult["kind"],string>={add:"إضافة بضاعة",increase:"زيادة كمية",return:"ترجيع بضاعة",price:"تعديل السعر والخصم"};
 export function invoiceMovementDocument(invoice:{id:string;invoiceNumber:string;customerName:string},rows:{batch:MovementBatch;step:MovementResult}[],single=false,summary?:{sales:number;paid:number;remaining:number}):PrintableDocument & {fields:Record<string,string|number>}{
- const first=rows[0],heading=single&&first?movementLabels[first.step.kind]:"كشف حركات الفاتورة";
+ const first=rows[0],heading=single&&first?movementLabels[first.step.kind]+(first.step.cancelled?" · ملغاة":""):"كشف حركات الفاتورة";
  return {id:single&&first?first.step.id:invoice.id+"-movements",title:heading,label:invoice.customerName+" · "+heading,reference:single&&first?first.step.id:invoice.invoiceNumber,party:invoice.customerName,date:first?.batch.at,
  headers:["التاريخ","الحركة","الصنف","الكمية قبل","الكمية بعد","السعر قبل","السعر بعد","الفرق"],
  rows:rows.map(({batch,step})=>[batch.at.slice(0,10),movementLabels[step.kind],step.name,step.quantityBefore,step.quantityAfter,step.unitPriceBefore,step.unitPriceAfter,step.delta]),
  totals:[["صافي الحركات",Math.round(rows.reduce((n,r)=>n+r.step.delta,0)*100)/100],...(single&&first?[["القيمة قبل",first.step.before],["القيمة بعد",first.step.after],["المسدد عند الحركة",first.step.paid]] as [string,number][]:summary?[["قيمة الفاتورة الحالية",summary.sales],["المسدد",summary.paid],["المتبقي",summary.remaining]] as [string,number][]:[])],
- fields:{"رقم الفاتورة الأصلية":invoice.invoiceNumber,"نوع الحركة":heading,"رقم الحركة":single&&first?first.step.id:"","سبب الحركة":single&&first?first.batch.reason:"","دخول المخزون":rows.reduce((n,r)=>n+r.step.stockIn,0),"خروج المخزون":rows.reduce((n,r)=>n+r.step.stockOut,0)},note:"الفاتورة الأصلية: "+invoice.invoiceNumber+(single&&first?" · "+first.batch.reason:" · الحركات المعتمدة فقط")};
+ fields:{"رقم الفاتورة الأصلية":invoice.invoiceNumber,"نوع الحركة":heading,"رقم الحركة":single&&first?first.step.id:"","سبب الحركة":single&&first?first.batch.reason:"","دخول المخزون":rows.reduce((n,r)=>n+r.step.stockIn,0),"خروج المخزون":rows.reduce((n,r)=>n+r.step.stockOut,0)},note:"الفاتورة الأصلية: "+invoice.invoiceNumber+(single&&first?" · "+first.batch.reason+(first.step.cancelled?" · سبب الإلغاء: "+first.step.cancelled.reason:""):" · الحركات المعتمدة فقط")};
 }
 const historyLabels={...movementLabels,credit:"إشعار دائن"};
 const roundMoney=(n:number)=>Math.round(n*100)/100;
@@ -124,8 +124,8 @@ export function templateDocuments(k:PrintKind,s:Sources):PrintableDocument[] {
       })))];
     }
     case "invoiceMovements": {
-      const native=s.invoices.filter(i=>!i.isDeleted).flatMap(i=>(i.invoiceMovements||[]).flatMap(batch=>batch.steps.map(step=>invoiceMovementDocument(i,[{batch,step}],true))));
-      const embedded=s.customers.filter(c=>!c.isDeleted).flatMap(c=>getCustomerAccountingSheets(c).flatMap(sheet=>(sheet.invoiceMovements||[]).flatMap(batch=>batch.steps.map(step=>invoiceMovementDocument({id:sheet.id,invoiceNumber:sheet.name,customerName:c.name},[{batch,step}],true)))));
+      const native=s.invoices.filter(i=>!i.isDeleted).flatMap(i=>(i.invoiceMovements||[]).flatMap(batch=>batch.steps.filter(step=>!step.cancelled).map(step=>invoiceMovementDocument(i,[{batch,step}],true))));
+      const embedded=s.customers.filter(c=>!c.isDeleted).flatMap(c=>getCustomerAccountingSheets(c).flatMap(sheet=>(sheet.invoiceMovements||[]).flatMap(batch=>batch.steps.filter(step=>!step.cancelled).map(step=>invoiceMovementDocument({id:sheet.id,invoiceNumber:sheet.name,customerName:c.name},[{batch,step}],true)))));
       return [...native,...embedded];
     }
     case "receipts": case "customerPayments": return s.receipts.filter(p=>k==="receipts"||!!p.invoiceId).map(receiptDoc);

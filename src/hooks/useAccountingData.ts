@@ -1,3 +1,4 @@
+import {cancellationProductIds} from "../lib/movementCancellation";
 import {accountingIdentity} from "../lib/accountingIdentity";
 import {applyInvoiceMovements,type MovementRequest,type MovementBatch} from "../lib/invoiceMovements";
 import {accountingVersion,prepareEmbeddedStockSave} from "../lib/embeddedStock";
@@ -1508,7 +1509,7 @@ export function useAccountingData() {
       const invoice=key?embeddedInvoiceFrom(customer,invoiceId):nativeReturnInvoice({...snap.data(),id:invoiceId} as Invoice);
       const owner=customer||await tx.get(doc(db,"users",uid,"customers",invoice.customerId)).then(s=>s.exists()?{...s.data(),id:s.id} as Customer:undefined);
       if(!owner||owner.isDeleted||owner.posWalkIn)throw Error("يلزم حساب عميل صالح.");
-      const ids=[...new Set([...request.steps.flatMap(st=>"productId" in st?[st.productId]:[]),...request.steps.flatMap(st=>st.kind==="return"?[invoice.items.find(r=>r.id===st.lineId)?.productId]:[])].filter((id):id is string=>!!id))];
+      const ids=request.cancelIds?cancellationProductIds(invoice,request.cancelIds):[...new Set([...request.steps.flatMap(st=>"productId" in st?[st.productId]:[]),...request.steps.flatMap(st=>st.kind==="return"?[invoice.items.find(r=>r.id===st.lineId)?.productId]:[])].filter((id):id is string=>!!id))];
       const ps=await Promise.all(ids.map(id=>tx.get(doc(db,"users",uid,"products",id))));
       const result=applyInvoiceMovements(invoice,ps.filter(s=>s.exists()).map(s=>({...s.data(),id:s.id} as Product)),request);
       if(result.duplicate)return result.batch;

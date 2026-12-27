@@ -1,5 +1,5 @@
 import {useLegacyReturns} from "../hooks/useLegacyReturns";
-import {invoiceHistory,currentSheet,originalInvoice} from "../lib/invoiceViews";
+import {invoiceHistory,currentSheet,originalInvoice,type InvoiceHistoryEntry} from "../lib/invoiceViews";
 import {useEffect,useMemo,useRef,useState} from "react";
 import {ArrowRight,ClipboardList,FileText,Plus,Minus,ArrowUp,Tag,Check,Trash2,Pencil,History,Save} from "lucide-react";
 import type {Customer,Invoice,Product,SystemSettings} from "../types";
@@ -33,6 +33,8 @@ export default function InvoiceMovementsWorkspace({invoice,customers,products,se
  const [message,setMessage]=useState(""),[busy,setBusy]=useState(false),[review,setReview]=useState(false),[detail,setDetail]=useState<{batch:MovementBatch;step?:MovementResult}|null>(null),[filter,setFilter]=useState<"all"|"credit"|MovementStep["kind"]>("all"),[group,setGroup]=useState(false);
  const [saved,setSaved]=useState<Draft|null>(()=>{try{return JSON.parse(localStorage.getItem(key)||"null")}catch{return null}});
  const [showOriginal,setShowOriginal]=useState(false);
+ const [showCancelled,setShowCancelled]=useState(false),[selected,setSelected]=useState<string[]>([]),[cancelPanel,setCancelPanel]=useState(false),[cancelReason,setCancelReason]=useState(""),[cancelId,setCancelId]=useState(""),[cancelExpected,setCancelExpected]=useState("");
+ const [cancelReview,setCancelReview]=useState(false),[cancelAt,setCancelAt]=useState("");
  const [list,setList]=useState(false);
  const formRef=useRef<HTMLDivElement>(null);
  const customer=customers.find(c=>c.id===invoice.customerId)||{id:invoice.customerId,name:invoice.customerName,phone:invoice.customerPhone,address:invoice.customerAddress,createdAt:invoice.createdAt};
@@ -86,10 +88,25 @@ export default function InvoiceMovementsWorkspace({invoice,customers,products,se
  }catch(e){setMessage(e instanceof Error?e.message:"تعذر الاعتماد.");setReview(false)}finally{setBusy(false)}};
  const legacy=useLegacyReturns(currentUser?.uid);
  const records=invoiceHistory(invoice,legacy);
- const filtered=records.filter(r=>filter==="all"||r.kind===filter);
+ const order=new Map<string,number>(),counts=new Map<string,number>();
+ for(const r of records){const n=(counts.get(r.kind)||0)+1;counts.set(r.kind,n);order.set(r.id,n)}
+ const filtered=records.filter(r=>!!r.cancelled===showCancelled&&(filter==="all"||r.kind===filter));
+ const selectable=filtered.filter(r=>r.canCancel&&!r.cancelled);
+ const cancelRequest:MovementRequest={id:cancelId,at:cancelAt,reason:cancelReason.trim()||"إلغاء حركة مسجلة بالخطأ",expected:cancelExpected,steps:[],cancelIds:selected};
+ const cancelPreview=useMemo(()=>{
+  if(!cancelPanel||!selected.length)return undefined;
+  try{return {result:applyInvoiceMovements(invoice,products,cancelRequest),error:""}}
+  catch(e){return {result:undefined,error:e instanceof Error?e.message:"تعذر معاينة الإلغاء."}}
+ },[cancelPanel,selected,invoice,products,cancelReason,cancelId,cancelExpected,cancelAt]);
+ const cancelBalance=cancelPreview?.result?getInvoiceLedgerTotals(cancelPreview.result.invoice):undefined;
+ const beginCancel=()=>{setCancelId("CANCEL-"+crypto.randomUUID());setCancelAt(new Date().toISOString());setCancelExpected(movementVersion(invoice));setCancelReview(false);setCancelReason("");setCancelPanel(true);setMessage("");};
+ const endCancel=()=>{setCancelPanel(false);setCancelReview(false);setSelected([])};
+ const executeCancel=async()=>{if(busy||!cancelPreview?.result||!cancelReason.trim()||!cancelReview)return;setBusy(true);try{
+  await commit(invoice.id,cancelRequest);endCancel();setScreen("history");setMessage("أُلغي المحدد وحُفظت التسوية المالية والمخزنية وسجل الإلغاء.");
+ }catch(e){setMessage(e instanceof Error?e.message:"تعذر الإلغاء.");setCancelReview(false)}finally{setBusy(false)}};
  if(group)filtered.sort((a,b)=>title[a.kind].localeCompare(title[b.kind],"ar"));
  const print=async(rows:{batch:MovementBatch;step:MovementResult}[],kind:"print"|"pdf",single=false)=>{
-   if(!single&&!filtered.length)return;
+   if(!single&&(!filtered.length||showCancelled))return;
    const d:Doc=invoiceMovementDocument(invoice,rows,single,base);
    if(!single){
      d.rows=movementHistoryRows(filtered);
@@ -103,6 +120,15 @@ export default function InvoiceMovementsWorkspace({invoice,customers,products,se
    // descriptive names more breathing room than the numeric columns.
    const reportDesign={...design,blocks:design.blocks.map(b=>single&&b.type==="table"&&!Object.keys(b.columns).length?{...b,columns:{"2":{...column(),width:2.2,align:"right"},"1":{...column(),width:1.3},"0":{...column(),width:1.2}}}:b)};
    try{await output(reportDesign,d,template?invoicePrintSettings(template,settings):settings,kind)}catch(e){setMessage(String(e))}
+ };
+ const printCancellation=async(r:InvoiceHistoryEntry,kind:"print"|"pdf")=>{
+  const c=r.cancelled;if(!c)return;
+  const lines=r.lines?.length?r.lines.map(l=>[l.name,l.quantity??"—",l.delta]):[[r.name,r.detail?.step?Math.abs(r.detail.step.quantityAfter-r.detail.step.quantityBefore):"—",r.delta]];
+  const d:Doc={id:c.id+"-"+r.id,title:"إثبات إلغاء حركة",label:invoice.customerName+" · "+title[r.kind],reference:r.id,party:invoice.customerName,date:c.at,headers:["الصنف / البيان","الكمية","قيمة الحركة الأصلية"],rows:lines,
+   totals:[["فرق الإلغاء",c.delta],...(c.before!=null?[["قيمة الفاتورة قبل الإلغاء",c.before],["قيمتها بعد الإلغاء",c.after!],["المسدّد الفعلي",c.paid!],["المتبقي بعد الإلغاء",c.remaining!]] as [string,number][]:[])],
+   fields:{"رقم الفاتورة الأصلية":invoice.invoiceNumber,"رقم الحركة":r.id,"سبب الحركة":c.reason,"نوع الحركة":"ملغاة · "+title[r.kind]},
+   note:"الحركة الأصلية مسجلة بتاريخ "+r.at.slice(0,10)+" · السبب: "+c.reason+" · المخزون: "+(c.stock.map(x=>x.name+" "+signed(x.quantity)).join("، ")||"لا تغيير")};
+  try{await output(movementTemplate?.design??preset("statement"),d,movementTemplate?invoicePrintSettings(movementTemplate,settings):settings,kind)}catch(e){setMessage(String(e))}
  };
  const printable=filtered.flatMap(r=>r.detail?[r.detail]:[]);
  const selectedSet=new Set(rowId?[rowId]:[]);
@@ -118,18 +144,33 @@ export default function InvoiceMovementsWorkspace({invoice,customers,products,se
    <section className="grid grid-cols-2 sm:grid-cols-4 gap-2 rounded-2xl border border-blue-200 bg-blue-50 p-3">{[["قيمة الفاتورة الحالية",base.sales],["المسدّد",base.paid],["المتبقي",base.remaining],["رصيد لصالح العميل",Math.max(0,base.paid-base.sales)]].map(([label,value])=><div key={label} className="rounded-xl bg-white p-3"><p className="text-xs text-slate-500">{label}</p><b>{number(Number(value))}</b></div>)}</section>
    {saved&&<button className={neutral} onClick={()=>{if(saved.expected!==movementVersion(invoice)){setMessage("تغيرت الفاتورة. ابدأ مسودة جديدة بعد مراجعة الحركات السابقة.");return}setDraft(saved);setScreen("create");resetForm()}}>استعادة المسودة</button>}
    {invoice.salesReturnBase&&<p className="text-sm text-slate-600">قبل أول حركة · {number(invoice.salesReturnBase.total)} {settings.currency}</p>}
-   <section className={panel}><div className="flex flex-wrap items-center justify-between gap-2"><h3 className="font-bold"><History className="inline ml-1" size={17}/>سجل الحركات</h3><div className="flex gap-1"><button className={neutral} disabled={!filtered.length} onClick={()=>void print(printable,"print")}>طباعة الكشف</button><button className={neutral} disabled={!filtered.length} onClick={()=>void print(printable,"pdf")}>PDF</button></div></div>
-   <div className="flex flex-wrap gap-2"><select className={field+" max-w-52"} value={filter} onChange={e=>setFilter(e.target.value as typeof filter)}><option value="all">جميع الأنواع</option>{Object.entries(title).map(([k,v])=><option key={k} value={k}>{v}</option>)}</select><button className={neutral} onClick={()=>setGroup(!group)}>{group?"حسب النوع":"حسب التاريخ"}</button></div>
+   <section className={panel}><div className="flex flex-wrap items-center justify-between gap-2"><h3 className="font-bold"><History className="inline ml-1" size={17}/>سجل الحركات</h3><div className="flex gap-1"><button className={neutral} disabled={!filtered.length||showCancelled} onClick={()=>void print(printable,"print")}>طباعة الكشف</button><button className={neutral} disabled={!filtered.length||showCancelled} onClick={()=>void print(printable,"pdf")}>PDF</button></div></div>
+   <div className="flex rounded-xl border bg-slate-50 p-1 gap-1">
+   <button className={"flex-1 rounded-lg p-2 text-sm font-bold "+(!showCancelled?"bg-white text-blue-800 shadow-sm":"text-slate-600")} disabled={busy} onClick={()=>{setShowCancelled(false);endCancel()}}>الحركات المعتمدة</button>
+   <button className={"flex-1 rounded-lg p-2 text-sm font-bold "+(showCancelled?"bg-white text-blue-800 shadow-sm":"text-slate-600")} disabled={busy} onClick={()=>{setShowCancelled(true);endCancel()}}>الحركات الملغاة ({records.filter(r=>r.cancelled).length})</button></div>
+   <div className="flex flex-wrap gap-2"><select className={field+" max-w-52"} value={filter} disabled={cancelPanel||busy} onChange={e=>{setFilter(e.target.value as typeof filter);setSelected([])}}><option value="all">جميع الأنواع</option>{Object.entries(title).map(([k,v])=><option key={k} value={k}>{v}</option>)}</select><button className={neutral} onClick={()=>setGroup(!group)}>{group?"حسب النوع":"حسب التاريخ"}</button></div>
+   {!showCancelled&&selectable.length>0&&<div className="flex items-center justify-between flex-wrap gap-2 rounded-xl border border-slate-200 bg-slate-50 p-2 text-sm"><label className="flex items-center gap-2 font-bold"><input aria-label="تحديد كل الحركات المعروضة" type="checkbox" checked={selectable.every(r=>selected.includes(r.id))} disabled={cancelPanel||busy} onChange={e=>setSelected(e.target.checked?selectable.map(r=>r.id):[])}/> تحديد الكل</label><span className="text-xs text-slate-500">المحدد {selected.length} من {selectable.length}</span><button disabled={!selected.length||cancelPanel||busy} className="rounded-lg border border-rose-200 bg-white px-3 py-2 text-rose-700 font-bold disabled:opacity-40" onClick={beginCancel}>إلغاء المحدد</button></div>}
+   {cancelPanel&&<div className="rounded-2xl border border-amber-300 bg-amber-50 p-3 space-y-3" role="region" aria-label="مراجعة إلغاء الحركات">
+    <h3 className="font-bold text-amber-950">مراجعة إلغاء {selected.length} حركة</h3>
+    <ul className="text-sm bg-white rounded-xl p-2 space-y-1">{records.filter(r=>selected.includes(r.id)).map(r=><li key={r.id}>{title[r.kind]} {order.get(r.id)} · {r.name} · {signed(r.delta)}</li>)}</ul>
+    <p className="text-xs text-amber-900">الإلغاء خاص بخطأ التسجيل، وليس ترجيعاً جديداً من العميل. تأكد أن التسديدات الفعلية وحركة البضاعة صحيحة.</p>
+    {cancelPreview?.error?<p role="alert" className="rounded-xl bg-rose-50 border border-rose-200 p-3 text-sm text-rose-800">{cancelPreview.error}</p>:cancelBalance&&<><div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-sm">{[["قيمة الفاتورة قبل",base.sales],["بعد الإلغاء",cancelBalance.sales],["المسدد (ثابت)",cancelBalance.paid],["المتبقي قبل",base.remaining],["المتبقي بعد",cancelBalance.remaining],["رصيد العميل بعد",Math.max(0,cancelBalance.paid-cancelBalance.sales)]].map(([label,value])=><div className="rounded-xl bg-white p-2" key={label}><p className="text-xs text-slate-500">{label}</p><b>{number(Number(value))}</b></div>)}</div><div className="bg-white rounded-xl p-2 text-xs"><b>تغيّر المخزون</b>{cancelPreview?.result?.products.length?cancelPreview.result.products.map(p=><p key={p.id}>{p.name}: {signed(p.quantity-(products.find(x=>x.id===p.id)?.quantity||0))}</p>):<p>لا تغيير في الكمية المخزنية.</p>}</div></>}
+    <label className="block text-xs font-bold">سبب الإلغاء<input className={field} value={cancelReason} disabled={busy||cancelReview} onChange={e=>setCancelReason(e.target.value)} placeholder="مثلاً: تسجيل مكرر بالخطأ"/></label>
+    {cancelReview&&<p className="text-xs font-bold text-rose-800">سيتم إلغاء الحركات المحددة فقط وتوثيق الإلغاء. راجعت أن العملية سُجّلت بالخطأ.</p>}
+    <div className="flex flex-wrap gap-2"><button className={neutral} disabled={busy} onClick={endCancel}>رجوع</button>{cancelReview?<button className="rounded-xl bg-rose-700 px-4 py-2 text-white font-bold disabled:opacity-40" disabled={busy||!cancelPreview?.result} onClick={()=>void executeCancel()}>{busy?"جارٍ الحفظ":"تأكيد الإلغاء"}</button>:<button className={primary} disabled={!cancelPreview?.result||!cancelReason.trim()||busy} onClick={()=>setCancelReview(true)}>مراجعة وتأكيد</button>}</div>
+   </div>}
    <div className="divide-y">{filtered.map(r=>
      <article key={r.id} className="py-3 text-sm">
        <div className="flex justify-between gap-2">
-         <b>{title[r.kind]}</b><b dir="ltr" className={color(r.delta)}>{signed(r.delta)}</b>
+         <div className="flex items-center gap-2">{!showCancelled&&r.canCancel&&<input type="checkbox" aria-label={"تحديد "+title[r.kind]+" "+r.name} disabled={cancelPanel||busy} checked={selected.includes(r.id)} onChange={e=>setSelected(s=>e.target.checked?[...s,r.id]:s.filter(id=>id!==r.id))}/>}<b>{title[r.kind]} {order.get(r.id)}</b>{r.cancelled&&<span className="rounded-full bg-rose-100 px-2 text-xs text-rose-800">ملغاة</span>}</div><b dir="ltr" className={color(r.delta)}>{signed(r.delta)}</b>
        </div>
        {r.lines?.length?<ul className="my-1 divide-y divide-slate-100 rounded-lg bg-slate-50 px-2">{r.lines.map((l,i)=><li key={i} className="flex items-center justify-between gap-2 py-1.5"><span className="min-w-0 break-words">{l.name}{l.quantity!=null?" × "+l.quantity:""}</span><span className="shrink-0 text-xs" dir="ltr">{signed(l.delta)}</span></li>)}</ul>:<p className="my-1 break-words">{r.name}</p>}
+       {r.reason&&<p className="mt-1 text-xs text-slate-600 break-words">{r.reason}</p>}
+       {r.cancelled&&<div className="rounded-lg bg-rose-50 p-2 text-xs text-rose-900">أُلغي في {r.cancelled.at.slice(0,10)} · السبب: {r.cancelled.reason}<br/>فرق الإلغاء: {signed(r.cancelled.delta)}<div className="mt-2 flex gap-2"><button className={neutral} onClick={()=>void printCancellation(r,"print")}>طباعة إثبات الإلغاء</button><button className={neutral} onClick={()=>void printCancellation(r,"pdf")}>PDF</button></div></div>}
        <div className="flex justify-between items-center gap-2 text-xs text-slate-500">
          <time>{r.at.slice(0,10)}</time>
          {r.detail?<button className="p-2 text-blue-700 font-bold" onClick={()=>{setDetail(r.detail!);setScreen("detail");setMessage("")}}>عرض التفاصيل</button>:
-           <button className="p-2 text-blue-700 font-bold" onClick={()=>openReturns(r.id)}>عرض المستند</button>}
+           !r.cancelled?<button className="p-2 text-blue-700 font-bold" onClick={()=>openReturns(r.id)}>عرض المستند</button>:<span>محفوظ في سجل الإلغاء</span> }
        </div>
      </article>)}
      {!filtered.length&&<p className="p-6 text-center text-sm text-slate-500">لا توجد حركات مطابقة.</p>}
@@ -162,6 +203,6 @@ export default function InvoiceMovementsWorkspace({invoice,customers,products,se
    {review&&<div className="rounded-xl border border-amber-300 bg-white p-3 space-y-2"><b>هل اعتمدت استلام وتسليم البضاعة والتسوية المعروضة؟</b><p className="text-xs text-slate-600">سيُحفظ كل بند كسجل مستقل في عملية واحدة.</p><button className={primary} disabled={busy} onClick={()=>void approve()}><Check className="inline ml-1" size={16}/> {busy?"جارٍ الحفظ":"تأكيد الاعتماد"}</button> <button className={neutral} onClick={()=>setReview(false)} disabled={busy}>رجوع</button></div>}
    </section>
   </>}
-  {screen==="detail"&&detail&&<section className={panel}><button className={neutral} onClick={()=>{setScreen("history");setDetail(null)}}>رجوع للسجل</button><h3 className="text-lg font-bold">{detail.step?title[detail.step.kind]:detail.batch.steps.length>1?"مجموعة حركات":"حركة الفاتورة"}</h3><p className="text-xs text-slate-500">{detail.step?.id||detail.batch.id} · {detail.batch.at.slice(0,10)} · {detail.batch.reason}</p>{(detail.step?[detail.step]:detail.batch.steps).map(r=><div className="rounded-xl border p-3 space-y-2" key={r.id}><b>{title[r.kind]} · {r.name}</b><div className="grid grid-cols-2 gap-2 text-sm"><p>الكمية قبل: {number(r.quantityBefore)}</p><p>الكمية بعد: {number(r.quantityAfter)}</p><p>السعر قبل: {number(r.unitPriceBefore)}</p><p>السعر بعد: {number(r.unitPriceAfter)}</p><p>قيمة الفاتورة قبل: {number(r.before)}</p><p>بعد: {number(r.after)}</p><p>فرق المبلغ: {signed(r.delta)}</p><p>المسدد: {number(r.paid)}</p><p>دخول المخزون: {number(r.stockIn)}</p><p>خروج المخزون: {number(r.stockOut)}</p></div>{r.returnId&&<button className={neutral} onClick={()=>openReturns(r.returnId)}>المستند المرتبط</button>} <button className={neutral} onClick={()=>void print([{batch:detail.batch,step:r}],"print",true)}>طباعة المستند</button> <button className={neutral} onClick={()=>void print([{batch:detail.batch,step:r}],"pdf",true)}>تنزيل PDF</button></div>)}<p className="text-sm">القيمة بعد المجموعة {number(detail.batch.after)} · المتبقي {number(detail.batch.remaining)} · الرصيد {number(detail.batch.credit)}</p></section>}
+  {screen==="detail"&&detail&&<section className={panel}><button className={neutral} onClick={()=>{setScreen("history");setDetail(null)}}>رجوع للسجل</button><h3 className="text-lg font-bold">{detail.step?title[detail.step.kind]:detail.batch.steps.length>1?"مجموعة حركات":"حركة الفاتورة"}</h3><p className="text-xs text-slate-500">{detail.step?.id||detail.batch.id} · {detail.batch.at.slice(0,10)} · {detail.batch.reason}</p>{(detail.step?[detail.step]:detail.batch.steps).map(r=><div className="rounded-xl border p-3 space-y-2" key={r.id}><b>{title[r.kind]} · {r.name}{r.cancelled?" · ملغاة":""}</b>{r.cancelled&&<p className="rounded-lg bg-rose-50 p-2 text-xs">سبب الإلغاء: {r.cancelled.reason} · {r.cancelled.at.slice(0,10)}</p>}<div className="grid grid-cols-2 gap-2 text-sm"><p>الكمية قبل: {number(r.quantityBefore)}</p><p>الكمية بعد: {number(r.quantityAfter)}</p><p>السعر قبل: {number(r.unitPriceBefore)}</p><p>السعر بعد: {number(r.unitPriceAfter)}</p><p>قيمة الفاتورة قبل: {number(r.before)}</p><p>بعد: {number(r.after)}</p><p>فرق المبلغ: {signed(r.delta)}</p><p>المسدد: {number(r.paid)}</p><p>دخول المخزون: {number(r.stockIn)}</p><p>خروج المخزون: {number(r.stockOut)}</p></div>{r.returnId&&!r.cancelled&&<button className={neutral} onClick={()=>openReturns(r.returnId)}>المستند المرتبط</button>} <button className={neutral} onClick={()=>void print([{batch:detail.batch,step:r}],"print",true)}>طباعة المستند</button> <button className={neutral} onClick={()=>void print([{batch:detail.batch,step:r}],"pdf",true)}>تنزيل PDF</button></div>)}<p className="text-sm">القيمة بعد المجموعة {number(detail.batch.after)} · المتبقي {number(detail.batch.remaining)} · الرصيد {number(detail.batch.credit)}</p></section>}
  </div>
 }

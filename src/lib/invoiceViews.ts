@@ -55,7 +55,7 @@ export function originalInvoice(i:Invoice):Invoice|undefined {
 }
 
 export type HistoryLine={name:string;quantity?:number;quantityBefore?:number;quantityAfter?:number;unitPrice?:number;discount?:number;financialOnly?:boolean;delta:number};
-export type InvoiceHistoryEntry={id:string;at:string;kind:"return"|"credit"|"add"|"increase"|"price";name:string;delta:number;reason:string;lines?:HistoryLine[];detail?:{batch:import("./invoiceMovements").MovementBatch;step:import("./invoiceMovements").MovementResult}};
+export type InvoiceHistoryEntry={id:string;at:string;kind:"return"|"credit"|"add"|"increase"|"price";name:string;delta:number;reason:string;cancelled?:import("./movementCancellation").MovementCancellation;canCancel?:boolean;lines?:HistoryLine[];detail?:{batch:import("./invoiceMovements").MovementBatch;step:import("./invoiceMovements").MovementResult}};
 
 // Older structured returns predate per-line snapshots. Reconstruct only the
 // prefix that can be reconciled with the preserved sale and the next known
@@ -103,16 +103,16 @@ export function invoiceHistory(i:Invoice,legacy:LegacyReturn[]=[]):InvoiceHistor
   const reconstructed=reconstructReturnQuantities(i,legacy);
   const steps=(i.invoiceMovements||[]).flatMap(batch=>batch.steps.map(step=>{
     if(step.returnId)seen.add(step.returnId);
-    const linkedRecord=step.kind==="return"?(i.salesReturns||[]).find(r=>r.id===step.returnId):undefined;
-    return {id:step.id,at:batch.at,kind:step.kind,name:step.name,delta:step.delta,reason:batch.reason,detail:{batch,step},
+    const linkedRecord=step.kind==="return"?(step.cancelled?.archivedReturn||(i.salesReturns||[]).find(r=>r.id===step.returnId)):undefined;
+    return {id:step.id,at:batch.at,kind:step.kind,name:step.name,delta:step.delta,reason:batch.reason,canCancel:!step.cancelled,cancelled:step.cancelled,detail:{batch,step},
       ...(linkedRecord?{lines:linkedRecord.lines.map(l=>({name:l.name,quantity:l.quantity,quantityBefore:step.quantityBefore,quantityAfter:step.quantityAfter,unitPrice:l.originalUnitPrice,discount:l.discount,delta:-l.amount}))}:{})};
   }));
   const others:InvoiceHistoryEntry[]=[];
-  for(const r of i.salesReturns||[]){
+  for(const r of [...(i.salesReturns||[]),...(i.invoiceMovements||[]).flatMap(b=>b.archivedReturn&&b.cancelled?[b.archivedReturn]:[])]){
     if(seen.has(r.id))continue;
     seen.add(r.id);
     others.push({id:r.id,at:r.at,kind:r.kind==="credit-note"||r.lines.every(l=>l.disposition==="credit-only")?"credit":"return",
-      name:r.reason||"ترجيع بضاعة",lines:r.lines.map(l=>({name:l.name,quantity:l.quantity,unitPrice:l.originalUnitPrice,discount:l.discount,financialOnly:l.disposition==="credit-only",
+      name:r.reason||"ترجيع بضاعة",canCancel:!(i.invoiceMovements||[]).some(b=>b.archivedReturn?.id===r.id&&b.cancelled),cancelled:(i.invoiceMovements||[]).find(b=>b.archivedReturn?.id===r.id)?.cancelled,lines:r.lines.map(l=>({name:l.name,quantity:l.quantity,unitPrice:l.originalUnitPrice,discount:l.discount,financialOnly:l.disposition==="credit-only",
       ...(l.disposition==="credit-only"?{}:l.quantityBefore!=null&&l.quantityAfter!=null?{quantityBefore:l.quantityBefore,quantityAfter:l.quantityAfter}:reconstructed.get(r.id+"|"+l.lineId)),delta:-l.amount})),delta:-r.amount,reason:r.reason});
   }
   for(const r of legacy){

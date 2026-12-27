@@ -1,3 +1,4 @@
+import {captureMovementRollback,type MovementRollback} from "./movementCancellation";
 import type {Stamp} from "./pos";
 import {allocateReturnAgainstInstallments} from "./returnInstallments";
 import type { AccountingInvoiceExtras, AccountingSheetRow, Customer, Invoice, InvoiceItem, Product, ProductStockMovement } from "../types";
@@ -11,6 +12,7 @@ export type SalesReturnRequest = {
   id: string; at: string; reason: string; lines: ReturnLineInput[];
   refundAmount: number; method: string; expected: string; creditOnlyAmount?: number; posStamp?: Stamp;
   printSnapshot?: InvoicePrintSnapshot | null;
+  captureRollback?:boolean;
 };
 export type SalesReturnLine = ReturnLineInput & {
   productId: string; name: string; originalUnitPrice: number; unitCost?: number;
@@ -22,7 +24,7 @@ export type SalesReturnRecord = {
   at: string; reason: string; lines: SalesReturnLine[];
   amount: number; gross: number; discount: number; before: number; debtApplied: number;
   after: number; refundAmount: number; creditAmount: number; method: string;
-  requestKey: string; protectedReceiptIds?:string[]; posStamp?: Stamp; installmentAllocations?: {installmentId:string;amount:number}[]; creditSettlements?: ReturnCreditSettlement[]; printSnapshot?: InvoicePrintSnapshot | null;
+  requestKey: string; rollback?:MovementRollback; protectedReceiptIds?:string[]; posStamp?: Stamp; installmentAllocations?: {installmentId:string;amount:number}[]; creditSettlements?: ReturnCreditSettlement[]; printSnapshot?: InvoicePrintSnapshot | null;
 };
 export type ReturnBase = { capturedAt: string; items: InvoiceItem[]; total: number; paid: number; invoiceExtras?:Invoice["invoiceExtras"]; installments?:Invoice["installments"] };
 
@@ -56,7 +58,7 @@ export function returnUnavailable(invoice: Invoice,financialOnly=false,allowPos=
   return "";
 }
 export function returnVersion(invoice: Invoice): string {
-  return JSON.stringify({ id: invoice.id, items: invoice.items, extras: invoice.invoiceExtras, installments: invoice.installments, records: (invoice.salesReturns || []).map(r=>[r.id,(r.creditSettlements||[]).map(e=>e.id)]), movements:(invoice.invoiceMovements||[]).map(b=>b.id) }, (_key,value)=>value&&typeof value==="object"&&!Array.isArray(value)?Object.fromEntries(Object.keys(value).sort().filter(k=>value[k]!=null).map(k=>[k,value[k]])):value);
+  return JSON.stringify({ id: invoice.id, items: invoice.items, extras: invoice.invoiceExtras, installments: invoice.installments, records: (invoice.salesReturns || []).map(r=>[r.id,(r.creditSettlements||[]).map(e=>e.id)]), movements:(invoice.invoiceMovements||[]).map(b=>[b.id,b.cancelled?.id,b.steps.filter(s=>s.cancelled).map(s=>[s.id,s.cancelled?.id])]) }, (_key,value)=>value&&typeof value==="object"&&!Array.isArray(value)?Object.fromEntries(Object.keys(value).sort().filter(k=>value[k]!=null).map(k=>[k,value[k]])):value);
 }
 export function hasIncomingInvoiceReference(invoiceId:string,invoices:Invoice[],customer?:Customer):boolean{
  const key="statement:"+invoiceId;
@@ -230,6 +232,9 @@ export function applySalesReturn(invoice: Invoice, products: Product[], request:
     const received:ProductStockMovement={...base,id:request.id+"-"+l.lineId+"-in",type:"return",quantity:l.quantity,note:"مرتجع "+invoice.invoiceNumber+" · "+reason};
     const moves:ProductStockMovement[]=l.disposition==="damaged"?[{...base,id:request.id+"-"+l.lineId+"-damaged",type:"damaged",quantity:-l.quantity,note:"إتلاف مرتجع "+invoice.invoiceNumber},received]:[received];
     updates.set(product.id,{...product,quantity:Math.round((product.quantity+(l.disposition==="restock"?l.quantity:0))*1e8)/1e8,stockMovements:[...moves,...(product.stockMovements||[])].slice(0,250)});
+  }
+  if(request.captureRollback!==false&&!request.posStamp){
+    record.rollback={...captureMovementRollback(invoice,updated),returns:[]};
   }
   return {invoice:updated,products:[...updates.values()],record,duplicate:false};
 }

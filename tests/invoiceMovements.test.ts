@@ -200,3 +200,127 @@ test("grouped document paginates item details, prints heading and subtotal only 
  assert.equal(boxes.filter(b=>b.lines.join(" ")==="صافي الحركات").length,1);
  assert.ok(pages.every(p=>p.boxes.every(b=>b.y+b.h<=p.height+.01)));
 });
+
+function cancelReq(i:Invoice,ids:string[],id="cancel-1"):MovementRequest{return {id,at:"2026-12-27T10:00:00Z",reason:"تسجيل خاطئ",expected:movementVersion(i),steps:[],cancelIds:ids}}
+function mergeProducts(p:Product[],changed:Product[]){return p.map(x=>changed.find(y=>y.id===x.id)||x)}
+function historyActive(i:Invoice){return invoiceHistory(i).filter(r=>!r.cancelled)}
+for(const mode of ["native","embedded"] as const){
+ test(mode+" cancel one independent movement and all remaining, preserving original receipts",()=>{
+  const i=mode==="native"?native():embedded().i;
+  const r=applyInvoiceMovements(i,products,req(i,combined.slice(0,3)));
+  const p=mergeProducts(products,r.products);
+  const canceled=applyInvoiceMovements(r.invoice,p,cancelReq(r.invoice,["m-a"]));
+  assert.equal(canceled.invoice.grandTotal,130000);
+  assert.equal(canceled.invoice.paidAmount,60000);
+  assert.equal(canceled.products.find(x=>x.id==="shelf")?.quantity,10);
+  assert.equal(historyActive(canceled.invoice).length,2);
+  assert.equal(invoiceHistory(canceled.invoice).find(x=>x.id==="m-a")?.cancelled?.reason,"تسجيل خاطئ");
+  assert.equal(canceled.invoice.salesReturnBase?.total,100000);
+  const rest=applyInvoiceMovements(canceled.invoice,mergeProducts(p,canceled.products),cancelReq(canceled.invoice,["m-b","m-c"],"cancel-2"));
+  assert.equal(rest.invoice.grandTotal,100000);assert.equal(rest.invoice.paidAmount,60000);
+  assert.equal(rest.invoice.remainingAmount,40000);assert.equal(historyActive(rest.invoice).length,0);
+  assert.equal(rest.invoice.salesReturns?.length,0);
+  assert.equal(rest.products.find(x=>x.id==="chair")?.quantity,10);
+  assert.equal(rest.products.find(x=>x.id==="lamp")?.quantity,10);
+  assert.equal(applyInvoiceMovements(rest.invoice,[],cancelReq(canceled.invoice,["m-b","m-c"],"cancel-2")).duplicate,true);
+ });
+ test(mode+" cancel price with refund-free credit and retain previous real money",()=>{
+  const i=mode==="native"?native(100000):embedded(100000).i;
+  const r=applyInvoiceMovements(i,products,req(i,[{id:"d",kind:"price",lineId:"l1",unitPrice:8000,discount:0}]));
+  assert.equal(r.batch.credit,8000);
+  const x=applyInvoiceMovements(r.invoice,products,cancelReq(r.invoice,["m-d"]));
+  assert.equal(x.invoice.grandTotal,100000);assert.equal(x.invoice.paidAmount,100000);assert.equal(x.invoice.salesReturns?.length,0);
+ });
+ test(mode+" reverse compound exchange after full payment, and refuse if actual refund sent",()=>{
+  const i=mode==="native"?native(100000):embedded(100000).i;
+  const steps:MovementStep[]=[{id:"r",kind:"return",lineId:"c1",quantity:1,disposition:"restock"},{id:"a",kind:"add",productId:"shelf",quantity:1,unitPrice:12000,discount:0}];
+  const r=applyInvoiceMovements(i,products,req(i,steps));
+  assert.throws(()=>applyInvoiceMovements(r.invoice,mergeProducts(products,r.products),cancelReq(r.invoice,["m-r"])),/مرتبط/);
+  const back=applyInvoiceMovements(r.invoice,mergeProducts(products,r.products),cancelReq(r.invoice,["m-r","m-a"]));
+  assert.equal(back.invoice.grandTotal,100000);assert.equal(back.invoice.paidAmount,100000);
+  const refunded=applyInvoiceMovements(i,products,req(i,steps,{refundAmount:3000,refundMethod:"نقدي"}));
+  assert.throws(()=>applyInvoiceMovements(refunded.invoice,mergeProducts(products,refunded.products),cancelReq(refunded.invoice,["m-r","m-a"])),/رد مبلغ/);
+ });
+}
+test("separate returns on same embedded item can cancel first without removing second",()=>{
+ const i=embedded(0).i;
+ const a=applySalesReturn(i,products,{id:"r1",at,expected:returnVersion(i),reason:"first",lines:[{lineId:"c1",quantity:1,disposition:"restock"}],refundAmount:0,method:""});
+ const p=mergeProducts(products,a.products);
+ const b=applySalesReturn(a.invoice,p,{id:"r2",at:"2026-12-26T13:00:00Z",expected:returnVersion(a.invoice),reason:"second",lines:[{lineId:"c1",quantity:1,disposition:"restock"}],refundAmount:0,method:""});
+ const x=applyInvoiceMovements(b.invoice,mergeProducts(p,b.products),cancelReq(b.invoice,["r1"]));
+ assert.equal(x.invoice.grandTotal,80000);assert.equal(x.invoice.salesReturns?.length,1);assert.equal(x.invoice.salesReturns?.[0].id,"r2");
+ assert.equal(liveMovementRows(x.invoice).find(r=>r.id==="c1")?.quantity,2);
+ assert.equal(x.products.find(p=>p.id==="chair")?.quantity,11);
+ assert.equal(historyActive(x.invoice).length,1);assert.equal(invoiceHistory(x.invoice).find(r=>r.id==="r1")?.cancelled?.reason,"تسجيل خاطئ");
+});
+test("older added or increased goods without snapshot can cancel verified row",()=>{
+ const i=embedded(0).i;
+ const r=applyInvoiceMovements(i,products,req(i,combined.slice(0,2)));
+ const old={...r.invoice,invoiceMovements:r.invoice.invoiceMovements!.map(b=>({...b,steps:b.steps.map(({rollback,...s})=>s)}))};
+ const x=applyInvoiceMovements(old,mergeProducts(products,r.products),cancelReq(old,["m-a","m-b"]));
+ assert.equal(x.invoice.grandTotal,100000);assert.equal(historyActive(x.invoice).length,0);
+});
+test("cancellation rejects stock shortage, stale and duplicate changed request",()=>{
+ const i=embedded(0).i,r=applyInvoiceMovements(i,products,req(i,[combined[2]]));
+ const p=mergeProducts(products,r.products);
+ assert.throws(()=>applyInvoiceMovements(r.invoice,p.map(x=>x.id==="lamp"?{...x,quantity:0}:x),cancelReq(r.invoice,["m-c"])),/المخزون/);
+ assert.throws(()=>applyInvoiceMovements(r.invoice,p,{...cancelReq(r.invoice,["m-c"]),expected:"stale"}),/تغيرت/);
+ const x=applyInvoiceMovements(r.invoice,p,cancelReq(r.invoice,["m-c"]));
+ assert.throws(()=>applyInvoiceMovements(x.invoice,p,{...cancelReq(x.invoice,["m-c"]),reason:"different"}),/رقم الإلغاء/);
+});
+test("embedded Firestore null roundtrip and reload of cancellation",()=>{
+ const {c,i}=embedded();
+ const r=applyInvoiceMovements(i,products,req(i,combined.slice(0,3)));
+ const json=JSON.parse(JSON.stringify(writeEmbeddedReturnInvoice(c,r.invoice),(_,v)=>v===undefined?null:v)) as Customer;
+ const fresh=embeddedReturnInvoice(json,json.accountingSheets![0]);
+ const x=applyInvoiceMovements(fresh,mergeProducts(products,r.products),cancelReq(fresh,["m-a","m-b","m-c"]));
+ const saved=writeEmbeddedReturnInvoice(json,x.invoice),reload=embeddedReturnInvoice(saved,saved.accountingSheets![0]);
+ assert.equal(getInvoiceLedgerTotals(reload).sales,100000);assert.equal(historyActive(reload).length,0);
+});
+test("cancel native standalone current and provable legacy return",()=>{
+ const i=native(0),r=applySalesReturn(i,products,{id:"standalone",at,reason:"wrong",lines:[{lineId:"c1",quantity:3,disposition:"restock"}],refundAmount:0,method:"",expected:returnVersion(i)});
+ for(const source of [r.invoice,{...r.invoice,salesReturns:r.invoice.salesReturns!.map(({rollback,...x})=>x)}]){
+  const x=applyInvoiceMovements(source,mergeProducts(products,r.products),cancelReq(source,["standalone"]));
+  assert.equal(x.invoice.grandTotal,100000);assert.equal(x.invoice.items.find(r=>r.id==="c1")?.quantity,3);
+  assert.equal(x.products.find(p=>p.id==="chair")?.quantity,10);
+  assert.equal(x.invoice.salesReturns?.length,0);
+ }
+});
+test("cancel a new installment movement without modifying paid installments",()=>{
+ const i=native(60000);
+ i.installments=[{id:"paid",amount:60000,paidAmount:60000,dueDate:"2026-12-01",status:"paid"},{id:"due",amount:40000,paidAmount:0,dueDate:"2027-01-01",status:"due"}];
+ const r=applyInvoiceMovements(i,products,req(i,[combined[2]]));
+ const x=applyInvoiceMovements(r.invoice,mergeProducts(products,r.products),cancelReq(r.invoice,["m-c"]));
+ assert.equal(x.invoice.remainingAmount,40000);assert.deepEqual(x.invoice.installments,i.installments);
+});
+test("cannot cancel addition with later return assigned to its lot",()=>{
+ const i=embedded(0).i,a=applyInvoiceMovements(i,products,req(i,[combined[0]]));
+ const p=mergeProducts(products,a.products),b=applyInvoiceMovements(a.invoice,p,req(a.invoice,[{id:"r",kind:"return",lineId:"m-a",quantity:1,disposition:"restock"}],{id:"next"}));
+ assert.throws(()=>applyInvoiceMovements(b.invoice,mergeProducts(p,b.products),cancelReq(b.invoice,["m-a"])),/لاحقة|مرتبطة|سالبة/);
+ const x=applyInvoiceMovements(b.invoice,mergeProducts(p,b.products),cancelReq(b.invoice,["m-a","next-r"]));
+ assert.equal(x.invoice.grandTotal,100000);
+});
+test("cancel full paid movement after additional customer payment requiring new credit blocks instead of losing actual money",()=>{
+ const i=embedded(100000).i,a=applyInvoiceMovements(i,products,req(i,[combined[0]]));
+ const withPayment={...a.invoice,invoiceExtras:{...a.invoice.invoiceExtras,installmentPayments:[...a.invoice.invoiceExtras!.installmentPayments!,{id:"new",amount:12000,date:"2026-12-27",method:"نقدي"}]}};
+ assert.throws(()=>applyInvoiceMovements(withPayment,mergeProducts(products,a.products),cancelReq(withPayment,["m-a"])),/رصيد للعميل/);
+});
+test("cancel offsetting selected stock movements atomically even if intermediate stock would be negative",()=>{
+ const i=embedded(0).i,a=applyInvoiceMovements(i,products,req(i,[combined[0]]));
+ const p=mergeProducts(products,a.products),b=applyInvoiceMovements(a.invoice,p,req(a.invoice,[{id:"r",kind:"return",lineId:"m-a",quantity:1,disposition:"restock"}],{id:"next"}));
+ const p2=mergeProducts(p,b.products).map(x=>x.id==="shelf"?{...x,quantity:0}:x);
+ assert.throws(()=>applyInvoiceMovements(b.invoice,p2,cancelReq(b.invoice,["next-r"])),/المخزون/);
+ const x=applyInvoiceMovements(b.invoice,p2,cancelReq(b.invoice,["m-a","next-r"]));
+ assert.equal(x.products.find(x=>x.id==="shelf")?.quantity,0);
+ assert.equal(x.invoice.grandTotal,100000);
+});
+test("native ledger projection keeps later return after cancellation of earlier independent price credit",()=>{
+ const i={...native(0),invoiceExtras:{status:"saved" as const,settlementMode:"free" as const,installmentPayments:[]}};
+ const a=applyInvoiceMovements(i,products,req(i,[{id:"price",kind:"price",lineId:"l1",unitPrice:8000,discount:0}]));
+ const b=applyInvoiceMovements(a.invoice,products,req(a.invoice,[{id:"return",kind:"return",lineId:"c1",quantity:1,disposition:"restock"}],{id:"next"}));
+ assert.equal(b.invoice.salesReturnProjectionStart,1);
+ const x=applyInvoiceMovements(b.invoice,mergeProducts(products,b.products),cancelReq(b.invoice,["m-price"]));
+ assert.equal(x.invoice.salesReturnProjectionStart,0);
+ assert.equal(liveMovementRows(x.invoice).find(r=>r.id==="c1")?.quantity,2);
+ assert.equal(x.invoice.grandTotal,80000);
+});

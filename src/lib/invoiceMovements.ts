@@ -1,3 +1,4 @@
+import {captureMovementRollback,applyMovementCancellation,type MovementRollback,type MovementCancellation} from "./movementCancellation";
 import type {Invoice,InvoiceItem,Product,ProductStockMovement} from "../types";
 import {getInvoiceLedgerTotals} from "./debtLedgerSources";
 import {applySalesReturn,availableCredit,availableReturnQuantity,availableStockReturnQuantity,returnGoods,returnUnavailable,returnVersion,settleReturnCredit,type ReturnDisposition,type SalesReturnRecord} from "./salesReturns";
@@ -7,9 +8,9 @@ export type MovementStep =
  | {kind:"add"|"increase";id:string;productId?:string;name?:string;unit?:string;lineId?:string;quantity:number;unitPrice:number;discount:number;total?:number}
  | {kind:"return";id:string;lineId:string;quantity:number;disposition:ReturnDisposition}
  | {kind:"price";id:string;lineId:string;unitPrice:number;discount:number;total?:number};
-export type MovementResult={id:string;kind:MovementStep["kind"];lineId:string;name:string;quantityBefore:number;quantityAfter:number;unitPriceBefore:number;unitPriceAfter:number;discount:number;delta:number;before:number;after:number;paid:number;stockIn:number;stockOut:number;returnId?:string;condition?:ReturnDisposition};
-export type MovementBatch={id:string;at:string;reason:string;requestKey:string;steps:MovementResult[];before:number;after:number;paid:number;remaining:number;credit:number;refund:number;printSnapshot?:import("../studio/invoiceDesign").InvoicePrintSnapshot|null};
-export type MovementRequest={id:string;at:string;reason:string;expected:string;steps:MovementStep[];installmentDate?:string;allowCreditSale?:boolean;refundAmount?:number;refundMethod?:string;printSnapshot?:import("../studio/invoiceDesign").InvoicePrintSnapshot|null};
+export type MovementResult={id:string;kind:MovementStep["kind"];lineId:string;name:string;quantityBefore:number;quantityAfter:number;unitPriceBefore:number;unitPriceAfter:number;discount:number;delta:number;before:number;after:number;paid:number;stockIn:number;stockOut:number;returnId?:string;condition?:ReturnDisposition;rollback?:MovementRollback;cancelled?:MovementCancellation};
+export type MovementBatch={id:string;at:string;reason:string;requestKey:string;steps:MovementResult[];before:number;after:number;paid:number;remaining:number;credit:number;refund:number;archivedReturn?:SalesReturnRecord;cancelled?:MovementCancellation;printSnapshot?:import("../studio/invoiceDesign").InvoicePrintSnapshot|null};
+export type MovementRequest={id:string;at:string;reason:string;expected:string;steps:MovementStep[];cancelIds?:string[];installmentDate?:string;allowCreditSale?:boolean;refundAmount?:number;refundMethod?:string;printSnapshot?:import("../studio/invoiceDesign").InvoicePrintSnapshot|null};
 const cents=(n:number)=>{const v=Math.round(n*100);if(!Number.isFinite(n)||!Number.isSafeInteger(v))throw Error("المبلغ غير صالح.");return v};
 const money=(n:number)=>cents(n)/100;
 const qty=(n:number)=>{if(!Number.isFinite(n)||n<=0||Math.round(n*1e8)/1e8!==n)throw Error("الكمية غير صالحة.");return n};
@@ -93,6 +94,7 @@ function protectBase(i:Invoice,at:string){
  const t=totals(i);return i.salesReturnBase?i:{...i,salesReturnBase:{capturedAt:at,items:i.items,total:t.sales,paid:t.paid,...(i.invoiceExtras?{invoiceExtras:i.invoiceExtras}:{}),...(i.installments?{installments:i.installments}:{})}};
 }
 export function applyInvoiceMovements(source:Invoice,products:Product[],request:MovementRequest){
+ if(request.cancelIds)return applyMovementCancellation(source,products,request);
  const key=JSON.stringify({steps:request.steps,reason:request.reason.trim(),installmentDate:request.installmentDate||"",allowCreditSale:!!request.allowCreditSale,refundAmount:request.refundAmount||0,refundMethod:request.refundMethod||""});
  const old=source.invoiceMovements?.find(b=>b.id===request.id);
  if(old){if(old.requestKey!==key)throw Error("رقم الحركة مستخدم ببيانات مختلفة.");return {invoice:source,products:[] as Product[],batch:old,duplicate:true}}
@@ -104,6 +106,7 @@ export function applyInvoiceMovements(source:Invoice,products:Product[],request:
  const product=(id:string)=>{const p=updates.get(id)||products.find(p=>p.id===id);if(!p||p.isDeleted)throw Error("الصنف غير متاح في المخزون.");return p};
  const currentProducts=()=>products.map(p=>updates.get(p.id)||p);
  for(const st of request.steps){
+  const priorInvoice=i;
   const before=totals(i),id=request.id+"-"+st.id;
   const live=liveMovementRows(i),line="lineId" in st&&st.lineId?live.find(r=>r.id===st.lineId):undefined;
   let name="",lineId="",qb=0,qa=0,pb=0,pa=0,discount=0,stockIn=0,stockOut=0,returnId:string|undefined;
@@ -128,7 +131,7 @@ export function applyInvoiceMovements(source:Invoice,products:Product[],request:
    if(!line)throw Error("البضاعة غير متاحة للإرجاع.");
    if(st.disposition==="credit-only")throw Error("التعويض دون بضاعة يسجل من الإشعار الدائن.");
    lineId=line.id;name=line.details;qb=line.quantity;pb=line.unitPrice;pa=pb;qa=roundQty(qb-st.quantity);stockIn=st.disposition==="restock"||st.disposition==="damaged"?st.quantity:0;
-   const r=applySalesReturn(i,currentProducts(),{id,at:request.at,reason:request.reason,lines:[{lineId,quantity:st.quantity,disposition:st.disposition}],refundAmount:0,method:"",expected:returnVersion(i)});
+   const r=applySalesReturn(i,currentProducts(),{id,at:request.at,reason:request.reason,lines:[{lineId,quantity:st.quantity,disposition:st.disposition}],refundAmount:0,method:"",expected:returnVersion(i),captureRollback:false});
    i=r.invoice;for(const p of r.products)updates.set(p.id,p);returnId=r.record.id;
   }else{
    if(!line)throw Error("حدد بنداً متاحاً لتعديل سعره.");
@@ -159,7 +162,7 @@ export function applyInvoiceMovements(source:Invoice,products:Product[],request:
   if(delta>0&&before.paid>before.sales)i=consumeCredit(i,Math.min(delta,money(before.paid-before.sales)),id,request.at);
   if(st.kind!=="return")i=adjustPlan(i,before.remaining,after.remaining,id,request.installmentDate);
   i=recalc(i);
-  steps.push({id,kind:st.kind,lineId,name,quantityBefore:qb,quantityAfter:qa,unitPriceBefore:pb,unitPriceAfter:pa,discount,delta,before:before.sales,after:after.sales,paid:after.paid,stockIn,stockOut,...(returnId?{returnId}:{}),...(st.kind==="return"?{condition:st.disposition}:{})});
+  steps.push({id,rollback:captureMovementRollback(priorInvoice,i),kind:st.kind,lineId,name,quantityBefore:qb,quantityAfter:qa,unitPriceBefore:pb,unitPriceAfter:pa,discount,delta,before:before.sales,after:after.sales,paid:after.paid,stockIn,stockOut,...(returnId?{returnId}:{}),...(st.kind==="return"?{condition:st.disposition}:{})});
  }
  let end=totals(i),refund=money(request.refundAmount||0);
  if(refund<0||refund>money(Math.max(0,end.paid-end.sales)))throw Error("المبلغ المردود يتجاوز حق العميل.");
