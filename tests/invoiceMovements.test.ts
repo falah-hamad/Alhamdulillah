@@ -127,3 +127,36 @@ test("legacy return, ledger discount and later receipt do not double count or le
  assert.equal(originalInvoice(later)?.invoiceExtras?.installmentPayments?.length,1);
  assert.equal(originalInvoice({...invoice,salesReturnBase:undefined}),undefined);
 });
+
+import {movementHistoryRows} from "../src/lib/templatePrintData";
+test("multi-item return prints one row per item, same operation reference and no duplicated delta",()=>{
+ const {i}=embedded(0);
+ const {invoice,record}=applySalesReturn(i,products,{id:"r-group",at,reason:"ترجيع صنفين",expected:returnVersion(i),lines:[{lineId:"c1",quantity:1,disposition:"restock"},{lineId:"l1",quantity:2,disposition:"restock"}],refundAmount:0,method:""});
+ const snapshot=JSON.stringify(invoice),history=invoiceHistory(invoice);
+ assert.equal(history.length,1);assert.equal(history[0].lines?.length,2);
+ const rows=movementHistoryRows(history);
+ assert.equal(rows.length,2);
+ assert.equal(rows[0][1],rows[1][1]);
+ assert.deepEqual(rows.map(r=>r[2]),["كرسي × 1","مصباح × 2"]);
+ assert.deepEqual(rows.map(r=>r[5]),[20000,10000]);
+ assert.equal(rows.reduce((n,r)=>n+Number(r[7]),0),-record.amount);
+ assert.equal(JSON.stringify(invoice),snapshot);
+ assert.deepEqual(originalInvoice(invoice)?.items,i.items);
+ assert.equal(originalInvoice(invoice)?.grandTotal,100000);
+ assert.equal(getInvoiceLedgerTotals(invoice).sales,60000);
+});
+test("legacy document difference is reconciled once without pretending unknown before/after quantities",()=>{
+ const i=native(0);
+ const legacy={id:"legacy",kind:"return" as const,createdAt:at,invoiceId:i.id,items:i.items,amount:95000,customerName:i.customerName};
+ const records=invoiceHistory(i,[legacy]);const rows=movementHistoryRows(records);
+ assert.equal(rows.length,3);
+ assert.equal(rows[2][2],"فرق تسوية المستند");
+ assert.equal(rows.reduce((n,r)=>n+Number(r[7]),0),-95000);
+ assert.deepEqual(rows[0].slice(3,5),["",""]);
+});
+test("movement-derived and linked return rows are never counted twice",()=>{
+ const i=native(0),{invoice,batch}=applyInvoiceMovements(i,products,req(i));
+ const rows=movementHistoryRows(invoiceHistory(invoice));
+ assert.equal(rows.length,batch.steps.length);
+ assert.equal(rows.reduce((sum,r)=>sum+Number(r[7]),0),batch.after-batch.before);
+});

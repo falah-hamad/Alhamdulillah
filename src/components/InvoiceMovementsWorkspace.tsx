@@ -9,8 +9,8 @@ import {availableReturnQuantity,availableStockReturnQuantity,returnGoods,type Re
 import {getInvoiceLedgerTotals} from "../lib/debtLedgerSources";
 import {invoicePaper} from "../lib/invoicePaper";
 import {captureKind,invoicePrintSettings} from "../studio/invoiceDesign";
-import {invoiceMovementDocument} from "../lib/templatePrintData";
-import {sheetDoc,preset,type Doc} from "../studio/model";
+import {invoiceMovementDocument,movementHistoryRows} from "../lib/templatePrintData";
+import {sheetDoc,preset,column,type Doc} from "../studio/model";
 import {output} from "../studio/paint";
 import InvoicePaper from "../studio/InvoicePaper";
 const title:Record<MovementStep["kind"]|"credit",string>={credit:"إشعار دائن",add:"إضافة بضاعة",increase:"زيادة كمية",return:"ترجيع بضاعة",price:"تعديل السعر والخصم"};
@@ -92,15 +92,16 @@ export default function InvoiceMovementsWorkspace({invoice,customers,products,se
    if(!single&&!filtered.length)return;
    const d:Doc=invoiceMovementDocument(invoice,rows,single,base);
    if(!single){
-     d.rows=filtered.map(r=>{
-       const step=r.detail?.step;
-       return [r.at.slice(0,10),title[r.kind],r.name,step?.quantityBefore??"",step?.quantityAfter??"",step?.unitPriceBefore??"",step?.unitPriceAfter??"",r.delta];
-     });
+     d.rows=movementHistoryRows(filtered);
      d.date=filtered[0].at;
      d.totals![0]=["صافي الحركات",Math.round(filtered.reduce((sum,r)=>sum+r.delta,0)*100)/100];
    }
    const template=single?rows[0].batch.printSnapshot??movementTemplate:movementTemplate;
-   try{await output(template?.design??preset("statement"),d,template?invoicePrintSettings(template,settings):settings,kind)}catch(e){setMessage(String(e))}
+   const design=template?.design??preset("statement");
+   // Preserve explicitly chosen column widths. Default movement report gives
+   // descriptive names more breathing room than the numeric columns.
+   const reportDesign={...design,blocks:design.blocks.map(b=>b.type==="table"&&!Object.keys(b.columns).length?{...b,columns:{"2":{...column(),width:2.2,align:"right"},"1":{...column(),width:1.3},"0":{...column(),width:1.2}}}:b)};
+   try{await output(reportDesign,d,template?invoicePrintSettings(template,settings):settings,kind)}catch(e){setMessage(String(e))}
  };
  const printable=filtered.flatMap(r=>r.detail?[r.detail]:[]);
  const selectedSet=new Set(rowId?[rowId]:[]);
@@ -123,7 +124,7 @@ export default function InvoiceMovementsWorkspace({invoice,customers,products,se
        <div className="flex justify-between gap-2">
          <b>{title[r.kind]}</b><b dir="ltr" className={color(r.delta)}>{signed(r.delta)}</b>
        </div>
-       <p className="my-1 break-words">{r.name}</p>
+       {r.lines?.length?<ul className="my-1 divide-y divide-slate-100 rounded-lg bg-slate-50 px-2">{r.lines.map((l,i)=><li key={i} className="flex items-center justify-between gap-2 py-1.5"><span className="min-w-0 break-words">{l.name}{l.quantity!=null?" × "+l.quantity:""}</span><span className="shrink-0 text-xs" dir="ltr">{signed(l.delta)}</span></li>)}</ul>:<p className="my-1 break-words">{r.name}</p>}
        <div className="flex justify-between items-center gap-2 text-xs text-slate-500">
          <time>{r.at.slice(0,10)}</time>
          {r.detail?<button className="p-2 text-blue-700 font-bold" onClick={()=>{setDetail(r.detail!);setScreen("detail");setMessage("")}}>عرض التفاصيل</button>:

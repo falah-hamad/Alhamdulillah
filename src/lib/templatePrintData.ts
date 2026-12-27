@@ -1,3 +1,4 @@
+import type {InvoiceHistoryEntry} from "./invoiceViews";
 import type {MovementBatch,MovementResult} from "./invoiceMovements";
 import type {SalesReturnRecord} from "./salesReturns";
 import {receiptDoc,sale,sheetDoc} from "../studio/model";
@@ -47,6 +48,24 @@ export function invoiceMovementDocument(invoice:{id:string;invoiceNumber:string;
  rows:rows.map(({batch,step})=>[batch.at.slice(0,10),movementLabels[step.kind],step.name,step.quantityBefore,step.quantityAfter,step.unitPriceBefore,step.unitPriceAfter,step.delta]),
  totals:[["صافي الحركات",Math.round(rows.reduce((n,r)=>n+r.step.delta,0)*100)/100],...(single&&first?[["القيمة قبل",first.step.before],["القيمة بعد",first.step.after],["المسدد عند الحركة",first.step.paid]] as [string,number][]:summary?[["قيمة الفاتورة الحالية",summary.sales],["المسدد",summary.paid],["المتبقي",summary.remaining]] as [string,number][]:[])],
  fields:{"رقم الفاتورة الأصلية":invoice.invoiceNumber,"نوع الحركة":heading,"رقم الحركة":single&&first?first.step.id:"","سبب الحركة":single&&first?first.batch.reason:"","دخول المخزون":rows.reduce((n,r)=>n+r.step.stockIn,0),"خروج المخزون":rows.reduce((n,r)=>n+r.step.stockOut,0)},note:"الفاتورة الأصلية: "+invoice.invoiceNumber+(single&&first?" · "+first.batch.reason:" · الحركات المعتمدة فقط")};
+}
+const historyLabels={...movementLabels,credit:"إشعار دائن"};
+const roundMoney=(n:number)=>Math.round(n*100)/100;
+// A group number keeps lines associated with a single transaction on every page.
+// The difference column contains only each line's amount, not a repeated group total.
+export function movementHistoryRows(records:InvoiceHistoryEntry[]):PrintableDocument["rows"]{
+ return records.flatMap((r,index)=>{
+  const step=r.detail?.step;
+  const label=historyLabels[r.kind]+" ("+(index+1)+")";
+  const date=r.at.slice(0,10);
+  if(step)return [[date,label,r.name,step.quantityBefore,step.quantityAfter,step.unitPriceBefore,step.unitPriceAfter,r.delta]];
+  const lines=r.lines||[];
+  if(!lines.length)return [[date,label,r.name,"","","","",r.delta]];
+  const rows:PrintableDocument["rows"]=lines.map(l=>[date,label,l.name+(l.quantity!=null?" × "+l.quantity:""),"","",l.unitPrice??"","",l.delta]);
+  const difference=roundMoney(r.delta-lines.reduce((sum,l)=>sum+l.delta,0));
+  if(difference)rows.push([date,label,"فرق تسوية المستند","","","","",difference]);
+  return rows;
+ });
 }
 export function templateDocuments(k:PrintKind,s:Sources):PrintableDocument[] {
   const details = (items:InvoiceItem[]) => items.filter(i=>!i.isSeparator&&!i.isPaymentRow&&!i.isRefundRow)

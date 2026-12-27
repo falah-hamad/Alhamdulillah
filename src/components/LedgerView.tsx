@@ -416,7 +416,7 @@ export default function LedgerView({
   const [movementReview,setMovementReview]=useState(false);
   const [returnPick,setReturnPick]=useState<{sheet:string;ids:string[]}|null>(null);
   const [returnList,setReturnList]=useState(false);
-  const invoiceTabs=[["invoice","الفاتورة"],["original","الفاتورة الأصلية"],["return","الترجيع"],["installments","تسديد"],["delivery","التوصيل والتسليم"],["representative","المندوب"],["reminder","تذكير"],["discount","الخصم"],["notes","الملاحظات والشروط"],["attachments","المرفقات"]] as const;
+  const invoiceTabs=[["invoice","الفاتورة"],["return","الترجيع"],["installments","تسديد"],["delivery","التوصيل والتسليم"],["representative","المندوب"],["reminder","تذكير"],["discount","الخصم"],["notes","الملاحظات والشروط"],["attachments","المرفقات"]] as const;
   const [accountingInvoiceExtraTab,setAccountingInvoiceExtraTab]=useState<typeof invoiceTabs[number][0]>("invoice");
   const showInvoice=accountingInvoiceExtraTab==="invoice";
   const tabBar=useRef<HTMLElement>(null);
@@ -2137,13 +2137,14 @@ ${folderCustomers
   };
   const activeSheetDoc=()=>{
     if(!selectedCustomer||!activeAccountingSheet)throw Error("اختر فاتورة");
+    if(showSavedOriginal&&originalDoc)return originalDoc;
     const paper={...activeAccountingSheet,rows:accountingDraftRows,invoiceExtras:invoiceDraft};
     const doc=sheetDoc(selectedCustomer,returnSource&&accountingSheetMode==="view"&&!accountingRowsDirty&&!invoiceExtrasDirty?currentSheet(paper):paper);
 
     return doc;
   };
   const originalDoc=useMemo(()=>{
-    if(accountingInvoiceExtraTab!=="original"||!returnSource||!selectedCustomer)return;
+    if(!returnSource?.salesReturnBase||!selectedCustomer)return;
     const original=originalInvoice(returnSource);
     if(!original)return;
     const d=sheetDoc(selectedCustomer,invoicePaper(original));
@@ -2158,6 +2159,7 @@ ${folderCustomers
     }
     return d;
   },[accountingInvoiceExtraTab,returnSource,selectedCustomer]);
+  const showSavedOriginal=!!originalDoc&&accountingSheetMode==="view"&&!choosingReturn&&!accountingRowsDirty&&!invoiceExtrasDirty&&!paymentDirty;
   const sheetPrint=sheetDefault??activeAccountingSheet?.printSnapshot;
   const sheetSettings=sheetPrint?invoicePrintSettings(sheetPrint,settings):settings;
   const baseDesign=React.useMemo(()=>preset("sales"),[]);
@@ -2168,11 +2170,7 @@ ${folderCustomers
       return bg?{...base,background:bg,gradient:""}:base
     }catch{return base}
   };
-  const invoiceOutputDoc=()=> {
-    if(accountingInvoiceExtraTab!=="original")return activeSheetDoc();
-    if(!originalDoc)throw Error("لا توجد نسخة أصلية محفوظة");
-    return {...originalDoc,title:"الفاتورة الأصلية"};
-  };
+  const invoiceOutputDoc=()=>activeSheetDoc();
   const handlePrintAccountingSheet = async () => {
     if (isAccountingPrinting) return; setIsAccountingPrinting(true);
     try { const design=printDesign("sheets");
@@ -5364,10 +5362,10 @@ ${folderCustomers
                   <div className="space-y-4 min-w-0">
                     {ledgerDisplayMode==="accounting"&&activeAccountingSheet&&
                       <nav dir="rtl" ref={tabBar} aria-label="أقسام الفاتورة" className="no-print sticky top-0 z-30 flex w-full min-w-0 overflow-x-auto border-b bg-white text-sm font-bold [scrollbar-width:none]">
-                        {invoiceTabs.filter(([id])=>id!=="original"||!!returnSource).map(([id,label],index)=><button type="button" key={id} aria-pressed={id===accountingInvoiceExtraTab} disabled={!!movementSession&&id!=="invoice"&&id!=="discount"}
+                        {invoiceTabs.map(([id,label],index)=><button type="button" key={id} aria-pressed={id===accountingInvoiceExtraTab} disabled={!!movementSession&&id!=="invoice"&&id!=="discount"}
                           onClick={e=>{setAccountingInvoiceExtraTab(id);e.currentTarget.scrollIntoView({block:"nearest",inline:"nearest"})}}
                           className={"relative shrink-0 border-b-[3px] px-3 py-3 "+(accountingInvoiceExtraTab===id?"border-blue-600 text-blue-700":"border-transparent text-slate-700")}>
-                          {index>0&&<span aria-hidden="true" className="absolute right-0 top-1/4 h-1/2 border-r border-slate-200"/>}{returnSource&&id==="invoice"?"الفاتورة الحالية":returnSource&&id==="return"?"سجل الحركات":label}</button>)}
+                          {index>0&&<span aria-hidden="true" className="absolute right-0 top-1/4 h-1/2 border-r border-slate-200"/>}{returnSource&&id==="return"?"سجل الحركات":label}</button>)}
                       </nav>}
                     {/* View Mode Switcher */}
                     {(showInvoice||ledgerDisplayMode!=="accounting"||!activeAccountingSheet)&&<div className="space-y-2 no-print" dir="rtl">
@@ -5812,6 +5810,8 @@ ${folderCustomers
                             .accounting-paper[data-accounting-font] .iraqi-ledger-input{font-size:${accountingFontSize}px!important;min-height:28px;padding:3px 2px}.accounting-paper[data-accounting-font] .iraqi-supplier-summary{font-family:"Almarai","Cairo",Tahoma,sans-serif!important;font-size:${accountingFontSize}px!important;line-height:1.45;font-weight:700}.accounting-paper[data-accounting-font] .accounting-cell[data-row-font-size="true"]{font-size:var(--row-font-size)!important}.accounting-paper[data-accounting-font] .accounting-cell[data-row-font-color="true"]{color:var(--row-font-color)!important}.accounting-paper[data-accounting-font] .accounting-cell[data-row-font-bold="true"]{font-weight:var(--row-font-weight)!important}.accounting-paper[data-accounting-font] .accounting-cell[data-row-font-italic="true"]{font-style:var(--row-font-style)!important}.accounting-paper[data-accounting-font] .accounting-cell[data-row-font-decoration="true"]{text-decoration:var(--row-text-decoration)!important}.accounting-paper[data-accounting-font] .accounting-cell[data-row-font-size="true"] .iraqi-ledger-input{font-size:var(--row-font-size)!important}.accounting-paper[data-accounting-font] .accounting-cell[data-row-font-color="true"] .iraqi-ledger-input{color:var(--row-font-color)!important}.accounting-paper[data-accounting-font] .accounting-cell[data-row-font-bold="true"] .iraqi-ledger-input{font-weight:var(--row-font-weight)!important}.accounting-paper[data-accounting-font] .accounting-cell[data-row-font-italic="true"] .iraqi-ledger-input{font-style:var(--row-font-style)!important}.accounting-paper[data-accounting-font] .accounting-cell[data-row-font-decoration="true"] .iraqi-ledger-input{text-decoration:var(--row-text-decoration)!important}.accounting-paper[data-accounting-font] .iraqi-ledger-footer{font-family:"Almarai","Cairo",Tahoma,sans-serif;font-size:${accountingFontSize}px!important;line-height:1.6}.accounting-paper[data-accounting-font] .iraqi-invoice-subheader{font-size:${accountingFontSize}px!important}.accounting-paper[data-accounting-font] .iraqi-invoice-field{font-size:${accountingFontSize}px!important}.accounting-paper[data-accounting-font] .iraqi-ledger-legal{font-family:"Almarai","Cairo",Tahoma,sans-serif;font-weight:800}.accounting-paper[data-accounting-font] .iraqi-ledger-signature{font-family:"Cairo","Almarai",Tahoma,sans-serif;font-weight:700;letter-spacing:.1px}.iraqi-invoice-header{display:grid;grid-template-columns:minmax(76px,18%) minmax(0,1fr) minmax(76px,19%);min-height:150px;border:1.5px solid #C84B31;border-radius:10px;overflow:hidden;background:linear-gradient(105deg,#fff 0%,#EBF4FA 78%);direction:rtl}.iraqi-invoice-company{font-family:'Cairo','Almarai',Tahoma,sans-serif}.iraqi-invoice-name{font-family:'Reem Kufi','Cairo',Tahoma,sans-serif;text-shadow:-1px -1px 0 #fff,1px 1px 1px rgba(255,255,255,.9),0 2px 2px rgba(10,54,126,.12)}.iraqi-invoice-info{font-family:'Cairo','Almarai',Tahoma,sans-serif}.iraqi-invoice-art{position:relative;overflow:hidden;background:linear-gradient(135deg,#0A367E,#1C65A5);clip-path:ellipse(105% 95% at 0% 50%);border-right:5px solid #5BA6D8}.iraqi-invoice-art:before{content:'';position:absolute;inset:-15% -15% 0 15%;background:linear-gradient(135deg,#F9A826 0 23%,transparent 23% 40%,#F27438 40% 62%,transparent 62%);opacity:.95;transform:rotate(-8deg)}.iraqi-invoice-art:after{content:'';position:absolute;width:110px;height:110px;border:2px solid rgba(255,255,255,.6);border-radius:50%;left:-35px;top:22px}.iraqi-invoice-ornament{position:relative;overflow:hidden;background:linear-gradient(135deg,#F9A826,#F27438);clip-path:polygon(0 0,100% 0,100% 100%,18% 100%,0 78%)}.iraqi-invoice-ornament:before{content:'';position:absolute;inset:0;background:linear-gradient(135deg,transparent 0 24%,rgba(255,255,255,.36) 24% 35%,transparent 35% 49%,rgba(200,75,49,.28) 49% 66%,transparent 66%);clip-path:polygon(0 0,100% 0,100% 100%,0 74%)}.iraqi-invoice-subheader{font-family:'Cairo','Almarai',Tahoma,sans-serif}.iraqi-invoice-field{min-width:0;width:100%;background:transparent;border:0;border-bottom:1px dotted #9E2A2B;border-radius:0;padding:3px 5px;color:#172033;outline:none}.iraqi-invoice-field:focus{background:rgba(235,244,250,.8);border-bottom:2px solid #0A367E}.iraqi-invoice-field:disabled{opacity:1;color:#172033;-webkit-text-fill-color:#172033}.accounting-paper[data-accounting-font] .iraqi-supplier-name{font-size:20px!important;line-height:1.2!important;font-weight:900!important}@media(min-width:640px){.accounting-paper[data-accounting-font] .iraqi-supplier-name{font-size:24px!important}}.accounting-paper[data-accounting-font] .iraqi-supplier-phone{width:16ch!important;max-width:52vw!important;flex:none!important}.iraqi-invoice-date{font-family:'Cairo','Almarai',Tahoma,sans-serif}.iraqi-invoice-number{font-family:'Courier Prime','Times New Roman',serif;letter-spacing:1px}@media(max-width:420px){.iraqi-invoice-header{grid-template-columns:58px minmax(0,1fr) 58px;min-height:116px}.iraqi-invoice-header .iraqi-invoice-name{font-size:clamp(15px,4.8vw,22px)!important}.iraqi-invoice-header .iraqi-invoice-specialty{font-size:10px!important}.iraqi-invoice-header .iraqi-invoice-contact{font-size:9px!important;gap:4px!important}.iraqi-invoice-header .iraqi-invoice-art svg{width:34px;height:34px}.iraqi-invoice-subheader{font-size:11px}.iraqi-invoice-subheader .iraqi-invoice-field{font-size:11px;padding:3px 2px}}@media print{.iraqi-invoice-header{min-height:120px;print-color-adjust:exact;-webkit-print-color-adjust:exact}.iraqi-invoice-art,.iraqi-invoice-ornament{print-color-adjust:exact;-webkit-print-color-adjust:exact}.iraqi-invoice-field{color:#111!important}}`}</style>
 <div hidden={!showInvoice||movementReview} className="print:!block">                            <ReferenceNotice customer={selectedCustomer} rows={rows} statements={currentVerticalStatements} target={activeAccountingSheet.id} currency={settings.currency}/>
                             {choosingReturn&&<div className="no-print rounded-xl border border-blue-200 bg-blue-50 p-3 space-y-2"><div className="flex justify-between gap-2"><b className="text-blue-900 text-sm">تحديد البضائع المرتجعة</b><button type="button" className="text-xs font-bold text-blue-800" onClick={()=>{setReturnPick(null);setReturnList(false)}}>إلغاء التحديد</button></div><p className="text-xs text-slate-600">اضغط على سطور البضاعة من نفس الفاتورة. لا يتغير أي مبلغ أو كمية فيها.</p><button type="button" className="rounded-lg border border-blue-200 bg-white px-3 py-2 text-xs font-bold text-blue-800" onClick={()=>setReturnList(v=>!v)}>{returnList?"إخفاء قائمة البنود":"اختيار من قائمة البنود"}</button><div className="flex items-center justify-between gap-2 rounded-lg border border-blue-200 bg-white p-2"><span className="text-xs font-bold text-blue-900">{pickedForReturn.length} صنف محدد</span><button type="button" disabled={!pickedForReturn.length} onClick={()=>returnSource&&onOpenReturn?.(returnSource.id,pickedForReturn)} className="rounded-lg bg-blue-700 px-4 py-2.5 text-sm font-bold text-white disabled:opacity-40">إضافة للمرتجع</button></div>{returnList&&returnSelection&&<ReturnSourceList lines={returnLines} selection={returnSelection} currency={settings.currency}/>}</div>}
+                            {showSavedOriginal&&<p className="no-print rounded-lg bg-slate-50 p-2 text-xs text-slate-600">الفاتورة المحفوظة قبل الحركات. تجد التغييرات والرصيد الفعلي في سجل الحركات وتسديد.</p>}
+                            {!originalDoc&&returnSource&&!choosingReturn&&accountingSheetMode==="view"&&!!(returnSource.salesReturns?.length||returnSource.invoiceMovements?.length)&&<p className="no-print rounded-lg bg-amber-50 p-2 text-xs text-amber-900">لا تتوفر نسخة أصلية سابقة للحركات القديمة؛ المعروض هو السجل المتاح.</p>}
                             <InvoicePaper key={activeAccountingSheet.id} design={printDesign("sheets")}
                               returnSelection={returnSelection}
                               settings={sheetSettings} doc={activeSheetDoc()}
@@ -5850,17 +5850,6 @@ ${folderCustomers
 
 
 
-{accountingInvoiceExtraTab==="original"&&returnSource&&<section className="space-y-3">
-  {originalDoc?<><p className="rounded-xl bg-slate-50 p-3 text-sm text-slate-700">
-    {returnSource.salesReturnBase?"نسخة للقراءة فقط قبل أول حركة مسجّلة · "+returnSource.salesReturnBase.capturedAt.slice(0,10):"لا توجد حركات مسجّلة بعد. النسخة المحفوظة هي الحالية."}
-  </p>
-  <div className="flex gap-2 text-xs font-bold text-blue-800">
-    <button type="button" className="rounded-lg border p-2" onClick={()=>void handlePrintAccountingSheet()}>طباعة الأصلية</button>
-    <button type="button" className="rounded-lg border p-2" onClick={()=>void handleExportAccountingSheetPDF()}>تنزيل الأصلية PDF</button>
-  </div>
-  <InvoicePaper key={"base-"+returnSource.id} design={printDesign("sheets")} settings={sheetSettings} doc={originalDoc} editing={false} rows={[]} selected={-1} select={()=>{}} change={()=>{}} add={()=>{}}/>
-  </>:<p>لا توجد نسخة محفوظة قبل الحركات لهذه الفاتورة القديمة.</p>}
-</section>}
 {accountingInvoiceExtraTab==="return"&&returnSource&&selectedCustomer&&commitInvoiceMovements&&onOpenReturn?<section>
   {accountingRowsDirty||invoiceExtrasDirty||paymentDirty?<p className="p-3">احفظ التغييرات أو ألغها قبل عرض السجل.</p>:
   <InvoiceMovementsWorkspace key={returnSource.id} invoice={returnSource} settings={settings} customers={[selectedCustomer]} products={products} commit={commitInvoiceMovements}

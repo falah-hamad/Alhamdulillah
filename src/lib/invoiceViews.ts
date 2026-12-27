@@ -53,23 +53,28 @@ export function originalInvoice(i:Invoice):Invoice|undefined {
     paidAmount:b.paid,remainingAmount:Math.max(0,b.total-b.paid)};
 }
 
-export function invoiceHistory(i:Invoice,legacy:LegacyReturn[]=[]){
+export type HistoryLine={name:string;quantity?:number;unitPrice?:number;delta:number};
+export type InvoiceHistoryEntry={id:string;at:string;kind:"return"|"credit"|"add"|"increase"|"price";name:string;delta:number;reason:string;lines?:HistoryLine[];detail?:{batch:import("./invoiceMovements").MovementBatch;step:import("./invoiceMovements").MovementResult}};
+
+// Keep each historical document as one movement, while exposing its individual
+// lines for display. Never invent previous quantities/prices for old records.
+export function invoiceHistory(i:Invoice,legacy:LegacyReturn[]=[]):InvoiceHistoryEntry[]{
   const seen=new Set<string>();
   const steps=(i.invoiceMovements||[]).flatMap(batch=>batch.steps.map(step=>{
     if(step.returnId)seen.add(step.returnId);
     return {id:step.id,at:batch.at,kind:step.kind,name:step.name,delta:step.delta,reason:batch.reason,detail:{batch,step}};
   }));
-  const others:{id:string;at:string;kind:"return"|"credit";name:string;delta:number;reason:string;detail?:undefined}[]=[];
+  const others:InvoiceHistoryEntry[]=[];
   for(const r of i.salesReturns||[]){
     if(seen.has(r.id))continue;
     seen.add(r.id);
     others.push({id:r.id,at:r.at,kind:r.kind==="credit-note"||r.lines.every(l=>l.disposition==="credit-only")?"credit":"return",
-      name:r.lines.map(l=>l.name+" × "+l.quantity).join("، ")||r.reason,delta:-r.amount,reason:r.reason});
+      name:r.reason||"ترجيع بضاعة",lines:r.lines.map(l=>({name:l.name,quantity:l.quantity,unitPrice:l.originalUnitPrice,delta:-l.amount})),delta:-r.amount,reason:r.reason});
   }
   for(const r of legacy){
     if(r.kind!=="return"||r.invoiceId!==i.id||seen.has(r.id))continue;
     seen.add(r.id);
-    others.push({id:r.id,at:r.createdAt,kind:"return",name:r.items.map(l=>l.details+" × "+l.quantity).join("، ")||"مرتجع سابق",delta:-Math.abs(r.amount),reason:r.note||"سجل سابق"});
+    others.push({id:r.id,at:r.createdAt,kind:"return",name:r.note||"مرتجع سابق",lines:r.items.filter(l=>!l.isPaymentRow&&!l.isSeparator&&!l.isRemainingRow).map(l=>({name:l.details,quantity:l.quantity,unitPrice:l.singleUnitPrice??l.unitPrice,delta:-Math.abs(l.total)})),delta:-Math.abs(r.amount),reason:r.note||"سجل سابق"});
   }
   return [...steps,...others].sort((a,b)=>a.at.localeCompare(b.at));
 }
