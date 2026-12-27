@@ -1,3 +1,4 @@
+import {accountingIdentity} from "../lib/accountingIdentity";
 import {applyInvoiceMovements,type MovementRequest,type MovementBatch} from "../lib/invoiceMovements";
 import {accountingVersion,prepareEmbeddedStockSave} from "../lib/embeddedStock";
 import {embeddedReturnInvoice,parseEmbeddedReturnKey,writeEmbeddedReturnInvoice,nativeReturnInvoice} from "../lib/embeddedReturnInvoice";
@@ -1619,7 +1620,7 @@ export function useAccountingData() {
     // In that rare case, use the supplied items as the baseline so existing stock is not
     // deducted a second time; the invoice itself is still persisted below.
     const oldInvoice = latestState.current.invoices.find((inv) => inv.id === updated.id) || updated;
-    if(JSON.stringify(updated.invoiceMovements||[])!==JSON.stringify(oldInvoice.invoiceMovements||[]))throw Error("تغير سجل حركات الفاتورة، أعد فتحها قبل التعديل.");
+    if(accountingIdentity(updated.invoiceMovements||[])!==accountingIdentity(oldInvoice.invoiceMovements||[]))throw Error("تغير سجل حركات الفاتورة، أعد فتحها قبل التعديل.");
     if(oldInvoice.salesReturns?.length){
       const history=(i:Invoice)=>JSON.stringify(i.salesReturns?.map(r=>[r.id,(r.creditSettlements||[]).map(e=>e.id)]));
       if(history(updated)!==history(oldInvoice))throw Error("تغير سجل المرتجعات. أعد فتح الفاتورة قبل الحفظ.");

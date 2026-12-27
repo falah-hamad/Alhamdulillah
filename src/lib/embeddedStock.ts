@@ -1,13 +1,14 @@
+import {accountingIdentity} from "./accountingIdentity";
 import type {AccountingSheet,AccountingSheetRow,Customer,Product,ProductStockMovement} from "../types";
 import {getCustomerAccountingSheets,flattenAccountingSheets} from "./accountingSheets";
 const round=(n:number)=>Math.round(n*1e8)/1e8;
 const amount=(v:unknown)=>Number(v)||0;
 const saleRow=(r:AccountingSheetRow)=>!!r.productId&&!r.sheetReference&&!r.isSeparator&&!r.isSalesReturnAdjustment&&r.quantity>0;
 const financial=(r:AccountingSheetRow)=>JSON.stringify([r.id,r.productId||"",r.quantity,r.unitPrice,r.total,!!r.isSalesReturnAdjustment]);
-const history=(s:AccountingSheet)=>JSON.stringify({movements:s.invoiceMovements||[],returns:(s.salesReturns||[]).map(r=>[r.id,(r.creditSettlements||[]).map(e=>e.id)]),managed:(s.invoiceExtras?.installmentPayments||[]).filter(p=>p.returnSettlement).map(p=>[p.id,p.amount,p.salesReturnId,p.returnCreditTransfer||false]),adjustments:s.rows.filter(r=>r.isSalesReturnAdjustment).map(financial)});
+const history=(s:AccountingSheet)=>accountingIdentity({movements:s.invoiceMovements||[],returns:s.salesReturns||[],base:s.salesReturnBase,managed:(s.invoiceExtras?.installmentPayments||[]).filter(p=>p.returnSettlement).map(p=>[p.id,p.amount,p.salesReturnId,p.returnCreditTransfer||false]),adjustments:s.rows.filter(r=>r.isSalesReturnAdjustment).map(financial)});
 export function accountingVersion(c:Customer){
  const value={sheets:getCustomerAccountingSheets(c),customerPayments:c.accountingSheetPayments||[]};
- return JSON.stringify(value,(_k,v)=>v&&typeof v==="object"&&!Array.isArray(v)?Object.fromEntries(Object.keys(v).sort().filter(k=>v[k]!=null).map(k=>[k,v[k]])):v);
+ return accountingIdentity(value);
 }
 export function prepareEmbeddedStockSave(previous:Customer,next:Customer,products:Product[],opId:string,at:string,postStock:boolean):{customer:Customer;products:Product[]}{
  if(previous.id!==next.id)throw Error("مرجع العميل غير صحيح.");
@@ -56,6 +57,10 @@ export function prepareEmbeddedStockSave(previous:Customer,next:Customer,product
      const n=plan?.installments.find(i=>i.id===p.id);
      if(!n||n.amount!==p.amount||n.dueDate!==p.dueDate||n.returnCreditApplied!==p.returnCreditApplied)throw Error("لا يمكن تغيير قسط مرتبط بتسوية مرتجع.");
    }
+   // Other invoice/category saves must not re-adopt, revalidate or rewrite the
+   // stock markers of a historical, financially unchanged invoice.
+   const audit=old?{invoiceMovements:old.invoiceMovements,salesReturns:old.salesReturns,salesReturnBase:old.salesReturnBase}:{};
+   if(old&&accountingIdentity(old.rows)===accountingIdentity(sheet.rows))return {...sheet,...audit,rows:old.rows};
    const rows=sheet.rows.map(row=>{
      const prior=priorById.get(row.id);
      const previousPosted=amount(prior?.stockPostedQuantity);
@@ -90,7 +95,7 @@ export function prepareEmbeddedStockSave(previous:Customer,next:Customer,product
      if(!postStock)throw Error("استخدم تعديل الفاتورة لإعادة الكمية الموثّقة.");
      movement(sheet.id,oldRow,amount(oldRow.stockPostedQuantity));
    }
-   return {...sheet,rows};
+   return {...sheet,...audit,rows};
  });
  for(const [id,delta] of deltas){
    const product=products.find(p=>p.id===id)!;

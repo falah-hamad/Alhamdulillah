@@ -1,3 +1,4 @@
+import {accountingIdentity} from "./accountingIdentity";
 import type {Customer,Invoice,AccountingSheet,AccountingInvoicePaymentEntry,InvoiceItem} from "../types";
 import {getCustomerAccountingCategories,flattenAccountingSheets} from "./accountingSheets";
 import {invoiceName,storedSheets} from "./unifiedInvoices";
@@ -27,7 +28,7 @@ export function writePaper(i:Invoice,s:AccountingSheet):Invoice{
  const t=sheetTotals(s.rows,s.invoiceExtras),paid=sourcePaid(s);
  const old=invoicePaper(i);
  const withoutPosition=(ps:AccountingInvoicePaymentEntry[]|undefined)=>(ps||[]).map(({ledgerAfterRowId,revisions,...entry})=>entry);
- const sameReceipts=JSON.stringify(withoutPosition(old.invoiceExtras?.installmentPayments))===JSON.stringify(withoutPosition(s.invoiceExtras?.installmentPayments))
+ const sameReceipts=accountingIdentity(withoutPosition(old.invoiceExtras?.installmentPayments))===accountingIdentity(withoutPosition(s.invoiceExtras?.installmentPayments))
   &&old.invoiceExtras?.installmentAgreement?.downPayment===s.invoiceExtras?.installmentAgreement?.downPayment;
  const lines:InvoiceItem[]=s.rows.map(r=>({...r,singleUnitPrice:r.unitPrice}));
  const items:InvoiceItem[]=[];
@@ -79,8 +80,8 @@ export function paperAccount(c:Customer,all:Invoice[]){
   for(const [key,inv] of originals){
    const after=incoming.find(x=>x.id===key),before=sheets.find(x=>x.id===key);
    if(!after)removed.push(inv.id);
-   else if(before&&JSON.stringify(after)!==JSON.stringify(before)){
-    const contentChanged=after.rows!==before.rows||after.invoiceExtras!==before.invoiceExtras;
+   else if(before&&accountingIdentity(after)!==accountingIdentity(before)){
+    const contentChanged=accountingIdentity(after.rows)!==accountingIdentity(before.rows)||accountingIdentity(after.invoiceExtras??{})!==accountingIdentity(before.invoiceExtras??{});
     changed.push(contentChanged?writePaper(inv,after):{...inv,displayName:after.name,verticalCategoryId:after.categoryId,isPinned:!!after.isPinned,isFavorite:!!after.isFavorite});
    }
   }

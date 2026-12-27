@@ -952,8 +952,9 @@ export default function LedgerView({
 
   // Toast feedback
   const [toastMessage, setToastMessage] = useState<string | null>(null);
-  const showToast = (msg: string) => {
-    setToastMessage(msg);
+  const [toastIsError,setToastIsError]=useState(false);
+  const showToast = (msg: string,isError=false) => {
+    setToastIsError(isError);setToastMessage(msg);
     setTimeout(() => {
       setToastMessage((prev) => (prev === msg ? null : prev));
     }, 2500);
@@ -1411,7 +1412,8 @@ ${folderCustomers
       return saved;
     } catch (error) {
       console.error("تعذر حفظ تفاصيل الفاتورة:", error);
-      showToast("تعذر حفظ تفاصيل الفاتورة. حاول مرة أخرى.");
+      const reason=error instanceof Error?error.message:"";
+      showToast(/[؀-ۿ]/.test(reason)?reason:"تعذر حفظ تفاصيل الفاتورة. تحقق من الاتصال وحاول مرة أخرى.",true);
       return false;
     } finally {
       savingSheet.current = false;
@@ -5769,7 +5771,7 @@ ${folderCustomers
                             const latestRows = accountingDraftRowsRef.current;
                             const lastUsedIndex = latestRows.reduce((last, row, index) => row.sheetReference || row.isManual || row.isSeparator || row.details.trim() || row.quantity > 0 || row.unitPrice > 0 || row.unit.trim() ? index : last, -1);
                             const validRows = latestRows.slice(0, lastUsedIndex + 1);
-                            persistAccountingRows(validRows.map((row) => ({ ...row, total: (Number(row.quantity) || 0) * (Number(row.unitPrice) || 0) })));
+                            persistAccountingRows(validRows.map(row=>row.isSalesReturnAdjustment||row.sheetReference||row.isSeparator?row:{...row,total:(Number(row.quantity)||0)*(Number(row.unitPrice)||0)}));
                           };
                           const changeCell = (index: number, field: "details" | "quantity" | "unit" | "unitPrice", value: string) => {
                             setAccountingRowsDirty(true);
@@ -5777,7 +5779,11 @@ ${folderCustomers
                               const next = [...previous];
                               while (next.length <= index) next.push({ id: `asr-${selectedCustomer.id}-${next.length}`, details: "", quantity: 0, unit: "", unitPrice: 0, total: 0 });
                               const oldRow = next[index];
-                              next[index] = { ...oldRow, isManual: true, [field]: field === "quantity" || field === "unitPrice" ? (value === "" ? 0 : Math.max(0, Number(value) || 0)) : value, total: (field === "quantity" ? (Number(value) || 0) : Number(oldRow.quantity) || 0) * (field === "unitPrice" ? (Number(value) || 0) : Number(oldRow.unitPrice) || 0) } as AccountingSheetRow;
+                              const numeric=field==="quantity"||field==="unitPrice";
+                              const changed=numeric?Math.max(0,Number(value)||0):value;
+                              // Updating a description/unit must not recalculate the
+                              // historical allocated amount or a zero-quantity credit.
+                              next[index]={...oldRow,isManual:true,[field]:changed,total:numeric&&oldRow[field]!==changed?(field==="quantity"?Number(changed):Number(oldRow.quantity)||0)*(field==="unitPrice"?Number(changed):Number(oldRow.unitPrice)||0):oldRow.total} as AccountingSheetRow;
                               return next;
                             });
                           };
@@ -7943,7 +7949,7 @@ onReceiptFiles={(id,files)=>uploadInstallmentFiles("",files,id)}
           setSelectedCustomerId(null);
           setSelectedInvoiceId(null);
           setIsCustomerDeleteConfirmOpen(false);
-          setToastMessage(`تم نقل الزبون "${selectedCustomer?.name}" إلى سلة المهملات`);
+          setToastIsError(false);setToastMessage(`تم نقل الزبون "${selectedCustomer?.name}" إلى سلة المهملات`);
           setTimeout(() => setToastMessage(""), 3500);
         }}
         onCancel={() => setIsCustomerDeleteConfirmOpen(false)}
@@ -7952,8 +7958,8 @@ onReceiptFiles={(id,files)=>uploadInstallmentFiles("",files,id)}
       {/* FLOATING TOAST NOTIFICATION */}
       {toastMessage && (
         <div className="fixed bottom-6 left-1/2 -translate-x-1/2 bg-slate-900/95 text-white px-5 py-3 rounded-2xl shadow-2xl text-xs font-bold z-50 flex items-center gap-2.5 animate-in fade-in slide-in-from-bottom-3 backdrop-blur-sm border border-slate-700">
-          <div className="w-5 h-5 rounded-full bg-emerald-500/20 text-emerald-400 flex items-center justify-center shrink-0">
-            <Check className="w-3.5 h-3.5" />
+          <div className={"w-5 h-5 rounded-full flex items-center justify-center shrink-0 "+(toastIsError?"bg-rose-500/20 text-rose-400":"bg-emerald-500/20 text-emerald-400")}>
+            {toastIsError?<X className="w-3.5 h-3.5"/>:<Check className="w-3.5 h-3.5"/>}
           </div>
           <span>{toastMessage}</span>
         </div>
