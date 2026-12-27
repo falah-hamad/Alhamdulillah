@@ -5377,13 +5377,13 @@ ${folderCustomers
                           return <button key={kind} type="button" ref={category?accountingCategoryButtonRef:accountingSheetButtonRef}
                             aria-label={label} aria-expanded={open}
                             onClick={()=>setSupplierAccountingPicker(open?null:kind)}
-                            className={`flex min-w-0 items-center gap-1.5 rounded-xl border px-2 py-3 text-sm font-bold shadow-sm ${category?"flex-1":"flex-[1.4]"} ${open?"border-blue-400 bg-blue-50 text-blue-900 ring-2 ring-blue-100":"border-slate-200 bg-white text-slate-800"}`}>
+                            className={`flex min-w-0 flex-1 items-center gap-1.5 rounded-xl border px-2 py-3 text-sm font-bold shadow-sm ${open?"border-blue-400 bg-blue-50 text-blue-900 ring-2 ring-blue-100":"border-slate-200 bg-white text-slate-800"}`}>
                             <Icon size={17} className="shrink-0 text-blue-600"/>
                             <span className="flex-1 truncate text-right">{category?groups.find(g=>g.id===activeGroup)?.name||"اختر التصنيف":categoryRecords.find(r=>r.key===activeRecord)?.label||"اختر فاتورة"}</span>
                             <ChevronDown size={16} className={open?"shrink-0 rotate-180":"shrink-0"}/>
                           </button>
                         })}
-                        <button type="button" aria-label="إدارة التصنيفات والفواتير" className="rounded-lg border bg-white px-3 text-xl font-bold"
+                        <button type="button" aria-label="إدارة التصنيفات والفواتير" className="shrink-0 rounded-lg border bg-white px-3 text-xl font-bold"
                           onClick={()=>{if(!canSwitch())return;if(ledgerDisplayMode==="accounting"){setSupplierAccountingActionMenu(null);setSupplierAccountingManagerOpen(true)}
                           else{setSupplierAccountingActionMenu(null);setVerticalCategoryDraft("");setVerticalCategoryEditingId(null);setVerticalCategoryFormOpen(false);setVerticalLedgerManagerOpen(true)}}}>⋮</button>
                       </div>
