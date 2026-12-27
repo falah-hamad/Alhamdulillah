@@ -1940,7 +1940,7 @@ function ProductsViewContent({
                   <tbody>
                     {productSales.length === 0 ? <tr><td colSpan={7} className="border border-slate-300 p-4 text-slate-500">لا توجد عمليات بيع مسجلة لهذه البضاعة في سجل الديون.</td></tr> : productSales.map((row, index) => <tr key={row.id} className="hover:bg-blue-50/40">
                       <td className="border border-slate-300 px-2 py-2">{index + 1}</td>
-                      <td className="border border-slate-300 px-2 py-2">{productTextLines(row.customerName+(row.kind==="return"?" · مرتجع":""))}</td>
+                      <td className="border border-slate-300 px-2 py-2">{productTextLines(row.customerName+(row.kind==="return"?" · مرتجع":row.kind==="correction"?" · تصحيح خطأ":""))}</td>
                       <td className="border border-slate-300 px-2 py-2 whitespace-nowrap">{money(row.quantity)} {row.unit}</td>
                       <td className="border border-slate-300 px-2 py-2 whitespace-nowrap">{row.capital === null ? "—" : money(row.capital)}</td>
                       <td className="border border-slate-300 px-2 py-2 whitespace-nowrap">{money(row.sales)}</td>

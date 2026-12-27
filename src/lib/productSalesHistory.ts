@@ -10,7 +10,7 @@ export interface ProductSaleRow {
   sales: number;
   profit: number | null;
   timestamp: string;
-  kind?: "return";
+  kind?: "return"|"correction";
 }
 
 const numeric = (value: unknown): number | null => {
@@ -41,7 +41,7 @@ export function getProductSalesHistory(product: Product, invoices: Invoice[], cu
     for (const row of invoice.salesReturnBase?.items||(Array.isArray(invoice.items) ? invoice.items : [])) append(row, `invoice:${invoice.id}`, customer?.name || invoice.customerName, invoice.date || invoice.createdAt, recordedCost);
     for(const r of invoice.salesReturns||[])for(const l of r.lines.filter(l=>l.productId===product.id)){
       const quantity=l.disposition==="credit-only"?0:-l.quantity,capital=l.disposition==="restock"?(l.unitCost==null?null:-l.unitCost*l.quantity):0;
-      result.push({id:r.id+":"+l.lineId,kind:"return",customerName:customer?.name||invoice.customerName,quantity,unit:product.unitName||"قطعة",capital,sales:-l.amount,profit:capital===null?null:-l.amount-capital,timestamp:r.at});
+      result.push({id:r.id+":"+l.lineId,kind:r.origin==="correction"?"correction":"return",customerName:customer?.name||invoice.customerName,quantity,unit:product.unitName||"قطعة",capital,sales:-l.amount,profit:capital===null?null:-l.amount-capital,timestamp:r.at});
     }
   }
   for (const customer of customers) {
@@ -50,7 +50,7 @@ export function getProductSalesHistory(product: Product, invoices: Invoice[], cu
       for(const row of sheet.rows||[])append(row,`accounting:${customer.id}:${sheet.id}`,customer.name,sheet.createdAt||customer.accountingSheetDate||"");
       for(const r of sheet.salesReturns||[])for(const l of r.lines.filter(l=>l.productId===product.id)){
         const quantity=l.disposition==="credit-only"?0:-l.quantity,capital=l.disposition==="restock"?(l.unitCost==null?null:-l.unitCost*l.quantity):0;
-        result.push({id:r.id+":"+l.lineId,kind:"return",customerName:customer.name,quantity,unit:product.unitName||"قطعة",capital,sales:-l.amount,profit:capital===null?null:-l.amount-capital,timestamp:r.at});
+        result.push({id:r.id+":"+l.lineId,kind:r.origin==="correction"?"correction":"return",customerName:customer.name,quantity,unit:product.unitName||"قطعة",capital,sales:-l.amount,profit:capital===null?null:-l.amount-capital,timestamp:r.at});
       }
     }
   }

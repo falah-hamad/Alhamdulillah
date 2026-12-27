@@ -1337,7 +1337,7 @@ export default function App() {
             />
           )}
 
-          {currentTab === "activityLog" && <ActivityLogView customers={activeCustomers} folders={folders} products={products} invoices={activeInvoices} payments={activePayments} changeLogs={changeLogs} suppliers={suppliers} currency={settings.currency} />}
+          {currentTab === "activityLog" && <ActivityLogView archivedInvoices={invoices.filter(i=>i.isDeleted&&i.deletionProof)} customers={activeCustomers} folders={folders} products={products} invoices={activeInvoices} payments={activePayments} changeLogs={changeLogs} suppliers={suppliers} currency={settings.currency} />}
 
           {currentTab === "expenses" && enabled("finance") && <ExpenseRegisterView currency={settings.currency} onJournals={() => setCurrentTab("finance-journals")} />}
           {finance && enabled("finance") && <GeneralLedgerView key={newJournal ? "new-journal" : "finance"} initialEntryForm={newJournal} currency={settings.currency} page={finance[0]} onNavigate={(target) => {

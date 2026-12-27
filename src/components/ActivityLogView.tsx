@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useState } from "react";
 import { Activity, ChevronDown, ChevronLeft, ChevronRight, GripVertical, SlidersHorizontal, X } from "lucide-react";
 import type { Customer, CustomerChangeLogItem, CustomerFolder, Invoice, Payment, Product, Supplier } from "../types";
+import {invoicePaper} from "../lib/invoicePaper";
 import { getCustomerAccountingSheets } from "../lib/accountingSheets";
 import { formatThousands } from "../utils/numberFormatting";
 import { useAuth } from "../contexts/AuthContext";
@@ -121,6 +122,7 @@ type Props = {
   folders: CustomerFolder[];
   products: Product[];
   invoices: Invoice[];
+  archivedInvoices?: Invoice[];
   payments: Payment[];
   changeLogs?: CustomerChangeLogItem[];
   suppliers: Supplier[];
@@ -149,7 +151,7 @@ const dayKey = (value: string) => {
 };
 const saleRow = (item: Invoice["items"][number]) => !item.isSeparator && !item.isPaymentRow && !item.isRemainingRow;
 
-export default function ActivityLogView({ customers, products, invoices, payments, changeLogs = [], currency }: Props) {
+export default function ActivityLogView({ customers, products, invoices, archivedInvoices = [], payments, changeLogs = [], currency }: Props) {
   const { currentUser } = useAuth();
   const settingsKey = activitySettingsKey(currentUser?.uid);
   const [initialSettings] = useState<ActivitySettings>(() => readActivitySettings(settingsKey));
@@ -560,8 +562,28 @@ export default function ActivityLogView({ customers, products, invoices, payment
     );
   }
 
+  // Deleted movements are retained with the same atomic invoice mutation, not
+  // shown to the customer or counted as new sales/debt. Display evidence here.
+  const auditSheets=[
+    ...customers.flatMap(c=>getCustomerAccountingSheets(c).map(sheet=>({customer:c.name,sheet,proof:undefined}))),
+    ...customers.flatMap(c=>(c.deletedAccountingSheets||[]).map(({sheet,proof})=>({customer:c.name,sheet,proof}))),
+    ...invoices.map(i=>({customer:i.customerName,sheet:invoicePaper(i),proof:undefined})),
+    ...archivedInvoices.filter(i=>i.deletionProof).map(i=>({customer:i.customerName,sheet:invoicePaper(i),proof:i.deletionProof}))
+  ];
+  const deletedMovements=auditSheets.flatMap(({customer,sheet})=>(sheet.invoiceMovements||[]).flatMap(b=>[
+    ...b.steps.filter(s=>s.cancelled).map(s=>({id:s.id,customer,invoice:sheet.name,name:s.name,original:s.delta,proof:s.cancelled!})),
+    ...(b.cancelled&&b.archivedReturn?[{id:b.id,customer,invoice:sheet.name,name:"مرتجع",original:-b.archivedReturn.amount,proof:b.cancelled}]:[])
+  ])).sort((a,b)=>b.proof.at.localeCompare(a.proof.at));
+  const deletedInvoices=auditSheets.filter(s=>s.proof).sort((a,b)=>b.proof!.at.localeCompare(a.proof!.at));
   return (
     <section dir="rtl" className="space-y-4 p-3 sm:p-5">
+      {(deletedMovements.length>0||deletedInvoices.length>0)&&<details className="rounded-2xl border border-slate-200 bg-white p-3">
+        <summary className="cursor-pointer font-bold text-slate-800">سجل الحذف الإداري ({deletedMovements.length+deletedInvoices.length})</summary>
+        <p className="text-xs text-slate-500 mt-2">إثبات المراجعة فقط. هذه العمليات ليست ضمن رصيد العميل أو سجل الفاتورة الحالي.</p>
+        <div className="mt-3 space-y-2">{deletedMovements.map(x=><details key={x.id} className="rounded-lg border p-2 text-sm"><summary className="cursor-pointer font-bold">{x.customer} · {x.invoice} · {x.name}</summary><p>تاريخ الحذف: {x.proof.at.slice(0,10)} · {x.proof.reason}</p><p>فرق الحركة: {formatThousands(x.original)} · عكس الأثر: {formatThousands(x.proof.delta)} {currency}</p>{x.proof.stock.map(p=><p key={p.productId}>المخزون: {p.name} {p.quantity>0?"+":""}{p.quantity}</p>)}</details>)}</div>
+        <div className="mt-3 space-y-2">{deletedInvoices.map(({customer,sheet,proof})=><details key={proof!.id} className="rounded-lg border p-2 text-sm"><summary className="cursor-pointer font-bold">فاتورة محذوفة · {customer} · {sheet.name}</summary><p>{proof!.at.slice(0,10)} · {proof!.reason} · {formatThousands(proof!.total)} {currency}</p>{sheet.rows.filter(r=>!r.isSeparator).map(r=><p key={r.id}>{r.details} × {r.quantity} · {formatThousands(r.total)}</p>)}{proof!.stock.map(p=><p key={p.productId}>المخزون: {p.name} +{p.quantity}</p>)}</details>)}</div>
+      </details>}
+
       <header className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-slate-200 bg-gradient-to-l from-blue-50 to-white p-4">
         <div className="flex items-center gap-3">
           <span className="flex h-11 w-11 items-center justify-center rounded-xl bg-blue-100 text-blue-700"><Activity className="h-5 w-5" /></span>

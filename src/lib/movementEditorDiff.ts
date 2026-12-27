@@ -15,7 +15,7 @@ export function movementEditorRows(invoice:Invoice):AccountingSheetRow[]{
  if(total!==money(getInvoiceLedgerTotals(source).sales))throw Error("الورقة تتضمن رصيداً أو تسويات غير موزعة على البضاعة؛ يلزم مراجعتها قبل تسجيل حركة.");
  return live.map(r=>({...r,unit:r.unit||""}));
 }
-export type EditorMovementOptions={id:string;at:string;expected:string;installmentDate?:string;reason?:string;dispositions?:Record<string,"restock"|"damaged">;allowCreditSale?:boolean;refundAmount?:number;refundMethod?:string;printSnapshot?:MovementRequest["printSnapshot"]};
+export type EditorMovementOptions={origin?:MovementRequest["origin"];id:string;at:string;expected:string;installmentDate?:string;reason?:string;dispositions?:Record<string,"restock"|"damaged">;allowCreditSale?:boolean;refundAmount?:number;refundMethod?:string;printSnapshot?:MovementRequest["printSnapshot"]};
 /** Classify by stable source row ID, not visible row order or product name.
  * Return before repricing remaining goods; when increasing AND repricing, the
  * existing units are repriced first and the extra units sold at the new price.
@@ -44,14 +44,14 @@ export function deriveEditorMovements(source:Invoice,rows:AccountingSheetRow[],e
  const targetMap=new Map(targets.map(r=>[r.id,r]));
  const steps:MovementStep[]=[];
  const working=movementWorkingInvoice(source);
- const request=():MovementRequest=>({id:opts.id,at:opts.at,expected:opts.expected,steps,reason:opts.reason?.trim()||"حركة فعلية بطلب العميل",installmentDate:opts.installmentDate,allowCreditSale:true,refundAmount:0,refundMethod:opts.refundMethod,printSnapshot:opts.printSnapshot});
+ const request=():MovementRequest=>({id:opts.id,at:opts.at,expected:opts.expected,steps,origin:opts.origin,reason:opts.reason?.trim()||(opts.origin==="correction"?"تصحيح خطأ في التسجيل":"حركة فعلية بطلب العميل"),installmentDate:opts.installmentDate,allowCreditSale:true,refundAmount:0,refundMethod:opts.refundMethod,printSnapshot:opts.printSnapshot});
  const unchanged=(old:AccountingSheetRow,next:typeof targets[number])=>old.productId===next.productId&&old.details===next.details&&old.unit===next.unit;
  // Changes to a linked item's text/unit are not proof of a different physical item.
  for(const n of targets){const old=oldMap.get(n.id);if(old&&old.productId&&old.productId===n.productId&&!unchanged(old,n))throw Error("لتغيير نوع أو وحدة البضاعة المرتبطة بالمخزون، احذف البند القديم واختر البديل من عربة التسوق. لا تغيّر الاسم فقط.");}
  const addReturn=(old:AccountingSheetRow,q:number)=>{
    const raw=working.items.find(r=>r.id===old.id)!;
    const tracked=Math.min(q,availableStockReturnQuantity(working,raw)),legacy=quantity(q-tracked);
-   if(tracked>0)steps.push({kind:"return",id:"return-"+old.id+"-tracked",lineId:old.id,quantity:tracked,disposition:opts.dispositions?.[old.id]||"restock"});
+   if(tracked>0)steps.push({kind:"return",id:"return-"+old.id+"-tracked",lineId:old.id,quantity:tracked,disposition:opts.origin==="correction"?"restock":opts.dispositions?.[old.id]||"restock"});
    if(legacy>0)steps.push({kind:"return",id:"return-"+old.id+"-legacy",lineId:old.id,quantity:legacy,disposition:"legacy-untracked"});
  };
  for(const old of before){const n=targetMap.get(old.id),same=n&&unchanged(old,n);const q=quantity(old.quantity-(same?n!.quantity:0));if(q>0)addReturn(old,q)}
@@ -89,4 +89,22 @@ export function deriveEditorMovements(source:Invoice,rows:AccountingSheetRow[],e
  const preview=applyInvoiceMovements(source,products,request());
  if(money(preview.batch.after)!==targetTotal)throw Error("القيمة المستخرجة من الحركات لا تطابق الورقة المعدلة؛ لم يُحفظ أي تغيير.");
  return {request:{...request(),allowCreditSale:!!opts.allowCreditSale,refundAmount:opts.refundAmount||0},preview,targetTotal};
+}
+
+// Keep formatting/reordering in the existing invoice editor without recording
+// a false sale or return. Financially changed drafts must use the movement review.
+export function presentationOnlyRows(source:Invoice,rows:AccountingSheetRow[],extras:AccountingInvoiceExtras,stored:AccountingSheetRow[]):AccountingSheetRow[]|null{
+ const before=movementEditorRows(source);
+ const used=rows.filter(r=>!r.isSeparator&&(r.details?.trim()||Number(r.total)||Number(r.unitPrice)||Number(r.quantity)>0||r.productId));
+ const relevant=(r:AccountingSheetRow)=>JSON.stringify([r.id,r.productId||"",r.details,r.unit||"",r.quantity,r.unitPrice]);
+ if(used.length!==before.length||new Set(used.map(r=>r.id)).size!==used.length||before.some(r=>!used.some(n=>relevant(n)===relevant(r))))return null;
+ if(money(sheetTotals(used,extras).netTotal)!==money(getInvoiceLedgerTotals(source).sales))return null;
+ const keys=["rowFontSize","rowFontColor","rowFontBold","rowFontItalic","rowFontUnderline","rowFontStrike","rowBackgroundColor"] as const;
+ const byId=new Map(rows.map(r=>[r.id,r]));
+ const originals=new Map(stored.map(r=>[r.id,r]));
+ const apply=(r:AccountingSheetRow)=>{const n=byId.get(r.id);if(!n)return r;const next={...r};for(const key of keys){if(n[key]===undefined)delete next[key];else Object.assign(next,{[key]:n[key]})}return next;};
+ const visible=rows.flatMap(r=>originals.has(r.id)?[apply(originals.get(r.id)!)]:r.isManual&&!r.details.trim()&&!r.quantity&&!r.unitPrice&&!r.total&&!r.productId?[r]:[]);
+ // Preserve hidden return adjustment rows and fully returned source rows.
+ const seen=new Set(visible.map(r=>r.id));
+ return [...visible,...stored.filter(r=>!seen.has(r.id))];
 }

@@ -4,13 +4,15 @@ import {getInvoiceLedgerTotals} from "./debtLedgerSources";
 import {applySalesReturn,availableCredit,availableReturnQuantity,availableStockReturnQuantity,returnGoods,returnUnavailable,returnVersion,settleReturnCredit,type ReturnDisposition,type SalesReturnRecord} from "./salesReturns";
 import {allocateReturnAgainstInstallments,invoiceInstallmentRemaining} from "./returnInstallments";
 
+export type MovementOrigin = "correction" | "customer";
+export const movementOriginLabel=(origin?:MovementOrigin)=>origin==="correction"?"تصحيح خطأ":"حركة العميل";
 export type MovementStep =
  | {kind:"add"|"increase";id:string;productId?:string;name?:string;unit?:string;lineId?:string;quantity:number;unitPrice:number;discount:number;total?:number}
  | {kind:"return";id:string;lineId:string;quantity:number;disposition:ReturnDisposition}
  | {kind:"price";id:string;lineId:string;unitPrice:number;discount:number;total?:number};
 export type MovementResult={id:string;kind:MovementStep["kind"];lineId:string;name:string;quantityBefore:number;quantityAfter:number;unitPriceBefore:number;unitPriceAfter:number;discount:number;delta:number;before:number;after:number;paid:number;stockIn:number;stockOut:number;returnId?:string;condition?:ReturnDisposition;rollback?:MovementRollback;cancelled?:MovementCancellation};
-export type MovementBatch={id:string;at:string;reason:string;requestKey:string;steps:MovementResult[];before:number;after:number;paid:number;remaining:number;credit:number;refund:number;archivedReturn?:SalesReturnRecord;cancelled?:MovementCancellation;printSnapshot?:import("../studio/invoiceDesign").InvoicePrintSnapshot|null};
-export type MovementRequest={id:string;at:string;reason:string;expected:string;steps:MovementStep[];cancelIds?:string[];installmentDate?:string;allowCreditSale?:boolean;refundAmount?:number;refundMethod?:string;printSnapshot?:import("../studio/invoiceDesign").InvoicePrintSnapshot|null};
+export type MovementBatch={origin?:MovementOrigin;id:string;at:string;reason:string;requestKey:string;steps:MovementResult[];before:number;after:number;paid:number;remaining:number;credit:number;refund:number;archivedReturn?:SalesReturnRecord;cancelled?:MovementCancellation;printSnapshot?:import("../studio/invoiceDesign").InvoicePrintSnapshot|null};
+export type MovementRequest={origin?:MovementOrigin;id:string;at:string;reason:string;expected:string;steps:MovementStep[];cancelIds?:string[];installmentDate?:string;allowCreditSale?:boolean;refundAmount?:number;refundMethod?:string;printSnapshot?:import("../studio/invoiceDesign").InvoicePrintSnapshot|null};
 const cents=(n:number)=>{const v=Math.round(n*100);if(!Number.isFinite(n)||!Number.isSafeInteger(v))throw Error("المبلغ غير صالح.");return v};
 const money=(n:number)=>cents(n)/100;
 const qty=(n:number)=>{if(!Number.isFinite(n)||n<=0||Math.round(n*1e8)/1e8!==n)throw Error("الكمية غير صالحة.");return n};
@@ -95,7 +97,8 @@ function protectBase(i:Invoice,at:string){
 }
 export function applyInvoiceMovements(source:Invoice,products:Product[],request:MovementRequest){
  if(request.cancelIds)return applyMovementCancellation(source,products,request);
- const key=JSON.stringify({steps:request.steps,reason:request.reason.trim(),installmentDate:request.installmentDate||"",allowCreditSale:!!request.allowCreditSale,refundAmount:request.refundAmount||0,refundMethod:request.refundMethod||""});
+ if(request.origin==="correction"&&request.steps.some(s=>s.kind==="return"&&s.disposition==="damaged"))throw Error("تصحيح الخطأ لا يعني استلام بضاعة تالفة.");
+ const key=JSON.stringify({...(request.origin?{origin:request.origin}:{}),steps:request.steps,reason:request.reason.trim(),installmentDate:request.installmentDate||"",allowCreditSale:!!request.allowCreditSale,refundAmount:request.refundAmount||0,refundMethod:request.refundMethod||""});
  const old=source.invoiceMovements?.find(b=>b.id===request.id);
  if(old){if(old.requestKey!==key)throw Error("رقم الحركة مستخدم ببيانات مختلفة.");return {invoice:source,products:[] as Product[],batch:old,duplicate:true}}
  const blocked=movementUnavailable(source);if(blocked)throw Error(blocked);
@@ -124,14 +127,14 @@ export function applyInvoiceMovements(source:Invoice,products:Product[],request:
     lineId=raw.id;
     i={...i,items:i.items.map(r=>r.id===raw.id?{...r,quantity:roundQty(r.quantity+q),total:money(r.total+row.total),...(i.embeddedSheetId&&p?{stockPostedQuantity:roundQty(Number(r.stockPostedQuantity||0)+q),stockPostedProductId:p.id}:{})}:r)};
    }else i={...i,items:[...i.items,row]};
-   if(p){const m:ProductStockMovement={id:id+"-out",type:"sale",quantity:-q,createdAt:request.at,referenceId:id,customerName:i.customerName,unitCost:p.purchasePrice,note:"إضافة بضاعة · "+i.invoiceNumber};
+   if(p){const m:ProductStockMovement={id:id+"-out",type:request.origin==="correction"?"adjustment":"sale",quantity:-q,createdAt:request.at,referenceId:id,customerName:i.customerName,unitCost:p.purchasePrice,note:(request.origin==="correction"?"تصحيح صرف مخزني":"إضافة بضاعة")+" · "+i.invoiceNumber};
    updates.set(p.id,{...p,quantity:roundQty(p.quantity-q),stockMovements:[m,...(p.stockMovements||[])].slice(0,250)});}
 
   }else if(st.kind==="return"){
    if(!line)throw Error("البضاعة غير متاحة للإرجاع.");
    if(st.disposition==="credit-only")throw Error("التعويض دون بضاعة يسجل من الإشعار الدائن.");
    lineId=line.id;name=line.details;qb=line.quantity;pb=line.unitPrice;pa=pb;qa=roundQty(qb-st.quantity);stockIn=st.disposition==="restock"||st.disposition==="damaged"?st.quantity:0;
-   const r=applySalesReturn(i,currentProducts(),{id,at:request.at,reason:request.reason,lines:[{lineId,quantity:st.quantity,disposition:st.disposition}],refundAmount:0,method:"",expected:returnVersion(i),captureRollback:false});
+   const r=applySalesReturn(i,currentProducts(),{id,at:request.at,reason:request.reason,lines:[{lineId,quantity:st.quantity,disposition:st.disposition}],refundAmount:0,method:"",expected:returnVersion(i),captureRollback:false,origin:request.origin});
    i=r.invoice;for(const p of r.products)updates.set(p.id,p);returnId=r.record.id;
   }else{
    if(!line)throw Error("حدد بنداً متاحاً لتعديل سعره.");
@@ -153,7 +156,7 @@ export function applyInvoiceMovements(source:Invoice,products:Product[],request:
    }else i={...i,items:i.items.map(r=>r.id===raw.id?{...r,unitPrice:price,singleUnitPrice:price,total:nextTotal}:r)};
    if(delta<0){
     const amount=-delta,debtApplied=Math.min(amount,before.remaining);
-    const record:SalesReturnRecord={id,kind:"credit-note",invoiceId:i.id,invoiceNumber:i.invoiceNumber,customerId:i.customerId,customerName:i.customerName,at:request.at,reason:"تعديل سعر · "+name+" · "+request.reason,lines:[],amount,gross:amount,discount:0,before:before.remaining,debtApplied,after:money(before.remaining-debtApplied),refundAmount:0,creditAmount:money(amount-debtApplied),method:"",requestKey:key};
+    const record:SalesReturnRecord={id,...(request.origin?{origin:request.origin}:{}),kind:"credit-note",invoiceId:i.id,invoiceNumber:i.invoiceNumber,customerId:i.customerId,customerName:i.customerName,at:request.at,reason:"تعديل سعر · "+name+" · "+request.reason,lines:[],amount,gross:amount,discount:0,before:before.remaining,debtApplied,after:money(before.remaining-debtApplied),refundAmount:0,creditAmount:money(amount-debtApplied),method:"",requestKey:key};
     i={...i,salesReturns:[...(i.salesReturns||[]),record]};returnId=id;
    }
   }
@@ -181,6 +184,6 @@ export function applyInvoiceMovements(source:Invoice,products:Product[],request:
   if(!request.allowCreditSale)throw Error("ظهر فرق مستحق على فاتورة نقدية. أكد تسجيل الفرق كآجل ثم سدده من تبويب تسديد.");
   i={...i,invoiceExtras:{...i.invoiceExtras,settlementMode:"free",paymentStatus:end.paid>0?"مدفوعة جزئياً":"غير مدفوعة"}};
  }
- const batch:MovementBatch={id:request.id,at:request.at,reason:request.reason.trim(),requestKey:key,steps,before:original.sales,after:end.sales,paid:end.paid,remaining:end.remaining,credit:money(Math.max(0,end.paid-end.sales)),refund,...(request.printSnapshot?{printSnapshot:request.printSnapshot}:{})};
+ const batch:MovementBatch={...(request.origin?{origin:request.origin}:{}),id:request.id,at:request.at,reason:request.reason.trim(),requestKey:key,steps,before:original.sales,after:end.sales,paid:end.paid,remaining:end.remaining,credit:money(Math.max(0,end.paid-end.sales)),refund,...(request.printSnapshot?{printSnapshot:request.printSnapshot}:{})};
  return {invoice:{...recalc(i),invoiceMovements:[...(i.invoiceMovements||[]),batch]},products:[...updates.values()],batch,duplicate:false};
 }

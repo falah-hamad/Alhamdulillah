@@ -1,4 +1,5 @@
-import type {InvoiceHistoryEntry} from "./invoiceViews";
+import {currentSheet,type InvoiceHistoryEntry} from "./invoiceViews";
+import {invoicePaper} from "./invoicePaper";
 import type {MovementBatch,MovementResult} from "./invoiceMovements";
 import type {SalesReturnRecord} from "./salesReturns";
 import {receiptDoc,sale,sheetDoc} from "../studio/model";
@@ -34,19 +35,20 @@ interface Sources {
 }
 export function salesReturnDocument(r:SalesReturnRecord):PrintableDocument & {fields:Record<string,string|number>}{
   const disposition={restock:"سليمة",damaged:"تالفة", "credit-only":"تعويض دون استلام","legacy-untracked":"تسوية دون حركة مخزون"};
-  return {id:r.id,reference:r.id,title:r.kind==="credit-note"?"إشعار دائن":"فاتورة مرتجعة",label:r.invoiceNumber+" · "+r.customerName,party:r.customerName,date:r.at,
+  return {id:r.id,reference:r.id,title:r.origin==="correction"?"تسوية تصحيح خطأ":r.kind==="credit-note"?"إشعار دائن":"فاتورة مرتجعة",label:r.invoiceNumber+" · "+r.customerName,party:r.customerName,date:r.at,
     headers:["البيان","الكمية","سعر الوحدة الأصلي","الخصم","حالة البضاعة","الصافي"],
     rows:r.lines.length?r.lines.map(l=>[l.name,l.quantity,l.originalUnitPrice,l.discount,disposition[l.disposition],l.amount]):[["تسوية مالية","","",0,"دون بضاعة",r.amount]],
     totals:[["قيمة المرتجع",r.amount],["الدين قبل المرتجع",r.before],["الخصم من الدين",r.debtApplied],["الدين بعد المرتجع",r.after],["المردود فعلياً",r.refundAmount],["رصيد دائن ناشئ",r.creditAmount]],
     fields:{"رقم الفاتورة الأصلية":r.invoiceNumber,"رقم المرتجع":r.id,"سبب المرتجع":r.reason,"طريقة رد المبلغ":r.method||""},
     note:"مرجع فاتورة البيع: "+r.invoiceNumber+" · "+r.reason+(r.method?" · طريقة الرد: "+r.method:"")};
 }
+const correctionLabels={add:"تصحيح بند مفقود",increase:"تصحيح زيادة كمية",return:"تصحيح نقص كمية",price:"تصحيح السعر والخصم",credit:"تصحيح مبلغ"} as const;
 const movementLabels:Record<MovementResult["kind"],string>={add:"إضافة بضاعة",increase:"زيادة كمية",return:"ترجيع بضاعة",price:"تعديل السعر والخصم"};
 export function invoiceMovementDocument(invoice:{id:string;invoiceNumber:string;customerName:string},rows:{batch:MovementBatch;step:MovementResult}[],single=false,summary?:{sales:number;paid:number;remaining:number}):PrintableDocument & {fields:Record<string,string|number>}{
- const first=rows[0],heading=single&&first?movementLabels[first.step.kind]+(first.step.cancelled?" · ملغاة":""):"كشف حركات الفاتورة";
+ const first=rows[0],heading=single&&first?(first.batch.origin==="correction"?correctionLabels[first.step.kind]:movementLabels[first.step.kind])+(first.step.cancelled?" · ملغاة":""):"كشف حركات الفاتورة";
  return {id:single&&first?first.step.id:invoice.id+"-movements",title:heading,label:invoice.customerName+" · "+heading,reference:single&&first?first.step.id:invoice.invoiceNumber,party:invoice.customerName,date:first?.batch.at,
  headers:["التاريخ","الحركة","الصنف","الكمية قبل","الكمية بعد","السعر قبل","السعر بعد","الفرق"],
- rows:rows.map(({batch,step})=>[batch.at.slice(0,10),movementLabels[step.kind],step.name,step.quantityBefore,step.quantityAfter,step.unitPriceBefore,step.unitPriceAfter,step.delta]),
+ rows:rows.map(({batch,step})=>[batch.at.slice(0,10),batch.origin==="correction"?correctionLabels[step.kind]:movementLabels[step.kind],step.name,step.quantityBefore,step.quantityAfter,step.unitPriceBefore,step.unitPriceAfter,step.delta]),
  totals:[["صافي الحركات",Math.round(rows.reduce((n,r)=>n+r.step.delta,0)*100)/100],...(single&&first?[["القيمة قبل",first.step.before],["القيمة بعد",first.step.after],["المسدد عند الحركة",first.step.paid]] as [string,number][]:summary?[["قيمة الفاتورة الحالية",summary.sales],["المسدد",summary.paid],["المتبقي",summary.remaining]] as [string,number][]:[])],
  fields:{"رقم الفاتورة الأصلية":invoice.invoiceNumber,"نوع الحركة":heading,"رقم الحركة":single&&first?first.step.id:"","سبب الحركة":single&&first?first.batch.reason:"","دخول المخزون":rows.reduce((n,r)=>n+r.step.stockIn,0),"خروج المخزون":rows.reduce((n,r)=>n+r.step.stockOut,0)},note:"الفاتورة الأصلية: "+invoice.invoiceNumber+(single&&first?" · "+first.batch.reason+(first.step.cancelled?" · سبب الإلغاء: "+first.step.cancelled.reason:""):" · الحركات المعتمدة فقط")};
 }
@@ -57,7 +59,7 @@ const roundMoney=(n:number)=>Math.round(n*100)/100;
 export function movementHistoryRows(records:InvoiceHistoryEntry[]):PrintableDocument["rows"]{
  return records.flatMap((r,index)=>{
   const step=r.detail?.step;
-  const label=historyLabels[r.kind]+" ("+(index+1)+")";
+  const label=(r.origin==="correction"?correctionLabels[r.kind]:historyLabels[r.kind])+" ("+(index+1)+")";
   const date=r.at.slice(0,10);
   if(step)return [[date,label,r.name,step.quantityBefore,step.quantityAfter,step.unitPriceBefore,step.unitPriceAfter,r.delta]];
   const lines=r.lines||[];
@@ -98,8 +100,8 @@ export function movementHistoryGroups(records:InvoiceHistoryEntry[]):DocumentTab
    if(difference)parts.push(["فرق تسوية المستند","—","—","—","—","—",difference]);
    return parts;
   });
-  return {heading:historyLabels[kind]+" رقم "+(index+1)+"  |  "+first.at.slice(0,10),headers,rows,
-   summaryLabel:kind==="return"?"إجمالي الترجيع":kind==="credit"?"إجمالي الإشعار الدائن":kind==="price"?"صافي فرق السعر":"إجمالي الإضافة",
+  return {heading:(first.origin==="correction"?correctionLabels[kind]:historyLabels[kind])+" رقم "+(index+1)+"  |  "+first.at.slice(0,10),headers,rows,
+   summaryLabel:first.origin==="correction"?"قيمة التصحيح":kind==="return"?"إجمالي الترجيع":kind==="credit"?"إجمالي الإشعار الدائن":kind==="price"?"صافي فرق السعر":"إجمالي الإضافة",
    summaryValue:kind==="return"||kind==="credit"?-delta:delta};
  });
 }
@@ -109,16 +111,17 @@ export function templateDocuments(k:PrintKind,s:Sources):PrintableDocument[] {
   const itemHeaders=["البيان","الكمية","سعر الوحدة","المبلغ"];
   switch(k) {
     case "pos":case "sales":case "statement":{const byId=new Map(s.products.map(p=>[p.id,p]));return s.invoices.filter(i=>(k!=="pos"||i.pos)&&!i.isDeleted&&i.items?.length).map(i=>{
-      const d=sale(i,s.customers.find(c=>c.id===i.customerId),byId,k==="statement");
+      const customer=s.customers.find(c=>c.id===i.customerId);
+      const d=k==="sales"&&!i.pos&&customer&&(i.invoiceMovements?.length||i.salesReturns?.length)?sheetDoc(customer,currentSheet(invoicePaper(i))):sale(i,customer,byId,k==="statement");
       return k==="statement"?{...d,title:"كشف حساب",reference:i.displayName||i.invoiceNumber}:d
     });}
-    case "sheets":return s.customers.filter(c=>!c.isDeleted).flatMap(c=>getCustomerAccountingSheets(c).map(sheet=>sheetDoc(c,sheet)));
+    case "sheets":return s.customers.filter(c=>!c.isDeleted).flatMap(c=>getCustomerAccountingSheets(c).map(sheet=>sheetDoc(c,currentSheet(sheet))));
     case "orders": case "quotes": case "salesReturns": {
       const listed=s.records.filter(r=>r.kind===(k==="quotes"?"quote":k==="orders"?"order":"return")).map(r=>({
         id:r.id,title:printKinds[k][0],label:r.customerName+" · "+r.createdAt.slice(0,10)+" · "+r.id.slice(-6),party:r.customerName,date:r.createdAt,
         headers:itemHeaders,rows:details(r.items),totals:[["الإجمالي",r.amount]] as [string,number][],note:r.note}));
       if(k!=="salesReturns")return listed;
-      return [...listed,...s.invoices.flatMap(i=>(i.salesReturns||[]).map(salesReturnDocument)),...s.customers.flatMap(c=>getCustomerAccountingSheets(c).flatMap(s=>(s.salesReturns||[]).map(salesReturnDocument))),...s.invoices.flatMap(i=>(i.items||[]).filter(r=>r.isRefundRow&&!r.salesReturnId).map(r=>({
+      return [...listed,...s.invoices.flatMap(i=>(i.salesReturns||[]).filter(r=>r.origin!=="correction").map(salesReturnDocument)),...s.customers.flatMap(c=>getCustomerAccountingSheets(c).flatMap(s=>(s.salesReturns||[]).filter(r=>r.origin!=="correction").map(salesReturnDocument))),...s.invoices.flatMap(i=>(i.items||[]).filter(r=>r.isRefundRow&&!r.salesReturnId).map(r=>({
         id:i.id+"-"+r.id,title:"رد مبلغ على فاتورة",label:i.invoiceNumber+" · "+i.customerName,party:i.customerName,date:r.createdAt||i.date,
         headers:["البيان","المبلغ المردود"],rows:[[r.details,Math.abs(r.total)]]
       })))];

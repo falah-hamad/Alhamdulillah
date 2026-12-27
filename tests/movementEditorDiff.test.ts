@@ -79,3 +79,45 @@ test("exact cent allocation does not create phantom price movement on unchanged 
  const r=deriveEditorMovements(i,[...rows,{id:"x",details:"خدمة",unit:"",quantity:1,unitPrice:1,total:1}],{...i.invoiceExtras,discountValue:0},products,options(i));
  assert.equal(r.preview.batch.after,30.99);assert.equal(r.request.steps.length,1);
 });
+
+test("one editor distinguishes a registration correction from a real customer return; same current invoice and stock, different history",async()=>{
+ const {invoiceHistory,currentSheet}=await import("../src/lib/invoiceViews");
+ const {invoicePaper}=await import("../src/lib/invoicePaper");
+ const {invoiceMovementDocument}=await import("../src/lib/templatePrintData");
+ const i=source(true,0);
+ const rows=movementEditorRows(i).map(r=>r.id==="c1"?{...r,quantity:1,total:20000}:r);
+ const wrong=deriveEditorMovements(i,rows,i.invoiceExtras!,products,{...options(i,"wrong"),origin:"correction"}).preview;
+ const genuine=deriveEditorMovements(i,rows,i.invoiceExtras!,products,{...options(i,"real"),origin:"customer"}).preview;
+ for(const r of [wrong,genuine]){
+   assert.equal(r.invoice.id,i.id);
+   assert.equal(r.invoice.invoiceNumber,i.invoiceNumber);
+   assert.equal(r.batch.after,60000);
+   assert.equal(r.products[0].quantity,12);
+   assert.equal(currentSheet(invoicePaper(r.invoice)).rows.find(x=>x.id==="c1")?.quantity,1);
+   assert.equal(r.invoice.salesReturnBase?.items[0].quantity,3);
+ }
+ assert.equal(wrong.invoice.salesReturns?.[0].origin,"correction");
+ assert.equal(wrong.products[0].stockMovements?.[0].type,"adjustment");
+ assert.equal(genuine.products[0].stockMovements?.[0].type,"return");
+ assert.equal(invoiceHistory(wrong.invoice)[0].origin,"correction");
+ assert.equal(invoiceHistory(genuine.invoice)[0].origin,"customer");
+ assert.match(invoiceMovementDocument(i,[{batch:wrong.batch,step:wrong.batch.steps[0]}],true).title,/تصحيح/);
+ const undone=applyInvoiceMovements(wrong.invoice,wrong.products,{id:"delete",at,expected:movementVersion(wrong.invoice),reason:"خطأ",steps:[],cancelIds:[wrong.batch.steps[0].id]});
+ assert.equal(undone.batch.steps[0].cancelled?.reason,"خطأ");
+ assert.equal(undone.products[0].quantity,10);
+ assert.equal(getInvoiceLedgerTotals(undone.invoice).sales,100000);
+ assert.equal(invoiceHistory(undone.invoice).filter(x=>!x.cancelled).length,0);
+});
+test("presentation-only save preserves raw return evidence and never posts a movement",async()=>{
+ const {presentationOnlyRows}=await import("../src/lib/movementEditorDiff");
+ const i=source(true,0),rows=movementEditorRows(i).map(r=>r.id==="c1"?{...r,quantity:2,total:40000}:r);
+ const r=deriveEditorMovements(i,rows,i.invoiceExtras!,products,{...options(i),origin:"customer"}).preview;
+ const raw=r.invoice.items.map(x=>({...x,unit:x.unit||""}));
+ const style=movementEditorRows(r.invoice).map(row=>({...row,rowFontBold:true}));
+ const visual=presentationOnlyRows(r.invoice,style,r.invoice.invoiceExtras!,raw);
+ assert.ok(visual);
+ assert.equal(visual.find(x=>x.id==="c1")?.quantity,3);
+ assert.equal(visual.find(x=>x.id==="c1")?.rowFontBold,true);
+ assert.ok(visual.some(x=>x.isSalesReturnAdjustment));
+ assert.equal(presentationOnlyRows(r.invoice,[{...style[0],quantity:1},...style.slice(1)],r.invoice.invoiceExtras!,raw),null);
+});

@@ -13,6 +13,7 @@ export type SalesReturnRequest = {
   refundAmount: number; method: string; expected: string; creditOnlyAmount?: number; posStamp?: Stamp;
   printSnapshot?: InvoicePrintSnapshot | null;
   captureRollback?:boolean;
+  origin?:import("./invoiceMovements").MovementOrigin;
 };
 export type SalesReturnLine = ReturnLineInput & {
   productId: string; name: string; originalUnitPrice: number; unitCost?: number;
@@ -20,6 +21,7 @@ export type SalesReturnLine = ReturnLineInput & {
   quantityBefore?:number; quantityAfter?:number;
 };
 export type SalesReturnRecord = {
+  origin?:import("./invoiceMovements").MovementOrigin;
   id: string; kind?: "credit-note" | "return"; invoiceId: string; invoiceNumber: string; customerId: string; customerName: string;
   at: string; reason: string; lines: SalesReturnLine[];
   amount: number; gross: number; discount: number; before: number; debtApplied: number;
@@ -168,7 +170,7 @@ export function applySalesReturn(invoice: Invoice, products: Product[], request:
   const p=previewSalesReturn(invoice,request.lines,request.creditOnlyAmount,!!request.posStamp);
   const refund=cents(request.refundAmount);
   if(refund<0||refund>cents(p.entitlement)||request.refundAmount!==money(refund)||(refund>0&&!request.method.trim())) throw Error("المبلغ المردود يجب ألا يتجاوز حق العميل. حدد طريقة الرد.");
-  const record: SalesReturnRecord={id:request.id,kind:request.creditOnlyAmount!==undefined?"credit-note":"return",invoiceId:invoice.id,invoiceNumber:invoice.invoiceNumber,
+  const record: SalesReturnRecord={...(request.origin?{origin:request.origin}:{}),id:request.id,kind:request.creditOnlyAmount!==undefined?"credit-note":"return",invoiceId:invoice.id,invoiceNumber:invoice.invoiceNumber,
     customerId:invoice.customerId,customerName:invoice.customerName,at:request.at,reason,lines:p.lines.map(l=>{
       const original=invoice.items.find(r=>r.id===l.lineId);
       if(!original||l.disposition==="credit-only")return l;
@@ -229,7 +231,7 @@ export function applySalesReturn(invoice: Invoice, products: Product[], request:
     const product=updates.get(l.productId)||products.find(x=>x.id===l.productId);
     if(!product||product.isDeleted)throw Error("الصنف "+l.name+" غير موجود بالمخزون. لا تعتمد المرتجع حتى تراجع ارتباطه.");
     const base={createdAt:request.at,referenceId:request.id,customerName:invoice.customerName,...(l.unitCost===undefined?{}:{unitCost:l.unitCost})};
-    const received:ProductStockMovement={...base,id:request.id+"-"+l.lineId+"-in",type:"return",quantity:l.quantity,note:"مرتجع "+invoice.invoiceNumber+" · "+reason};
+    const received:ProductStockMovement={...base,id:request.id+"-"+l.lineId+"-in",type:request.origin==="correction"?"adjustment":"return",quantity:l.quantity,note:(request.origin==="correction"?"تصحيح صرف خاطئ ":"مرتجع ")+invoice.invoiceNumber+" · "+reason};
     const moves:ProductStockMovement[]=l.disposition==="damaged"?[{...base,id:request.id+"-"+l.lineId+"-damaged",type:"damaged",quantity:-l.quantity,note:"إتلاف مرتجع "+invoice.invoiceNumber},received]:[received];
     updates.set(product.id,{...product,quantity:Math.round((product.quantity+(l.disposition==="restock"?l.quantity:0))*1e8)/1e8,stockMovements:[...moves,...(product.stockMovements||[])].slice(0,250)});
   }
