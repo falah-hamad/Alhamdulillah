@@ -7,7 +7,7 @@ const saleRow=(r:AccountingSheetRow)=>!!r.productId&&!r.sheetReference&&!r.isSep
 const financial=(r:AccountingSheetRow)=>JSON.stringify([r.id,r.productId||"",r.quantity,r.unitPrice,r.total,!!r.isSalesReturnAdjustment]);
 const history=(s:AccountingSheet)=>accountingIdentity({movements:s.invoiceMovements||[],returns:s.salesReturns||[],base:s.salesReturnBase,managed:(s.invoiceExtras?.installmentPayments||[]).filter(p=>p.returnSettlement).map(p=>[p.id,p.amount,p.salesReturnId,p.returnCreditTransfer||false]),adjustments:s.rows.filter(r=>r.isSalesReturnAdjustment).map(financial)});
 export function accountingVersion(c:Customer){
- const value={sheets:getCustomerAccountingSheets(c),customerPayments:c.accountingSheetPayments||[]};
+ const value={sheets:getCustomerAccountingSheets(c),customerPayments:c.accountingSheetPayments||[],deletedSheets:c.deletedAccountingSheets||[]};
  return accountingIdentity(value);
 }
 export function prepareEmbeddedStockSave(previous:Customer,next:Customer,products:Product[],opId:string,at:string,postStock:boolean):{customer:Customer;products:Product[]}{
@@ -15,6 +15,7 @@ export function prepareEmbeddedStockSave(previous:Customer,next:Customer,product
  const oldSheets=getCustomerAccountingSheets(previous),incoming=getCustomerAccountingSheets(next);
  const oldById=new Map(oldSheets.map(s=>[s.id,s]));
  const updates=new Map<string,Product>(),deltas=new Map<string,number>(),moves=new Map<string,ProductStockMovement[]>();
+ if(incoming.some(s=>previous.deletedAccountingSheets?.some(a=>a.sheet.id===s.id)))throw Error("الفاتورة محذوفة ولا يمكن إعادتها من حفظ قديم.");
  if(new Set(incoming.map(s=>s.id)).size!==incoming.length)throw Error("تكرر مرجع الفاتورة.");
  const movement=(sheetId:string,row:AccountingSheetRow,delta:number)=>{
    if(!delta)return;

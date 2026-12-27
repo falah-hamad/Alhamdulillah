@@ -57,7 +57,7 @@ interface InvoicesViewProps {
   onCreate: () => void;
   invoices: Invoice[];
   settings: SystemSettings;
-  deleteInvoice: (id: string) => void;
+  deleteInvoice: (id: string) => void | Promise<void>;
   onSelectInvoiceForLedger: (customerId: string, invoiceId: string) => void;
 }
 
@@ -92,10 +92,11 @@ export default function InvoicesView({
     }
   };
 
-  const handleDelete = (id: string, num: string) => {
+  const [deletionError,setDeletionError]=useState("");
+  const handleDelete = async (id: string, num: string) => {
     if (confirm(`هل أنت متأكد من حذف الفاتورة رقم "${num}"؟ سيعاد إرجاع كميات البضائع لمستودعك ويُلغى متبقي الدين.`)) {
-      deleteInvoice(id);
-      if (previewInvoiceId === id) setPreviewInvoiceId(null);
+      setDeletionError("");
+      try{await deleteInvoice(id);if (previewInvoiceId === id) setPreviewInvoiceId(null)}catch(e){setDeletionError(e instanceof Error?e.message:"تعذر حذف الفاتورة.");}
     }
   };
 
@@ -232,6 +233,7 @@ export default function InvoicesView({
           ))}
         </div>
         <div className="ih-list" ref={listRef}>
+          {deletionError&&<p role="alert" className="rounded-lg bg-amber-50 p-3 text-sm text-amber-900">{deletionError}</p>}
           <div className="ih-tools">
             <label className="ih-search">
               <Search size={19}/>
@@ -318,7 +320,7 @@ export default function InvoicesView({
               <button onClick={()=>actionsRef.current?.close()} aria-label="إغلاق"><X size={19}/></button></header>
             <button onClick={()=>{actionsRef.current?.close();openPreview(actionInvoice.id)}}><Printer size={18}/> معاينة وطباعة الوصل</button>
             <button onClick={()=>{actionsRef.current?.close();onSelectInvoiceForLedger(actionInvoice.customerId,actionInvoice.id)}}><BookOpen size={18}/> فتح الفاتورة</button>
-            {!catalog.entries.has(actionInvoice.id)&&!actionInvoice.salesReturns?.length&&!actionInvoice.items.some(r=>r.returnCreditSettlementId)&&<button className="ih-remove" onClick={()=>{actionsRef.current?.close();handleDelete(actionInvoice.id,actionInvoice.invoiceNumber)}}><Trash2 size={18}/> حذف الفاتورة</button>}
+            {!catalog.entries.has(actionInvoice.id)&&<button className="ih-remove" onClick={()=>{actionsRef.current?.close();void handleDelete(actionInvoice.id,actionInvoice.invoiceNumber)}}><Trash2 size={18}/> حذف الفاتورة</button>}
           </>}
         </dialog>
       </section>

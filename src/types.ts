@@ -204,6 +204,7 @@ export interface Customer {
   accountingSheetDate?: string;
   accountingSheetRows?: AccountingSheetRow[];
   accountingSheets?: AccountingSheet[];
+  deletedAccountingSheets?: import("./lib/invoiceDeletion").DeletedAccountingSheet[];
   accountingSheetCategories?: AccountingSheetCategory[];
   verticalLedgerCategories?: AccountingSheetCategory[];
   activeAccountingSheetId?: string;
@@ -319,6 +320,7 @@ export interface Supplier {
   accountingSheetDate?: string;
   accountingSheetRows?: AccountingSheetRow[];
   accountingSheets?: AccountingSheet[];
+  deletedAccountingSheets?: import("./lib/invoiceDeletion").DeletedAccountingSheet[];
   accountingSheetCategories?: AccountingSheetCategory[];
   verticalLedgerCategories?: AccountingSheetCategory[];
   activeAccountingSheetId?: string;
@@ -366,6 +368,7 @@ export interface InvoiceInstallment {
 }
 
 export interface Invoice {
+  deletionProof?: import("./lib/invoiceDeletion").InvoiceDeletionProof;
   /** Read-only adapter for the customer-owned ledger invoice. Never persist as a second invoice. */
   embeddedSheetId?: string;
   embeddedReturnBlocked?: string;

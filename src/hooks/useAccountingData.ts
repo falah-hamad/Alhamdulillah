@@ -1,3 +1,4 @@
+import {prepareInvoiceDeletion,deletionProductIds,deletionVersion,type InvoiceDeletionRequest,type InvoiceDeletionProof} from "../lib/invoiceDeletion";
 import {cancellationProductIds} from "../lib/movementCancellation";
 import {accountingIdentity} from "../lib/accountingIdentity";
 import {applyInvoiceMovements,type MovementRequest,type MovementBatch} from "../lib/invoiceMovements";
@@ -55,6 +56,7 @@ import {
   deleteDoc,
   onSnapshot,
   getDoc,
+  getDocs,query,where,
   writeBatch,
 } from "firebase/firestore";
 import {
@@ -783,6 +785,7 @@ export function useAccountingData() {
   const updateCustomer = async (updated: Customer,options?:{postAccountingStock?:boolean}):Promise<void> => {
     const local=latestState.current,prior=local.customers.find(c=>c.id===updated.id);
     const uid=currentUser?.uid,post=!!options?.postAccountingStock;
+    if(prior?.deletedAccountingSheets)updated={...updated,deletedAccountingSheets:prior.deletedAccountingSheets};
     if(post&&!prior)throw Error("لم تُحمّل بيانات العميل بعد. أعد فتح الفاتورة.");
     const changed=prior&&(post||accountingVersion(prior)!==accountingVersion(updated));
     if(prior&&changed){
@@ -840,7 +843,7 @@ export function useAccountingData() {
     if (uid) {
       // Profile edits must not overwrite independently committed accounting sheets.
       if(prior&&!changed){
-        const {accountingSheets:_s,accountingSheetRows:_r,accountingSheetPayments:_p,...profile}=custWithUser;
+        const {accountingSheets:_s,accountingSheetRows:_r,accountingSheetPayments:_p,deletedAccountingSheets:_a,...profile}=custWithUser;
         await setDoc(doc(db,"users",uid,"customers",updated.id),cleanForFirestore(profile),{merge:true});
       }else await saveToFirestoreDoc("customers", updated.id, custWithUser, true);
     }
@@ -1500,6 +1503,56 @@ export function useAccountingData() {
     return result.record;
   };
 
+  const commitInvoiceDeletion=async(invoiceId:string,request:InvoiceDeletionRequest):Promise<InvoiceDeletionProof>=>{
+    const uid=currentUser?.uid,key=parseEmbeddedReturnKey(invoiceId);
+    const state=latestState.current;
+    const validateLinkedPayments=()=>{if(!key&&payments.some(p=>p.invoiceId===invoiceId&&!p.isDeleted&&p.amount>0))throw Error("يوجد سند قبض مستقل مرتبط؛ سوّه قبل الحذف.");};
+    validateLinkedPayments();
+    if(uid&&!key){
+      const linked=await getDocs(query(collection(db,"users",uid,"payments"),where("invoiceId","==",invoiceId)));
+      if(linked.docs.some(d=>!d.data().isDeleted&&Number(d.data().amount)>0))throw Error("يوجد سند قبض مستقل مرتبط؛ سوّه قبل الحذف.");
+    }
+    if(uid){
+      const committed=await runTransaction(db,async tx=>{
+        const ref=key?doc(db,"users",uid,"customers",key.customerId):doc(db,"users",uid,"invoices",invoiceId);
+        const snap=await tx.get(ref);if(!snap.exists())throw Error("الفاتورة غير موجودة.");
+        const raw=key?undefined:{...snap.data(),id:invoiceId} as Invoice;
+        const ownerRef=key?ref:doc(db,"users",uid,"customers",raw!.customerId);
+        const ownerSnap=key?snap:await tx.get(ownerRef);
+        if(!ownerSnap.exists())throw Error("العميل غير موجود.");
+        const owner={...ownerSnap.data(),id:ownerSnap.id} as Customer;
+        const previous=key?owner.deletedAccountingSheets?.find(x=>x.sheet.id===key.sheetId)?.proof:raw?.deletionProof;
+        if(previous?.id===request.id){if(previous.reason!==request.reason.trim())throw Error("رقم الحذف مستخدم.");return {proof:previous,duplicate:true as const};}
+        const invoice=key?embeddedInvoiceFrom(owner,invoiceId):nativeReturnInvoice(raw!);
+        const ps=await Promise.all(deletionProductIds(invoice).map(id=>tx.get(doc(db,"users",uid,"products",id))));
+        const result=prepareInvoiceDeletion(invoice,owner,ps.filter(p=>p.exists()).map(p=>({...p.data(),id:p.id} as Product)),request,state.invoices);
+        if(key)tx.update(ownerRef,cleanForFirestore({accountingSheets:result.customer.accountingSheets,accountingSheetRows:result.customer.accountingSheetRows,activeAccountingSheetId:result.customer.activeAccountingSheetId,deletedAccountingSheets:result.customer.deletedAccountingSheets}));
+        else tx.update(ref,cleanForFirestore({isDeleted:true,deletedAt:request.at,deletionProof:result.proof}));
+        for(const p of result.products)tx.update(doc(db,"users",uid,"products",p.id),cleanForFirestore({quantity:p.quantity,stockMovements:p.stockMovements}));
+        return {...result,duplicate:false as const};
+      });
+      if("customer" in committed&&activeUserIdRef.current===uid){
+        const fresh=latestState.current;
+        if(key){fresh.customers=fresh.customers.map(c=>c.id===committed.customer.id?committed.customer:c);setCustomers(fresh.customers);saveScopedStorage("customers",fresh.customers);}
+        else{fresh.invoices=fresh.invoices.map(i=>i.id===invoiceId?committed.invoice:i);setInvoices(fresh.invoices);saveScopedStorage("invoices",fresh.invoices);}
+        fresh.products=fresh.products.map(p=>committed.products.find(x=>x.id===p.id)||p);setProducts(fresh.products);saveScopedStorage("products",fresh.products);
+      }
+      return committed.proof;
+    }
+    const raw=key?undefined:state.invoices.find(i=>i.id===invoiceId);
+    const customer=state.customers.find(c=>c.id===(key?.customerId||raw?.customerId));
+    if(!customer)throw Error("العميل غير موجود.");
+    const previous=key?customer.deletedAccountingSheets?.find(x=>x.sheet.id===key.sheetId)?.proof:raw?.deletionProof;
+    if(previous?.id===request.id){if(previous.reason!==request.reason.trim())throw Error("رقم الحذف مستخدم.");return previous;}
+    const invoice=key?embeddedInvoiceFrom(customer,invoiceId):raw?nativeReturnInvoice(raw):undefined;
+    if(!invoice)throw Error("الفاتورة غير موجودة.");
+    const result=prepareInvoiceDeletion(invoice,customer,state.products,request,state.invoices);
+    const nextCustomers=state.customers.map(c=>c.id===customer.id?result.customer:c),nextInvoices=state.invoices.map(i=>i.id===invoiceId?result.invoice:i),nextProducts=state.products.map(p=>result.products.find(x=>x.id===p.id)||p);
+    commitGuestAccountingMutation(localStorage,{...(key?{customers:[result.customer]}:{invoices:[result.invoice]}),products:result.products},{...(key?{customers:nextCustomers}:{invoices:nextInvoices}),products:nextProducts});
+    state.customers=nextCustomers;state.invoices=nextInvoices;state.products=nextProducts;setCustomers(nextCustomers);setInvoices(nextInvoices);setProducts(nextProducts);
+    return result.proof;
+  };
+
   const commitInvoiceMovements=async(invoiceId:string,request:MovementRequest):Promise<MovementBatch>=>{
     const uid=currentUser?.uid,key=parseEmbeddedReturnKey(invoiceId);
     if(uid)return runTransaction(db,async tx=>{
@@ -1621,6 +1674,7 @@ export function useAccountingData() {
     // In that rare case, use the supplied items as the baseline so existing stock is not
     // deducted a second time; the invoice itself is still persisted below.
     const oldInvoice = latestState.current.invoices.find((inv) => inv.id === updated.id) || updated;
+    if(oldInvoice.isDeleted)throw Error("الفاتورة محذوفة؛ لا يمكن تعديلها.");
     if(accountingIdentity(updated.invoiceMovements||[])!==accountingIdentity(oldInvoice.invoiceMovements||[]))throw Error("تغير سجل حركات الفاتورة، أعد فتحها قبل التعديل.");
     if(oldInvoice.salesReturns?.length){
       const history=(i:Invoice)=>JSON.stringify(i.salesReturns?.map(r=>[r.id,(r.creditSettlements||[]).map(e=>e.id)]));
@@ -1724,65 +1778,10 @@ export function useAccountingData() {
   };
 
   const deleteInvoice = async (id: string) => {
-    const invoice = invoices.find((inv) => inv.id === id);
-    if(invoice?.invoiceMovements?.length||invoice?.salesReturns?.length||invoice?.items.some(r=>r.returnCreditSettlementId))throw Error("لا يمكن حذف فاتورة مرتبطة بمرتجعات أو أرصدة دائنة معتمدة.");
-    if (invoice) {
-      const updatedProducts = [...products];
-      let productsChanged = false;
-      const movementAt = new Date().toISOString();
-      invoice.items.forEach((item) => {
-        if (!item.productId || item.isSeparator || item.isPaymentRow || item.isRemainingRow) return;
-        const prodIndex = updatedProducts.findIndex((p) => p.id === item.productId);
-        if (prodIndex < 0) return;
-        const product = updatedProducts[prodIndex];
-        const restoredQuantity = Math.max(0, Number(item.quantity) || 0);
-        const movement: ProductStockMovement = {
-          id: `delete-return-${invoice.id}-${item.id}-${Date.now()}`,
-          type: "return",
-          quantity: restoredQuantity,
-          createdAt: movementAt,
-          note: `إرجاع الكمية للمخزون بعد حذف الفاتورة ${invoice.invoiceNumber || ""}`.trim(),
-          referenceId: invoice.id,
-          customerName: invoice.customerName,
-          unitCost: Number(product.purchasePrice) || 0,
-        };
-        updatedProducts[prodIndex] = {
-          ...product,
-          quantity: (Number(product.quantity) || 0) + restoredQuantity,
-          stockMovements: [movement, ...(product.stockMovements || [])].slice(0, 250),
-        };
-        productsChanged = true;
-      });
-      if (productsChanged) {
-        setProducts(updatedProducts);
-        saveScopedStorage("products", updatedProducts);
-        if (currentUser) {
-          for (const p of updatedProducts) {
-            await saveToFirestoreDoc("products", p.id, p);
-          }
-        }
-      }
-    }
-
-    setInvoices((prev) => {
-      const next = prev.filter((inv) => inv.id !== id);
-      saveScopedStorage("invoices", next);
-      return next;
-    });
-
-    const linkedPayments = payments.filter((p) => p.invoiceId === id);
-    setPayments((prev) => {
-      const next = prev.filter((p) => p.invoiceId !== id);
-      saveScopedStorage("payments", next);
-      return next;
-    });
-
-    if (currentUser) {
-      await deleteFromFirestoreDoc("invoices", id);
-      for (const p of linkedPayments) {
-        await deleteFromFirestoreDoc("payments", p.id);
-      }
-    }
+    const invoice=latestState.current.invoices.find(i=>i.id===id);
+    if(!invoice)throw Error("الفاتورة غير موجودة.");
+    const source=nativeReturnInvoice(invoice);
+    await commitInvoiceDeletion(id,{id:createUniqueRecordId("invoice-delete"),at:new Date().toISOString(),reason:"حذف الفاتورة من الإدارة",expected:deletionVersion(source)});
   };
 
   // Payments actions route new entries into the customer's debt ledger.
@@ -2417,6 +2416,7 @@ export function useAccountingData() {
     updateInvoice,
     commitSalesReturn,
     commitInvoiceMovements,
+    commitInvoiceDeletion,
     commitReturnCredit,
     deleteInvoice,
     addPayment,

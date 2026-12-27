@@ -1,3 +1,4 @@
+import type {InvoiceDeletionRequest,InvoiceDeletionProof} from "./lib/invoiceDeletion";
 import type {MovementRequest,MovementBatch} from "./lib/invoiceMovements";
 import {customerEmbeddedReturnInvoices,nativeReturnInvoice} from "./lib/embeddedReturnInvoice";
 import SalesReturnsWorkspace from "./components/SalesReturnsWorkspace";
@@ -46,7 +47,7 @@ import {
 import AuthModal from "./components/AuthModal";
 import AccountManagerModal from "./components/AccountManagerModal";
 import NotificationCenterModal from "./components/NotificationCenterModal";
-import { AppNotification } from "./types";
+import { AppNotification, type Invoice } from "./types";
 import DownloadsView from "./components/DownloadsView";
 import NotesView from "./components/NotesView";
 import { saveDownloadAnchorToDevice, trackDownloadAnchor } from "./lib/downloads";
@@ -130,6 +131,7 @@ export default function App() {
     updateInvoice,
     commitSalesReturn,
     commitInvoiceMovements,
+    commitInvoiceDeletion,
     commitReturnCredit,
     deleteInvoice,
     addPayment,
@@ -1193,6 +1195,8 @@ export default function App() {
               selectionStorageScope={currentUser?.uid || (isGuest ? "guest" : "local")}
               onOpenReturn={openSalesReturn}
               commitInvoiceMovements={commitInvoiceMovements}
+              commitInvoiceDeletion={commitInvoiceDeletion}
+              archivedInvoices={invoices.filter(i=>i.isDeleted&&i.deletionProof)}
               onReturnToCustomerDataTable={customerDataTableReturnRequested ? () => setCurrentTab("customers") : undefined}
               clearTargets={() => {
                 setLedgerTargetCustomerId(null);
@@ -1531,6 +1535,8 @@ interface LedgerWrapperProps {
   selectionStorageScope: string;
   onReturnToCustomerDataTable?: () => void;
   onOpenReturn?: (id:string,lines?:string[],recordId?:string)=>void;
+  archivedInvoices?: Invoice[];
+  commitInvoiceDeletion?: (id:string,req:InvoiceDeletionRequest)=>Promise<InvoiceDeletionProof>;
   commitInvoiceMovements?: (id:string,req:MovementRequest)=>Promise<MovementBatch>;
   clearTargets: () => void;
   changeLogs?: any[];
@@ -1576,6 +1582,8 @@ function LedgerWrapper({
   onReturnToCustomerDataTable,
   onOpenReturn,
   commitInvoiceMovements,
+  commitInvoiceDeletion,
+  archivedInvoices,
   clearTargets,
   changeLogs,
   isCloudSyncing,
@@ -1667,6 +1675,8 @@ function LedgerWrapper({
       onReturnToCustomerDataTable={onReturnToCustomerDataTable}
       onOpenReturn={onOpenReturn}
       commitInvoiceMovements={commitInvoiceMovements}
+      commitInvoiceDeletion={commitInvoiceDeletion}
+      archivedInvoices={archivedInvoices}
       changeLogs={changeLogs}
       isCloudSyncing={isCloudSyncing}
       addChangeLog={addChangeLog}

@@ -1,3 +1,4 @@
+import {deletionVersion,prepareInvoiceDeletion,type InvoiceDeletionRequest,type InvoiceDeletionProof} from "../lib/invoiceDeletion";
 import InvoiceMovementsWorkspace from "./InvoiceMovementsWorkspace";
 import {currentSheet,originalInvoice} from "../lib/invoiceViews";
 import {movementUnavailable} from "../lib/invoiceMovements";
@@ -258,11 +259,13 @@ interface LedgerViewProps {
   addInvoice: (invoice: Omit<Invoice, "id" | "createdAt">) => Invoice;
   updateInvoice: (invoice: Invoice) => Promise<void> | void;
   addPayment: (payment: Omit<Payment, "id" | "createdAt">) => Payment;
-  deleteInvoice: (id: string) => void;
+  deleteInvoice: (id: string) => void | Promise<void>;
   onOpenNewCustomerModal: () => void;
   addCustomer?: (customer: Omit<Customer, "id" | "createdAt">) => Customer;
   updateCustomer?: (customer: Customer,options?:{postAccountingStock?:boolean}) => Promise<void> | void;
   onOpenReturn?: (id:string,lines?:string[],recordId?:string)=>void;
+  archivedInvoices?: Invoice[];
+  commitInvoiceDeletion?: (id:string,req:InvoiceDeletionRequest)=>Promise<InvoiceDeletionProof>;
   commitInvoiceMovements?: (id:string,req:MovementRequest)=>Promise<MovementBatch>;
   deleteCustomer?: (id: string) => void;
   restoreCustomer?: (id: string) => void;
@@ -312,6 +315,8 @@ export default function LedgerView({
   updateCustomer: saveCustomer,
   onOpenReturn,
   commitInvoiceMovements,
+  commitInvoiceDeletion,
+  archivedInvoices=[],
   deleteCustomer,
   restoreCustomer,
   permanentDeleteCustomer,
@@ -364,7 +369,7 @@ export default function LedgerView({
     if(removed.length&&(removed.length!==1||accountingManagerDialog?.kind!=="deleteSheet"||projection.originals.get(activeAccountingSheetId)?.id!==removed[0]))throw new Error("تغيّرت بيانات الفاتورة. أعد فتحها.");
     for(const i of changed)await updateInvoice(i);
     await saveCustomer(saved,options);
-    for(const id of removed)deleteInvoice(id);
+    for(const id of removed)await deleteInvoice(id);
   });
 
   // Active folder within the Debt Register (سجل الديون)
@@ -388,6 +393,8 @@ export default function LedgerView({
   const [supplierAccountingPicker, setSupplierAccountingPicker] = useState<"category" | "sheet" | null>(null);
   const [expandedSupplierAccountingCategories, setExpandedSupplierAccountingCategories] = useState<string[]>(["__uncategorized__"]);
   const managerLock=useRef(false);
+  const [deletionReason,setDeletionReason]=useState("");
+  const [deletedArchiveOpen,setDeletedArchiveOpen]=useState(false);
   const [managerBusy,setManagerBusy]=useState(false);
   const [managerError,setManagerError]=useState("");
   const [accountingManagerDialog, setAccountingManagerDialog] = useState<AccountingManagerDialog | null>(null);
@@ -1150,6 +1157,15 @@ ${folderCustomers
     const native=projection?.originals.get(activeAccountingSheet.id);
     return native?nativeReturnInvoice(native):embeddedReturnInvoice(selectedCustomer,activeAccountingSheet);
   },[paperOnly,selectedCustomer,activeAccountingSheet,projection,onOpenReturn]);
+  const deletionRequest=returnSource?{id:"preview",at:new Date().toISOString(),reason:"معاينة",expected:deletionVersion(returnSource)}:undefined;
+  const deletionReview=useMemo(()=>{
+    if(!commitInvoiceDeletion||!returnSource||!baseCustomer||accountingManagerDialog?.kind!=="deleteSheet")return undefined;
+    try{
+      if(accountingRowsDirty||invoiceExtrasDirty||paymentDirty)throw Error("احفظ التعديلات أو ألغها قبل حذف الفاتورة.");
+      return {proof:prepareInvoiceDeletion(returnSource,baseCustomer,products,deletionRequest!,rawInvoices).proof,error:""};
+    }catch(e){return {proof:undefined,error:e instanceof Error?e.message:"تعذر مراجعة الفاتورة."};}
+  },[returnSource,baseCustomer,products,rawInvoices,accountingManagerDialog?.kind,accountingRowsDirty,invoiceExtrasDirty,paymentDirty,commitInvoiceDeletion]);
+  const deletedArchive=useMemo(()=>[...(baseCustomer?.deletedAccountingSheets||[]),...archivedInvoices.filter(i=>i.customerId===baseCustomer?.id&&i.deletionProof).map(i=>({sheet:invoicePaper(i),proof:i.deletionProof!}))].sort((a,b)=>b.proof.at.localeCompare(a.proof.at)),[baseCustomer,archivedInvoices]);
   function beginMovementEditor(){
     if(!returnSource||!commitInvoiceMovements||!activeAccountingSheet||accountingRowsDirty||invoiceExtrasDirty||paymentDirty){showToast("احفظ تعديلات الفاتورة أو ألغها قبل تسجيل الحركة.");return false;}
     try{
@@ -1600,6 +1616,7 @@ ${folderCustomers
     setAccountingSheetMenuOpen(false);
     setSupplierAccountingManagerOpen(false);setVerticalLedgerManagerOpen(false);setSupplierAccountingActionMenu(null);
     setManagerError("");
+    setDeletionReason("");
     setAccountingManagerDialog({ kind, value, targetCategoryId: currentAccountingCategories[0]?.id || `accounting-category-${selectedCustomer?.id || "default"}-default` });
   };
 
@@ -1751,6 +1768,16 @@ ${folderCustomers
       showToast("تم نقل الفاتورة إلى التصنيف.");
     } else if (kind === "deleteSheet") {
       if (!activeAccountingSheet) return;
+    if(paperOnly&&commitInvoiceDeletion&&returnSource){
+      if(deletionReview?.error)throw Error(deletionReview.error);
+      if(!deletionReason.trim())throw Error("اكتب سبب الحذف.");
+      const req={id:crypto.randomUUID(),at:new Date().toISOString(),reason:deletionReason,expected:deletionVersion(returnSource)};
+      await commitInvoiceDeletion(returnSource.id,req);
+      const fallback=currentAccountingSheets.find(s=>s.id!==activeAccountingSheet.id&&s.categoryId===activeAccountingCategoryId)||currentAccountingSheets.find(s=>s.id!==activeAccountingSheet.id);
+      setActiveAccountingSheetId(fallback?.id||(returnSource.embeddedSheetId?"accounting-sheet-"+selectedCustomer.id+"-"+req.id:""));setAccountingSheetSelectionReady(!!fallback||!!returnSource.embeddedSheetId);
+      setAccountingRowsDirty(false);setAccountingSheetMode("view");setAccountingInvoiceExtraTab("invoice");setAccountingManagerDialog(null);setAccountingSelectedRow(0);
+      showToast("تم حذف الفاتورة وحفظ إثبات الحذف.");return;
+    }
     let nextSheets = currentAccountingSheets.filter(sheet => sheet.id !== activeAccountingSheet.id);
     if (!nextSheets.length) nextSheets = [{
       printSnapshot:sheetDefault,
@@ -1895,12 +1922,12 @@ ${folderCustomers
     setVerticalDeleteConfirmId(statementId);
   };
 
-  const confirmDeleteVerticalStatement = () => {
+  const confirmDeleteVerticalStatement = async () => {
     const current = invoices.find(invoice => invoice.id === verticalDeleteConfirmId);
     if (!current) return;
     const currentCategoryId = current.verticalCategoryId || currentVerticalCategories[0]?.id || `vertical-category-${selectedCustomer?.id || "default"}-default`;
     const next = currentVerticalStatements.find(invoice => invoice.id !== current.id && (invoice.verticalCategoryId || currentVerticalCategories[0]?.id || `vertical-category-${selectedCustomer?.id || "default"}-default`) === currentCategoryId) || currentVerticalStatements.find(invoice => invoice.id !== current.id);
-    deleteInvoice(current.id);
+    try{await deleteInvoice(current.id)}catch(e){showToast(e instanceof Error?e.message:"تعذر حذف الفاتورة.");return;}
     if (next) { setSelectedInvoiceId(next.id); setActiveVerticalCategoryId(next.verticalCategoryId || currentVerticalCategories[0]?.id || `vertical-category-${selectedCustomer?.id || "default"}-default`); }
     setVerticalDeleteConfirmId(null);
     showToast("تم حذف الفاتورة.");
@@ -5392,6 +5419,7 @@ ${folderCustomers
                         <button type="button" className="rounded-lg border bg-white p-2" onClick={()=>ledgerDisplayMode==="accounting"?void handlePrintAccountingSheet():window.dispatchEvent(new Event("vertical-ledger-print"))}>طباعة</button>
                         <button type="button" className="rounded-lg border bg-white p-2" onClick={()=>ledgerDisplayMode==="accounting"?void handleExportAccountingSheetPDF():window.dispatchEvent(new Event("vertical-ledger-export-pdf"))}>تنزيل PDF</button>
                         <button type="button" className="rounded-lg border bg-white p-2" onClick={()=>ledgerDisplayMode==="accounting"?setIsAccountingChangeLogOpen(true):window.dispatchEvent(new Event("vertical-ledger-open-history"))}>سجل التعديلات</button>
+                        {paperOnly&&deletedArchive.length>0&&<button type="button" className="rounded-lg border bg-white p-2" onClick={()=>setDeletedArchiveOpen(true)}>الفواتير المحذوفة ({deletedArchive.length})</button>}
                         <span className="truncate">{(ledgerDisplayMode==="accounting"?sheetPrint:statementPrint)?.name||"ماستر"}</span>
                       </div>
                     </div>}
@@ -5623,7 +5651,7 @@ ${folderCustomers
                           try{await submitAccountingManagerDialog()}
                           catch(error){setManagerError(error instanceof Error?error.message:"تعذر الحفظ. حاول مرة أخرى.")}
                           finally{managerLock.current=false;setManagerBusy(false)}
-                        }} className="w-full max-w-md rounded-2xl border border-slate-200 bg-white p-5 shadow-2xl">
+                        }} className="max-h-[90dvh] overflow-auto w-full max-w-md rounded-2xl border border-slate-200 bg-white p-5 shadow-2xl">
                           <h3 id="accounting-manager-dialog-title" className="text-base font-black text-slate-900">
                             {accountingManagerDialog.kind === "createCategory" ? "إنشاء تصنيف جديد" :
                               accountingManagerDialog.kind === "renameCategory" ? "إعادة تسمية التصنيف" :
@@ -5656,10 +5684,13 @@ ${folderCustomers
                           )}
                           {accountingManagerDialog.kind === "deleteCategory" && <p className="mt-3 text-sm leading-6 text-slate-600">سيُحذف التصنيف «{accountingManagerDialog.value}»، وتُنقل فواتيره المحفوظة إلى تصنيف آخر تلقائياً.</p>}
                           {accountingManagerDialog.kind === "deleteSheet" && <p className="mt-3 text-sm leading-6 text-slate-600">سيتم حذف «{accountingManagerDialog.value}» وبنودها من حساب العميل.</p>}
+                          {accountingManagerDialog.kind==="deleteSheet"&&deletionReview&&<div className="mt-3 space-y-3">
+                            {deletionReview.error?<><p role="alert" className="rounded-xl bg-amber-50 p-3 text-sm text-amber-900">{deletionReview.error}</p>{returnSource&&(returnSource.salesReturns?.length||returnSource.invoiceMovements?.some(b=>b.steps.some(s=>!s.cancelled)))? <button type="button" className="rounded-lg border border-blue-200 bg-blue-50 p-2 text-xs font-bold text-blue-800" onClick={()=>{setAccountingManagerDialog(null);setAccountingInvoiceExtraTab("return");}}>فتح سجل الحركات</button>:deletionReview.error.includes("تسديد")?<button type="button" className="rounded-lg border border-blue-200 bg-blue-50 p-2 text-xs font-bold text-blue-800" onClick={()=>{setAccountingManagerDialog(null);setAccountingInvoiceExtraTab("installments");}}>فتح التسديد</button>:null}</>:<><div className="rounded-xl border border-blue-100 bg-blue-50 p-3 text-sm"><b>أثر الحذف</b><p className="mt-1">إلغاء مبلغ {deletionReview.proof?.total.toLocaleString("en-US")} د.ع من حساب العميل.</p><p className="mt-1">إرجاع الكميات الموثّقة فقط إلى المخزون:</p>{deletionReview.proof?.stock.length?deletionReview.proof.stock.map(x=><p key={x.productId}>{x.name}: +{x.quantity}</p>):<p>لا توجد كمية مخزنية موثّقة للإرجاع.</p>}<p className="mt-1 text-xs text-slate-600">تُحفظ الفاتورة وسجل حركاتها في الفواتير المحذوفة.</p></div><label className="block text-xs font-bold">سبب الحذف<input className="mt-1 w-full rounded-lg border p-2 text-sm" value={deletionReason} onChange={e=>setDeletionReason(e.target.value)} placeholder="مثلاً: أُنشئت الفاتورة بالخطأ"/></label></>}
+                          </div>}
                           {managerError&&<p role="alert" className="mt-3 text-sm text-rose-700">{managerError}</p>}
                           <div className="mt-5 flex justify-end gap-2">
                             <button type="button" disabled={managerBusy} onClick={() => setAccountingManagerDialog(null)} className="rounded-lg border border-slate-300 px-4 py-2 text-xs font-bold text-slate-700 hover:bg-slate-50">إلغاء</button>
-                            <button type="submit" disabled={managerBusy} className={`rounded-lg px-4 py-2 text-xs font-bold text-white ${accountingManagerDialog.kind.startsWith("delete") ? "bg-rose-600 hover:bg-rose-700" : "bg-blue-600 hover:bg-blue-700"}`}>
+                            <button type="submit" disabled={managerBusy||!!deletionReview?.error||(accountingManagerDialog.kind==="deleteSheet"&&!!deletionReview&&!deletionReason.trim())} className={`rounded-lg px-4 py-2 text-xs font-bold text-white disabled:opacity-40 ${accountingManagerDialog.kind.startsWith("delete") ? "bg-rose-600 hover:bg-rose-700" : "bg-blue-600 hover:bg-blue-700"}`}>
                               {managerBusy?"جارٍ الحفظ…":accountingManagerDialog.kind.startsWith("delete") ? "تأكيد الحذف" : "حفظ"}
                             </button>
                           </div>
@@ -5667,6 +5698,7 @@ ${folderCustomers
                       </div>
                     ,document.body)}
 
+                    {deletedArchiveOpen&&createPortal(<div className="fixed inset-0 z-[190] flex items-center justify-center bg-slate-950/45 p-3" dir="rtl"><div role="dialog" aria-modal="true" className="max-h-[90dvh] w-full max-w-lg overflow-auto rounded-2xl bg-white p-4"><div className="flex items-center justify-between"><h3 className="font-black">الفواتير المحذوفة</h3><button type="button" onClick={()=>setDeletedArchiveOpen(false)} className="rounded-lg border p-2">إغلاق</button></div>{deletedArchive.map(({sheet,proof})=><details key={proof.id} className="mt-3 rounded-xl border p-3"><summary className="cursor-pointer font-bold">{sheet.name} · {proof.total.toLocaleString("en-US")} د.ع</summary><p className="mt-2 text-sm">تاريخ الحذف: {proof.at.slice(0,10)}</p><p className="text-sm">السبب: {proof.reason}</p><p className="text-sm">الحركات الملغاة: {(sheet.invoiceMovements||[]).reduce((n,b)=>n+b.steps.filter(s=>s.cancelled).length+(b.cancelled?1:0),0)}</p><div className="mt-2 space-y-1 text-xs">{(sheet.invoiceMovements||[]).flatMap(b=>[...b.steps.filter(x=>x.cancelled).map(x=>({id:x.id,name:x.name,reason:x.cancelled!.reason,at:x.cancelled!.at})),...(b.cancelled&&b.archivedReturn?[{id:b.id,name:"مرتجع",reason:b.cancelled.reason,at:b.cancelled.at}]:[])]).map(x=><p key={x.id} className="rounded bg-slate-100 p-1">{x.name} · {x.at.slice(0,10)} · {x.reason}</p>)}</div><div className="mt-2 space-y-1 text-xs">{sheet.rows.filter(r=>!r.isSeparator).map(r=><div key={r.id} className="flex justify-between border-b py-1"><span>{r.details} × {r.quantity}</span><span>{r.total.toLocaleString("en-US")}</span></div>)}</div><div className="mt-2 text-xs text-slate-600">{proof.stock.map(x=><p key={x.productId}>المخزون: {x.name} +{x.quantity}</p>)}</div></details>)}</div></div>,document.body)}
                     {ledgerDisplayMode === "accounting" && selectedCustomer ? (activeAccountingSheet ? (
                       <div className="mx-auto w-full max-w-5xl space-y-2" dir="rtl">
                         <div className="no-print space-y-2">
@@ -6140,10 +6172,9 @@ onReceiptFiles={(id,files)=>uploadInstallmentFiles("",files,id)}
                         })()}
 
                         <button
-                          onClick={() => {
+                          onClick={async () => {
                             if (confirm("هل أنت متأكد من رغبتك في حذف صفحة الحساب هذه؟ سيعاد المخزون للمستودع وسيُلغى الدين.")) {
-                              deleteInvoice(currentInvoice.id);
-                              setSelectedInvoiceId(null);
+                              try{await deleteInvoice(currentInvoice.id);setSelectedInvoiceId(null)}catch(e){showToast(e instanceof Error?e.message:"تعذر حذف الفاتورة.");}
                             }
                           }}
                           className="px-3 py-1.5 bg-rose-50 hover:bg-rose-100 text-rose-600 rounded-lg text-xs font-bold flex items-center gap-1 transition-colors cursor-pointer"
