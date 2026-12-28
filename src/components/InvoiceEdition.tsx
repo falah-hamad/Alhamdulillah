@@ -8,8 +8,8 @@ import {output} from "../studio/paint";
 import BoundDocument from "../studio/BoundDocument";
 import {useAuth} from "../contexts/AuthContext";
 
-type Props={invoice:Invoice;settings:SystemSettings;entry?:Edition;baseline?:boolean;original?:Invoice};
-export default function InvoiceEdition({invoice,settings,entry,baseline,original}:Props){
+type Props={invoice:Invoice;settings:SystemSettings;entry?:Edition;baseline?:boolean;original?:Invoice;compact?:boolean};
+export default function InvoiceEdition({invoice,settings,entry,baseline,original,compact}:Props){
  const {currentUser}=useAuth();
  const [opened,open]=useState<{copies:FrozenInvoice[];page:number}|null>(null);
  const [busy,wait]=useState(false),[message,notify]=useState(""),[modern,setModern]=useState(false);
@@ -35,7 +35,7 @@ export default function InvoiceEdition({invoice,settings,entry,baseline,original
  const snapshot=selected&&(modern?captureKind(settings,"sales")||selected.template:selected.template);
  const compare=opened?.copies.length===2&&opened.page===2;
  return <div className="text-sm">
- <button type="button" disabled={busy} className={button} onClick={show}>{busy?"جارٍ التحميل…":baseline?(original?"عرض الفاتورة الأصلية":"عرض النسخة المرجعية"):"عرض الإصدار "+entry?.number}</button>
+ <button type="button" disabled={busy} className={compact?"inline-flex items-center gap-1 rounded-lg px-2 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-50":button} onClick={show}>{busy?"جارٍ التحميل…":baseline?(original?"عرض الفاتورة الأصلية":"عرض النسخة المرجعية"):(compact?"📄 الإصدار ":"عرض الإصدار ")+entry?.number}</button>
  {!opened&&message&&<p role="alert">{message}</p>}
  {opened&&<dialog ref={d=>{if(d&&!d.open)d.showModal()}} onCancel={()=>open(null)} dir="rtl" className="m-auto max-h-[94dvh] w-[96vw] max-w-5xl overflow-auto rounded-2xl bg-slate-50 p-0 backdrop:bg-slate-950/50">
  <header className="sticky top-0 z-20 flex flex-wrap items-center gap-2 border-b bg-white p-3">
