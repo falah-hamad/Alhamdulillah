@@ -1,4 +1,5 @@
 import type {AccountingSheet, Invoice} from "../types";
+import {invoiceLineGroups} from "./invoiceLineGroups";
 import {sheetTotals} from "./sheetReferences";
 import {availableReturnQuantity} from "./salesReturns";
 import type {SalesPrintRecord} from "./templatePrintData";
@@ -7,9 +8,10 @@ export type LegacyReturn = SalesPrintRecord & {invoiceId?:string;printSnapshot?:
 
 // The source may already have reduced quantities. Only fold physical returns
 // represented by separate adjustment rows, never cash-only credits.
-export function currentSheet(sheet:AccountingSheet):AccountingSheet {
+export function currentSheet(sheet:AccountingSheet,combine=true):AccountingSheet {
   const adjustments=new Set(sheet.rows.filter(r=>r.isSalesReturnAdjustment).map(r=>r.salesReturnId));
-  if(!adjustments.size)return sheet;
+  const grouped=(s:AccountingSheet):AccountingSheet=>combine?({...s,rows:invoiceLineGroups(s.rows,s.invoiceMovements,s.invoiceExtras).map(g=>g.row)}):s;
+  if(!adjustments.size)return grouped(sheet);
   const reductions=new Map<string,{qty:number;gross:number}>();
   const offsets=new Map<string,number>();
   let discount=0;
@@ -27,7 +29,7 @@ export function currentSheet(sheet:AccountingSheet):AccountingSheet {
     }
     if(offset)offsets.set(record.id,offset);
   }
-  if(!reductions.size)return sheet;
+  if(!reductions.size)return grouped(sheet);
   const rows=sheet.rows.flatMap(row=>{
     const offset=row.isSalesReturnAdjustment&&row.salesReturnId?offsets.get(row.salesReturnId):0;
     if(offset){
@@ -38,12 +40,12 @@ export function currentSheet(sheet:AccountingSheet):AccountingSheet {
     if(!cut)return [row];
     const quantity=Math.round((row.quantity-cut.qty)*1e8)/1e8;
     const total=Math.round((row.total-cut.gross)*100)/100;
-    return quantity>0?[{...row,quantity,total}]:[];
+    return quantity>0?[{...row,quantity,total,unitPrice:Math.round(total/quantity*100)/100}]:[];
   });
   const before=sheetTotals(sheet.rows,sheet.invoiceExtras);
   const invoiceExtras={...sheet.invoiceExtras,discountMode:"amount" as const,discountValue:Math.max(0,Math.round((before.discountAmount-discount)*100)/100)};
   // A malformed old record must never change the balance on a printed invoice.
-  return sheetTotals(rows,invoiceExtras).netTotal===before.netTotal?{...sheet,rows,invoiceExtras}:sheet;
+  return sheetTotals(rows,invoiceExtras).netTotal===before.netTotal?grouped({...sheet,rows,invoiceExtras}):sheet;
 }
 
 export function originalInvoice(i:Invoice):Invoice|undefined {
@@ -105,7 +107,7 @@ export function invoiceHistory(i:Invoice,legacy:LegacyReturn[]=[]):InvoiceHistor
     if(step.returnId)seen.add(step.returnId);
     const linkedRecord=step.kind==="return"?(step.cancelled?.archivedReturn||(i.salesReturns||[]).find(r=>r.id===step.returnId)):undefined;
     return {origin:batch.origin,id:step.id,at:batch.at,kind:step.kind,name:step.name,delta:step.delta,reason:batch.reason,canCancel:!step.cancelled,cancelled:step.cancelled,detail:{batch,step},
-      ...(linkedRecord?{lines:linkedRecord.lines.map(l=>({name:l.name,quantity:l.quantity,quantityBefore:step.quantityBefore,quantityAfter:step.quantityAfter,unitPrice:l.originalUnitPrice,discount:l.discount,delta:-l.amount}))}:{})};
+      ...(linkedRecord?{lines:linkedRecord.lines.map(l=>({name:l.name,quantity:l.quantity,quantityBefore:step.invoiceQuantityBefore??step.quantityBefore,quantityAfter:step.invoiceQuantityAfter??step.quantityAfter,unitPrice:l.originalUnitPrice,discount:l.discount,delta:-l.amount}))}:{})};
   }));
   const others:InvoiceHistoryEntry[]=[];
   for(const r of [...(i.salesReturns||[]),...(i.invoiceMovements||[]).flatMap(b=>b.archivedReturn&&b.cancelled?[b.archivedReturn]:[])]){

@@ -48,7 +48,7 @@ export function invoiceMovementDocument(invoice:{id:string;invoiceNumber:string;
  const first=rows[0],heading=single&&first?(first.batch.origin==="correction"?correctionLabels[first.step.kind]:movementLabels[first.step.kind])+(first.step.cancelled?" · ملغاة":""):"كشف حركات الفاتورة";
  return {id:single&&first?first.step.id:invoice.id+"-movements",title:heading,label:invoice.customerName+" · "+heading,reference:single&&first?first.step.id:invoice.invoiceNumber,party:invoice.customerName,date:first?.batch.at,
  headers:["التاريخ","الحركة","الصنف","الكمية قبل","الكمية بعد","السعر قبل","السعر بعد","الفرق"],
- rows:rows.map(({batch,step})=>[batch.at.slice(0,10),batch.origin==="correction"?correctionLabels[step.kind]:movementLabels[step.kind],step.name,step.quantityBefore,step.quantityAfter,step.unitPriceBefore,step.unitPriceAfter,step.delta]),
+ rows:rows.map(({batch,step})=>[batch.at.slice(0,10),batch.origin==="correction"?correctionLabels[step.kind]:movementLabels[step.kind],step.name,step.invoiceQuantityBefore??step.quantityBefore,step.invoiceQuantityAfter??step.quantityAfter,step.unitPriceBefore,step.unitPriceAfter,step.delta]),
  totals:[["صافي الحركات",Math.round(rows.reduce((n,r)=>n+r.step.delta,0)*100)/100],...(single&&first?[["القيمة قبل",first.step.before],["القيمة بعد",first.step.after],["المسدد عند الحركة",first.step.paid]] as [string,number][]:summary?[["قيمة الفاتورة الحالية",summary.sales],["المسدد",summary.paid],["المتبقي",summary.remaining]] as [string,number][]:[])],
  fields:{"رقم الفاتورة الأصلية":invoice.invoiceNumber,"نوع الحركة":heading,"رقم الحركة":single&&first?first.step.id:"","سبب الحركة":single&&first?first.batch.reason:"","دخول المخزون":rows.reduce((n,r)=>n+r.step.stockIn,0),"خروج المخزون":rows.reduce((n,r)=>n+r.step.stockOut,0)},note:"الفاتورة الأصلية: "+invoice.invoiceNumber+(single&&first?" · "+first.batch.reason+(first.step.cancelled?" · سبب الإلغاء: "+first.step.cancelled.reason:""):" · الحركات المعتمدة فقط")};
 }
@@ -61,7 +61,7 @@ export function movementHistoryRows(records:InvoiceHistoryEntry[]):PrintableDocu
   const step=r.detail?.step;
   const label=(r.origin==="correction"?correctionLabels[r.kind]:historyLabels[r.kind])+" ("+(index+1)+")";
   const date=r.at.slice(0,10);
-  if(step)return [[date,label,r.name,step.quantityBefore,step.quantityAfter,step.unitPriceBefore,step.unitPriceAfter,r.delta]];
+  if(step)return [[date,label,r.name,step.invoiceQuantityBefore??step.quantityBefore,step.invoiceQuantityAfter??step.quantityAfter,step.unitPriceBefore,step.unitPriceAfter,r.delta]];
   const lines=r.lines||[];
   if(!lines.length)return [[date,label,r.name,"","","","",r.delta]];
   const rows:PrintableDocument["rows"]=lines.map(l=>[date,label,l.name+(l.quantity!=null?" × "+l.quantity:""),"","",l.unitPrice??"","",l.delta]);
@@ -88,9 +88,9 @@ export function movementHistoryGroups(records:InvoiceHistoryEntry[]):DocumentTab
   const rows:DocumentTableGroup["rows"]=entries.flatMap(r=>{
    const step=r.detail?.step;
    if(step){
-    if(kind==="return")return [[step.name,step.quantityBefore,roundQty(step.quantityBefore-step.quantityAfter),step.quantityAfter,step.unitPriceBefore,r.lines?.[0]?.discount??0,-step.delta]];
-    if(kind==="add"||kind==="increase")return [[step.name,step.quantityBefore,roundQty(step.quantityAfter-step.quantityBefore),step.quantityAfter,step.unitPriceAfter,step.discount,step.delta]];
-    return [[step.name,step.quantityBefore,step.unitPriceBefore,step.unitPriceAfter,step.discount,step.delta]];
+    if(kind==="return")return [[step.name,step.invoiceQuantityBefore??step.quantityBefore,roundQty(step.quantityBefore-step.quantityAfter),step.invoiceQuantityAfter??step.quantityAfter,step.unitPriceBefore,r.lines?.[0]?.discount??0,-step.delta]];
+    if(kind==="add"||kind==="increase")return [[step.name,step.invoiceQuantityBefore??step.quantityBefore,roundQty(step.quantityAfter-step.quantityBefore),step.invoiceQuantityAfter??step.quantityAfter,step.unitPriceAfter,step.discount,step.delta]];
+    return [[step.name,step.invoiceQuantityBefore??step.quantityBefore,step.unitPriceBefore,step.unitPriceAfter,step.discount,step.delta]];
    }
    if(kind==="credit")return [[r.name,-r.delta]];
    const lines=r.lines||[];

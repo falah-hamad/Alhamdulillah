@@ -35,3 +35,59 @@ for(const origin of ["correction","customer"] as const)test("invoice versions an
  assert.equal(editions(r.invoice).length,1);
  assert.equal(editions(undone.invoice)[1].local?.[1].includes('"local":'),false);
 });
+
+import {movementEditorRows,deriveEditorMovements} from "../src/lib/movementEditorDiff";
+import {currentSheet,originalInvoice} from "../src/lib/invoiceViews";
+import {invoicePaper} from "../src/lib/invoicePaper";
+import {sheetTotals} from "../src/lib/sheetReferences";
+import {getInvoiceLedgerTotals} from "../src/lib/debtLedgerSources";
+import {writeEmbeddedReturnInvoice} from "../src/lib/embeddedReturnInvoice";
+
+for(const embedded of [true,false])for(const origin of ["correction","customer"] as const)test("current invoice quantity/total after return, increase and repeat reduction; original edition frozen "+embedded+" "+origin,()=>{
+ let invoice=embeddedReturnInvoice(customer,sheet);
+ if(!embedded)invoice={...invoice,embeddedSheetId:undefined,id:"native"};
+ let stock=[product];
+ function edit(id:string,quantity:number,kind:"correction"|"customer"){
+  const rows=movementEditorRows(invoice);
+  assert.equal(rows.filter(r=>r.productId==="p").length,1);
+  const draft=rows.map(r=>r.productId==="p"?{...r,quantity,total:quantity*3000}:r);
+  const d=deriveEditorMovements(invoice,draft,invoice.invoiceExtras!,stock,{id,at,expected:movementVersion(invoice),origin:kind});
+  const result=applyInvoiceMovements(invoice,stock,d.request);
+  recordEdition(invoice,result.invoice,result.batch,d.request,settings,"اختبار");
+  stock=result.products;invoice=embedded?embeddedReturnInvoice(writeEmbeddedReturnInvoice(customer,result.invoice),writeEmbeddedReturnInvoice(customer,result.invoice).accountingSheets![0]):result.invoice;
+  const display=currentSheet(invoicePaper(invoice));
+  assert.equal(display.rows.filter(r=>r.productId==="p").length,1);
+  assert.equal(display.rows.find(r=>r.productId==="p")?.quantity,quantity);
+  assert.equal(display.rows.find(r=>r.productId==="p")?.total,quantity*3000);
+  assert.equal(sheetTotals(display.rows,display.invoiceExtras).netTotal,300000+quantity*3000);
+  assert.equal(getInvoiceLedgerTotals(invoice).sales,300000+quantity*3000);
+  assert.equal(stock[0].quantity,100-quantity);
+ }
+ edit("return1",5,"customer");
+ edit("increase2",10,"correction");
+ edit("reduce3",5,origin);
+ const snaps=editions(invoice);
+ assert.equal(snaps.length,3);
+ const last=invoice.invoiceMovements!.at(-1)!.steps[0];
+ assert.equal(last.invoiceQuantityBefore,10);assert.equal(last.invoiceQuantityAfter,5);
+ assert.equal(JSON.parse(snaps[0].local![0]).paper.rows[0][1],10);
+ assert.equal(JSON.parse(snaps[2].local![0]).paper.rows[0][1],10);
+ assert.equal(JSON.parse(snaps[2].local![1]).paper.rows[0][1],5);
+ assert.equal(originalInvoice(invoice)?.items[0].quantity,10);
+ assert.equal(originalInvoice(invoice)?.grandTotal,330000);
+});
+
+test("different prices and actual payment chronology remain separate; totals and original remain correct",()=>{
+ const source=embeddedReturnInvoice(customer,sheet);
+ const returned=applyInvoiceMovements(source,[product],{id:"r",at,reason:"اختبار",expected:movementVersion(source),steps:[{kind:"return",id:"s",lineId:"r",quantity:5,disposition:"restock"}]});
+ const increase={id:"a",at,reason:"اختبار",expected:movementVersion(returned.invoice),steps:[{kind:"increase" as const,id:"s",lineId:"r",productId:"p",quantity:5,unitPrice:4000,discount:0}]};
+ const differentlyPriced=applyInvoiceMovements(returned.invoice,returned.products,increase);
+ assert.equal(movementEditorRows(differentlyPriced.invoice).filter(r=>r.productId==="p").length,2);
+ assert.equal(sheetTotals(currentSheet(invoicePaper(differentlyPriced.invoice)).rows, differentlyPriced.invoice.invoiceExtras).netTotal,335000);
+ const samePrice=applyInvoiceMovements(returned.invoice,returned.products,{...increase,steps:[{...increase.steps[0],unitPrice:3000}]});
+ const paid={...samePrice.invoice,invoiceExtras:{...samePrice.invoice.invoiceExtras,installmentPayments:[{id:"receipt",amount:100000,date:"2026-12-28",method:"نقدي",ledgerAfterRowId:"r"}]}};
+ assert.equal(movementEditorRows(paid).filter(r=>r.productId==="p").length,2);
+ assert.equal(currentSheet(invoicePaper(paid)).rows.filter(r=>r.productId==="p").length,2);
+ assert.equal(getInvoiceLedgerTotals(paid).remaining,230000);
+ assert.equal(originalInvoice(paid)?.grandTotal,330000);
+});

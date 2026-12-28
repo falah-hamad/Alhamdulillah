@@ -420,6 +420,9 @@ export default function LedgerView({
   const [accountingSheetMode, setAccountingSheetMode] = useState<"view" | "edit">("view");
   const [movementSession,setMovementSession]=useState<MovementEditorSession|null>(null);
   const [movementReview,setMovementReview]=useState(false);
+  // A transaction can commit before the Firestore listener publishes its new sheet.
+  // Keep rows and the matching return metadata together until that update arrives.
+  const committedMovementPaper=useRef<{customerId:string;sheetId:string;batchId:string;paper:AccountingSheet}|null>(null);
   const [returnPick,setReturnPick]=useState<{sheet:string;ids:string[]}|null>(null);
   const [returnList,setReturnList]=useState(false);
   const invoiceTabs=[["invoice","الفاتورة"],["return","الترجيع"],["installments","تسديد"],["delivery","التوصيل والتسليم"],["representative","المندوب"],["reminder","تذكير"],["discount","الخصم"],["notes","الملاحظات والشروط"],["attachments","المرفقات"]] as const;
@@ -1168,6 +1171,7 @@ ${folderCustomers
   const [editChoice,setEditChoice]=useState<"invoice"|"discount"|null>(null);
   function beginMovementEditor(origin:"customer"|"correction"){
     if(!returnSource||!commitInvoiceMovements||!activeAccountingSheet||accountingRowsDirty||invoiceExtrasDirty||paymentDirty){showToast("احفظ تعديلات الفاتورة أو ألغها قبل تسجيل الحركة.");return false;}
+    if(committedMovementPaper.current?.customerId===selectedCustomer?.id&&committedMovementPaper.current?.sheetId===activeAccountingSheet.id&&!activeAccountingSheet.invoiceMovements?.some(b=>b.id===committedMovementPaper.current?.batchId)){showToast("جارٍ تحديث الفاتورة بعد الحفظ، حاول بعد لحظة.");return false;}
     try{
       const source=returnSource,working=movementWorkingInvoice(source),rows=movementEditorRows(source);
       setMovementSession({origin,invoice:source,id:"MOV-"+crypto.randomUUID(),at:new Date().toISOString(),expected:movementVersion(source)});
@@ -1250,6 +1254,9 @@ ${folderCustomers
     lastDraftSheet.current=activeAccountingSheetId;
     const chosen = currentAccountingSheets.find(sheet => sheet.id === activeAccountingSheetId);
     if (!chosen) return;
+    const pending=committedMovementPaper.current;
+    if(pending&&pending.customerId===selectedCustomer.id&&pending.sheetId===chosen.id&&!chosen.invoiceMovements?.some(b=>b.id===pending.batchId))return;
+    committedMovementPaper.current=null;
     accountingOriginalRowsRef.current = chosen.rows;
     setAccountingDraftRows(chosen.rows);
     setAccountingRowsDirty(false);
@@ -2180,8 +2187,13 @@ ${folderCustomers
   };
   const activeSheetDoc=()=>{
     if(!selectedCustomer||!activeAccountingSheet)throw Error("اختر فاتورة");
-    const paper={...activeAccountingSheet,rows:accountingDraftRows,invoiceExtras:invoiceDraft};
-    const doc=sheetDoc(selectedCustomer,returnSource&&accountingSheetMode==="view"&&!accountingRowsDirty&&!invoiceExtrasDirty?currentSheet(paper):paper);
+    const committed=committedMovementPaper.current;
+    const pending=committed?.customerId===selectedCustomer.id&&committed?.sheetId===activeAccountingSheet.id&&!activeAccountingSheet.invoiceMovements?.some(b=>b.id===committed.batchId);
+    const paper=accountingSheetMode==="view"&&pending?committed.paper:{...activeAccountingSheet,rows:accountingDraftRows,invoiceExtras:invoiceDraft};
+    // Always render the current net invoice in view mode, never the historical storage rows.
+    // Draft rows already represent live quantities; do not apply returns twice while editing.
+    const visible=accountingSheetMode==="view"?currentSheet(paper,!choosingReturn):paper;
+    const doc=sheetDoc(selectedCustomer,visible);
 
     return doc;
   };
@@ -5718,7 +5730,7 @@ ${folderCustomers
  <button type="button" className="w-full rounded-xl bg-slate-100 p-3 font-bold" onClick={()=>setEditChoice(null)}>إلغاء</button>
  </div></dialog>}
 {movementSession&&<div role="status" className={"rounded-xl border p-3 text-sm font-bold "+(movementSession.origin==="correction"?"border-blue-200 bg-blue-50 text-blue-900":"border-emerald-200 bg-emerald-50 text-emerald-900")}>{movementSession.origin==="correction"?"تصحيح خطأ":"إضافة حركة"} · راجع الفروقات عند الحفظ</div>}
-{movementSession&&movementReview&&showInvoice&&commitInvoiceMovements&&<MovementEditorReview session={movementSession} rows={accountingDraftRows} extras={invoiceDraft} products={products} settings={settings} commit={async(id,req)=>{setIsSavingAccountingInvoiceExtras(true);try{return await commitInvoiceMovements(id,req)}finally{setIsSavingAccountingInvoiceExtras(false)}}} close={()=>setMovementReview(false)} done={(_,fresh)=>{const sheet=invoicePaper(fresh),freshRows=fresh.embeddedSheetId?fresh.items.filter(r=>!r.isPaymentRow).map(r=>({...r,unit:r.unit||""})):sheet.rows,extras:AccountingInvoiceExtras={installmentPayments:[],attachments:[],discountMode:"amount",discountValue:0,...(fresh.invoiceExtras||sheet.invoiceExtras||{})};accountingOriginalRowsRef.current=freshRows;accountingDraftRowsRef.current=freshRows;setAccountingDraftRows(freshRows);setSavedAccountingExtras(extras);setAccountingInvoiceExtrasDraft(extras);setMovementReview(false);setMovementSession(null);setAccountingRowsDirty(false);setAccountingSheetMode("view");setAccountingInvoiceExtraTab("invoice");exitAccountingSelectionMode();showToast("تم تعديل الفاتورة وحفظ تفاصيل التغييرات.");}}/>}
+{movementSession&&movementReview&&showInvoice&&commitInvoiceMovements&&<MovementEditorReview session={movementSession} rows={accountingDraftRows} extras={invoiceDraft} products={products} settings={settings} commit={async(id,req)=>{setIsSavingAccountingInvoiceExtras(true);try{return await commitInvoiceMovements(id,req)}finally{setIsSavingAccountingInvoiceExtras(false)}}} close={()=>setMovementReview(false)} done={(batch,fresh)=>{const sheet=invoicePaper(fresh),freshRows=fresh.embeddedSheetId?fresh.items.filter(r=>!r.isPaymentRow).map(r=>({...r,unit:r.unit||""})):sheet.rows,extras:AccountingInvoiceExtras={installmentPayments:[],attachments:[],discountMode:"amount",discountValue:0,...(fresh.invoiceExtras||sheet.invoiceExtras||{})};committedMovementPaper.current={customerId:fresh.customerId,sheetId:activeAccountingSheet.id,batchId:batch.id,paper:{...activeAccountingSheet,rows:freshRows,invoiceExtras:extras,salesReturns:fresh.salesReturns,invoiceMovements:fresh.invoiceMovements,salesReturnBase:fresh.salesReturnBase}};accountingOriginalRowsRef.current=freshRows;accountingDraftRowsRef.current=freshRows;setAccountingDraftRows(freshRows);setSavedAccountingExtras(extras);setAccountingInvoiceExtrasDraft(extras);setMovementReview(false);setMovementSession(null);setAccountingRowsDirty(false);setAccountingSheetMode("view");setAccountingInvoiceExtraTab("invoice");exitAccountingSelectionMode();showToast("تم تعديل الفاتورة وحفظ تفاصيل التغييرات.");}}/>}
 <div hidden={!showInvoice||movementReview} className="space-y-2">                          {accountingSheetMode === "edit" && <div className="rounded-xl border border-slate-200 bg-white p-2 shadow-sm space-y-2">
                             <div className="flex flex-wrap items-center gap-1.5" role="tablist" aria-label="أدوات الفاتورة">
                               <button type="button" role="tab" aria-selected={accountingToolbarTab === "font"} onClick={() => setAccountingToolbarTab("font")} className={`rounded-lg border px-3 py-1.5 text-xs font-bold ${accountingToolbarTab === "font" ? "border-blue-600 bg-blue-600 text-white" : "border-slate-200 bg-white text-slate-700"}`}><Type className="inline h-3.5 w-3.5 me-1"/>تنسيق الخط</button>

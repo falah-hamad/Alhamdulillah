@@ -2,11 +2,12 @@ import type {AccountingSheetRow,AccountingInvoiceExtras,Invoice,Product} from ".
 import {applyInvoiceMovements,liveMovementRows,movementWorkingInvoice,movementVersion,type MovementRequest,type MovementStep} from "./invoiceMovements";
 import {availableStockReturnQuantity} from "./salesReturns";
 import {getInvoiceLedgerTotals} from "./debtLedgerSources";
+import {invoiceLineGroups,expandGroupedInvoiceRows} from "./invoiceLineGroups";
 import {sheetTotals} from "./sheetReferences";
 const money=(n:number)=>Math.round(n*100)/100;
 const quantity=(n:number)=>Math.round(n*1e8)/1e8;
 const ordinary=(r:AccountingSheetRow)=>!r.isSeparator&&!r.sheetReference&&!r.isSalesReturnAdjustment;
-export function movementEditorRows(invoice:Invoice):AccountingSheetRow[]{
+function rawMovementEditorRows(invoice:Invoice):AccountingSheetRow[]{
  const source=movementWorkingInvoice(invoice);
  const live=liveMovementRows(source),liveIds=new Set(live.map(r=>r.id));
  const hidden=source.items.filter(r=>!r.isPaymentRow&&!r.isSeparator&&!r.isRemainingRow&&!r.isDiscountRow&&!r.isSalesReturnAdjustment&&!liveIds.has(r.id)&&r.quantity>0&&r.total>=0&&!source.salesReturns?.some(ret=>ret.lines.some(x=>x.lineId===r.id)));
@@ -15,6 +16,8 @@ export function movementEditorRows(invoice:Invoice):AccountingSheetRow[]{
  if(total!==money(getInvoiceLedgerTotals(source).sales))throw Error("الورقة تتضمن رصيداً أو تسويات غير موزعة على البضاعة؛ يلزم مراجعتها قبل تسجيل حركة.");
  return live.map(r=>({...r,unit:r.unit||""}));
 }
+function editorGroups(invoice:Invoice){return invoiceLineGroups(rawMovementEditorRows(invoice),!invoice.invoiceExtras&&invoice.items.some(r=>r.isPaymentRow||r.isSeparator&&r.paidAmount)?undefined:invoice.invoiceMovements,invoice.invoiceExtras)}
+export function movementEditorRows(invoice:Invoice):AccountingSheetRow[]{return editorGroups(invoice).map(g=>g.row)}
 export type EditorMovementOptions={origin?:MovementRequest["origin"];id:string;at:string;expected:string;installmentDate?:string;reason?:string;dispositions?:Record<string,"restock"|"damaged">;allowCreditSale?:boolean;refundAmount?:number;refundMethod?:string;printSnapshot?:MovementRequest["printSnapshot"]};
 /** Classify by stable source row ID, not visible row order or product name.
  * Return before repricing remaining goods; when increasing AND repricing, the
@@ -22,7 +25,10 @@ export type EditorMovementOptions={origin?:MovementRequest["origin"];id:string;a
  * All returns are released before new stock is sold where possible. */
 export function deriveEditorMovements(source:Invoice,rows:AccountingSheetRow[],extras:AccountingInvoiceExtras,products:Product[],opts:EditorMovementOptions){
  if(movementVersion(source)!==opts.expected)throw Error("تغيرت الفاتورة أثناء التعديل. أعد فتح تسجيل الحركة.");
- const before=movementEditorRows(source),oldMap=new Map(before.map(r=>[r.id,r]));
+ const groups=editorGroups(source);
+ if(new Set(rows.map(r=>r.id)).size!==rows.length)throw Error("تكرر مرجع بند في الفاتورة.");
+ rows=expandGroupedInvoiceRows(rows,groups);
+ const before=groups.flatMap(g=>g.parts),oldMap=new Map(before.map(r=>[r.id,r]));
  const used=rows.filter(r=>r.details?.trim()||Number(r.total)||Number(r.unitPrice)||Number(r.quantity)>0||r.productId);
  if(new Set(used.map(r=>r.id)).size!==used.length)throw Error("تكرر مرجع بند في الفاتورة.");
  for(const r of used){
@@ -94,16 +100,17 @@ export function deriveEditorMovements(source:Invoice,rows:AccountingSheetRow[],e
 // Keep formatting/reordering in the existing invoice editor without recording
 // a false sale or return. Financially changed drafts must use the movement review.
 export function presentationOnlyRows(source:Invoice,rows:AccountingSheetRow[],extras:AccountingInvoiceExtras,stored:AccountingSheetRow[]):AccountingSheetRow[]|null{
- const before=movementEditorRows(source);
+ const groups=editorGroups(source),before=groups.map(g=>g.row);
  const used=rows.filter(r=>!r.isSeparator&&(r.details?.trim()||Number(r.total)||Number(r.unitPrice)||Number(r.quantity)>0||r.productId));
  const relevant=(r:AccountingSheetRow)=>JSON.stringify([r.id,r.productId||"",r.details,r.unit||"",r.quantity,r.unitPrice]);
  if(used.length!==before.length||new Set(used.map(r=>r.id)).size!==used.length||before.some(r=>!used.some(n=>relevant(n)===relevant(r))))return null;
  if(money(sheetTotals(used,extras).netTotal)!==money(getInvoiceLedgerTotals(source).sales))return null;
  const keys=["rowFontSize","rowFontColor","rowFontBold","rowFontItalic","rowFontUnderline","rowFontStrike","rowBackgroundColor"] as const;
- const byId=new Map(rows.map(r=>[r.id,r]));
+ const expanded=expandGroupedInvoiceRows(rows,groups);
+ const byId=new Map(expanded.map(r=>[r.id,r]));
  const originals=new Map(stored.map(r=>[r.id,r]));
  const apply=(r:AccountingSheetRow)=>{const n=byId.get(r.id);if(!n)return r;const next={...r};for(const key of keys){if(n[key]===undefined)delete next[key];else Object.assign(next,{[key]:n[key]})}return next;};
- const visible=rows.flatMap(r=>originals.has(r.id)?[apply(originals.get(r.id)!)]:r.isManual&&!r.details.trim()&&!r.quantity&&!r.unitPrice&&!r.total&&!r.productId?[r]:[]);
+ const visible=expanded.flatMap(r=>originals.has(r.id)?[apply(originals.get(r.id)!)]:r.isManual&&!r.details.trim()&&!r.quantity&&!r.unitPrice&&!r.total&&!r.productId?[r]:[]);
  // Preserve hidden return adjustment rows and fully returned source rows.
  const seen=new Set(visible.map(r=>r.id));
  return [...visible,...stored.filter(r=>!seen.has(r.id))];
