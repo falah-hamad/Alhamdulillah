@@ -1,3 +1,4 @@
+import {recordEdition} from "../lib/invoiceEditions";
 import {prepareInvoiceDeletion,deletionProductIds,deletionVersion,type InvoiceDeletionRequest,type InvoiceDeletionProof} from "../lib/invoiceDeletion";
 import {cancellationProductIds} from "../lib/movementCancellation";
 import {accountingIdentity} from "../lib/accountingIdentity";
@@ -1566,6 +1567,9 @@ export function useAccountingData() {
       const ps=await Promise.all(ids.map(id=>tx.get(doc(db,"users",uid,"products",id))));
       const result=applyInvoiceMovements(invoice,ps.filter(s=>s.exists()).map(s=>({...s.data(),id:s.id} as Product)),request);
       if(result.duplicate)return result.batch;
+      recordEdition(invoice,result.invoice,result.batch,request,settings,currentUser?.displayName||currentUser?.email||uid,(id,json)=>{
+        tx.set(doc(db,"users",uid,"invoiceEditions",encodeURIComponent(invoice.id),"copies",encodeURIComponent(id)),{json});
+      });
       if(key){checkEmbeddedReferences(invoice,owner);const next=writeEmbeddedReturnInvoice(owner,result.invoice);tx.update(ref,cleanForFirestore({accountingSheets:next.accountingSheets,accountingSheetRows:next.accountingSheetRows}));}
       else{checkReturnReferences(invoice,owner);const n=result.invoice;tx.update(ref,cleanForFirestore({items:n.items,grandTotal:n.grandTotal,paidAmount:n.paidAmount,remainingAmount:n.remainingAmount,invoiceMovements:n.invoiceMovements,salesReturns:n.salesReturns||[],salesReturnBase:n.salesReturnBase,...(n.invoiceExtras?{invoiceExtras:n.invoiceExtras}:{}),...(n.installments?{installments:n.installments}:{}),...(n.salesReturnProjectionStart!==undefined?{salesReturnProjectionStart:n.salesReturnProjectionStart}:{})}));}
       for(const p of result.products)tx.update(doc(db,"users",uid,"products",p.id),cleanForFirestore({quantity:p.quantity,stockMovements:p.stockMovements}));
@@ -1577,6 +1581,7 @@ export function useAccountingData() {
     if(!invoice)throw Error("الفاتورة غير موجودة.");
     const result=applyInvoiceMovements(invoice,state.products,request);
     if(result.duplicate)return result.batch;
+    recordEdition(invoice,result.invoice,result.batch,request,settings,"محلي");
     const byId=new Map(result.products.map(p=>[p.id,p])),nextProducts=state.products.map(p=>byId.get(p.id)||p);
     if(key){checkEmbeddedReferences(invoice,customer);const saved=writeEmbeddedReturnInvoice(customer,result.invoice),nextCustomers=state.customers.map(c=>c.id===saved.id?saved:c);
       commitGuestAccountingMutation(localStorage,{customers:[saved],products:result.products},{customers:nextCustomers,...(byId.size?{products:nextProducts}:{})});
