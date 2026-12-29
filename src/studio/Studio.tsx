@@ -1,3 +1,4 @@
+import {readyMovementTemplate,movementSample,movementPresets} from "./movementPresets";
 import {returnPresets,returnSample,readyReturnTemplate} from "./returnPresets";
 import FloatingTools from "./FloatingTools";
 import PageReader from "./PageReader";
@@ -130,7 +131,7 @@ export default function Studio({kind,settings,account,initial,documents,docId,cl
  const [writing,write]=useState("");
  const [textCode,code]=useState("");
  const index=useInvoiceFonts(d);
- const doc:Doc=React.useMemo(()=>documents.find(r=>r.id===docKey)||(kind==="salesReturns"?returnSample:sample)(docKey==="multi"?300:docKey==="long"?100:docKey==="one"?1:3),[documents,docKey,kind]);
+ const doc:Doc=React.useMemo(()=>documents.find(r=>r.id===docKey)||(kind==="salesReturns"?returnSample:kind==="invoiceMovements"?movementSample:sample)(docKey==="multi"?300:docKey==="long"?100:docKey==="one"?1:3),[documents,docKey,kind]);
  const data=values(doc,settings);
  const selected:Block|undefined=d.blocks.find((b:Block)=>b.id===ids[0]);
  const isTable=selected&&tables.includes(selected.type);
@@ -205,7 +206,7 @@ export default function Studio({kind,settings,account,initial,documents,docId,cl
   const name=t.name.trim();if(!name)throw Error("أدخل اسم القالب من ملف ← الحفظ");
   if(!result.pages.length)throw Error(result.warnings[0]||"راجع أبعاد الورقة");
   const existing=saved.find(x=>x.id===t.id);
-  const item:PrintTemplate={...t,name,id:asCopy?uid():t.id||uid(),documentKind:kind,design:d,isDefault:!asCopy&&!!t.isDefault,...(asCopy&&kind==="salesReturns"?{builtinKey:undefined}:{})};
+  const item:PrintTemplate={...t,name,id:asCopy?uid():t.id||uid(),documentKind:kind,design:d,isDefault:!asCopy&&!!t.isDefault,...(asCopy&&(kind==="salesReturns"||kind==="invoiceMovements")?{builtinKey:undefined}:{})};
   const estimate=savePrintDesign(saved,item);
   const bytes=new Blob([JSON.stringify({...settings,documentTemplates:{...settings.documentTemplates,print:estimate}})]).size;
   const limit=Math.min(695000,849000-bytes+new Blob([JSON.stringify(d)]).size);
@@ -219,7 +220,7 @@ export default function Studio({kind,settings,account,initial,documents,docId,cl
   setT(item);mark(false);setDraft(null);localStorage.removeItem(key+":draft");status(state==="pending"?"حُفظ محلياً والمزامنة معلّقة":"تم حفظ "+name);
   if(local(":history",JSON.stringify(old)))history(old)
  }
- const print=(mode:Output,test=false)=>run(()=>output(d,test?(kind==="salesReturns"?returnSample():sample()):doc,settings,mode,range,copies));
+ const print=(mode:Output,test=false)=>run(()=>output(d,test?(kind==="salesReturns"?returnSample():kind==="invoiceMovements"?movementSample():sample()):doc,settings,mode,range,copies));
  const button=(label:string,fn:()=>unknown,active=false,disabled=false)=><button key={label} disabled={disabled||busy} type="button" className={active?"ps-on":""} onClick={()=>void fn()}><Glyph name={label}/>{label}</button>;
  const toggle=(label:string,v:boolean,fn:(b:boolean)=>void)=><label key={label}><input type="checkbox" checked={!!v} onChange={e=>fn(e.target.checked)}/>{label}</label>;
  const list=(label:string,v:string,items:string[],fn:(s:string)=>void)=><label key={label}>{label}<select aria-label={label} value={v} onChange={e=>fn(e.target.value)}>{items.map(x=><option key={x} value={x}>{x||"تلقائي"}</option>)}</select></label>;
@@ -332,9 +333,9 @@ export default function Studio({kind,settings,account,initial,documents,docId,cl
  const controls=(tab:Tab,sub:string)=>{
  const n=tabNames.indexOf(tab),i=tabs[tab as Tab].indexOf(sub);
  if(n===0){
-   if(i===0&&kind==="salesReturns")return <>{button("فارغ",()=>replace(enableZones(preset(kind,"فارغ")),{...defaultPrintTemplate,name:"تصميم فارغ",documentKind:kind}))}{returnPresets.map(p=>button(p.name,()=>{const t=readyReturnTemplate(p.id);replace(t.design!,t)}))}</>;
+   if(i===0&&(kind==="salesReturns"||kind==="invoiceMovements"))return <>{button("فارغ",()=>replace(enableZones(preset(kind,"فارغ")),{...defaultPrintTemplate,name:"تصميم فارغ",documentKind:kind}))}{(kind==="invoiceMovements"?movementPresets:returnPresets).map(p=>button(p.name,()=>{const t=(kind==="invoiceMovements"?readyMovementTemplate:readyReturnTemplate)(p.id);replace(t.design!,t)}))}</>;
    if(i===0)return <>{["فارغ",...Object.keys(palettes),"حراري 58","حراري 80"].map(name=>button(name,()=>replace(enableZones(preset(kind,name)),{...defaultPrintTemplate,name:"تصميم "+name})))}</>;
-   if(i===1)return <>{saved.filter(x=>x.documentKind===kind||(kind!=="salesReturns"&&!x.documentKind)).map(x=>button(x.name,()=>replace(templateDesign(x,kind),x),x.id===t.id))}{!saved.length&&"لا توجد قوالب محفوظة"}</>;
+   if(i===1)return <>{saved.filter(x=>x.documentKind===kind||(kind!=="salesReturns"&&kind!=="invoiceMovements"&&!x.documentKind)).map(x=>button(x.name,()=>replace(templateDesign(x,kind),x),x.id===t.id))}{!saved.length&&"لا توجد قوالب محفوظة"}</>;
    if(i===4)return <>{draft&&button("استعادة المسودة",()=>{const r=JSON.parse(draft);replace(r.design,r.t)})}{versions.map((v:any)=>button(v.name+" · "+v.at,()=>replace(v.design,{...defaultPrintTemplate,name:v.name+" مستعاد"})))}{!draft&&!versions.length&&"تظهر النسخ السابقة هنا بعد تعديل قالب محفوظ"}</>;
    if(i===5)return <>{button("تصدير JSON",()=>download(new Blob([JSON.stringify(d)],{type:"application/json"}),"master-template.json"))}{upload("استيراد JSON",raw=>replace(parseDesign(raw),{...defaultPrintTemplate,name:"تصميم مستورد"}),true)}</>;
    return <>{input("اسم التصميم",t.name,name=>meta({name}))}{defaults}{button("حفظ",()=>run(()=>commit()))}{button("حفظ نسخة",()=>run(()=>commit(true)))}

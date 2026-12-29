@@ -1,3 +1,4 @@
+import {movementPresets,movementPresetKey,movementPresetDesign,readyMovementTemplate} from "./movementPresets";
 import {findReturnPreset,returnPresetDesign,returnPresetKey,readyReturnTemplate,returnPresets} from "./returnPresets";
 import {normalizeReceiptDesign} from "./receiptDesign";
 import {design as defaultsForSheet} from "./model";
@@ -13,7 +14,7 @@ export type InvoicePrintSnapshot = { templateId: string; name: string; design: D
 export function templateDesign(t:PrintTemplate,k:PrintKind){
  if(t.design){const d={...defaultsForSheet(),...t.design,blocks:t.design.blocks.map(a=>({...block(a.type),...a}))};return {...d,settlementDesign:normalizeReceiptDesign(d.settlementDesign,d)}}
  const name=t.color==="green"?"زمرد":t.color==="gray"?"كلاسيكي":"ماستر";
- const d=k==="salesReturns"?returnPrintPreset(name):preset(k,name);
+ const d=k==="salesReturns"?returnPrintPreset(name):k==="invoiceMovements"?movementPresetDesign(findReturnPreset(name)?.id??"modern"):preset(k,name);
  if(t.title){const heading=d.blocks.find(b=>b.heading)||d.blocks.find(b=>b.text.includes("{{العنوان}}"));if(heading)heading.text=t.title+" {{الرقم}}";}
  if(t.footer)d.blocks.at(-1)!.text=t.footer;
  if(!t.contact)d.blocks=d.blocks.filter(b=>!b.text.includes("هاتف المؤسسة"));
@@ -81,6 +82,17 @@ export function captureReturnPrint(settings:SystemSettings,chosenId?:string):Inv
  const {companyName,companyPhone,companyAddress,companyDescription,logoUrl,currency}=settings;
  const design=returnPrintPreset();
  return {templateId:"builtin-sales-return",name:"قالب المرتجع الأساسي",design,branding:{companyName:companyName??"",companyPhone:companyPhone??"",companyAddress:companyAddress??"",companyDescription:companyDescription??"",logoUrl:logoUrl??"",currency:currency??""}};
+}
+
+export function movementPrintChoices(settings:SystemSettings){
+ return [...(settings.documentTemplates?.print||[]).filter(t=>t.documentKind==="invoiceMovements"&&!t.archived).map(t=>({id:t.id,name:t.name})),...movementPresets.map(p=>({id:movementPresetKey(p.id),name:p.name+" · جاهز"}))];
+}
+export function captureMovementPrint(settings:SystemSettings,chosenId?:string):InvoicePrintSnapshot{
+ const saved=settings.documentTemplates?.print?.filter(t=>t.documentKind==="invoiceMovements"&&!t.archived)??[];
+ const ready=movementPresets.find(p=>movementPresetKey(p.id)===chosenId);
+ const chosen=saved.find(t=>t.id===chosenId)??(ready?{...readyMovementTemplate(ready.id),id:movementPresetKey(ready.id)}:saved.find(t=>t.isDefault));
+ if(chosen){try{const captured=captureInvoicePrint(settings,chosen);if(captured?.design.blocks?.length)return captured;}catch{/* safe default below */}}
+ return captureInvoicePrint(settings,{...readyMovementTemplate("modern"),id:movementPresetKey("modern")})!;
 }
 
 export function captureKind(settings:SystemSettings,kind:PrintKind) {

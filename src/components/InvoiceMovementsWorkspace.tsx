@@ -1,3 +1,4 @@
+import MovementPrintDialog,{type MovementPrintRequest} from "./MovementPrintDialog";
 import InvoiceEdition from "./InvoiceEdition";
 import {editions} from "../lib/invoiceEditions";
 import {originalInvoice} from "../lib/invoiceViews";
@@ -9,10 +10,7 @@ import type {Customer,Invoice,Product,SystemSettings} from "../types";
 import {useAuth} from "../contexts/AuthContext";
 import {applyInvoiceMovements,movementVersion,type MovementBatch,type MovementRequest,type MovementStep,type MovementResult} from "../lib/invoiceMovements";
 import {getInvoiceLedgerTotals} from "../lib/debtLedgerSources";
-import {captureKind,invoicePrintSettings} from "../studio/invoiceDesign";
-import {invoiceMovementDocument,movementHistoryGroups,movementHistoryRows} from "../lib/templatePrintData";
-import {preset,column,type Doc} from "../studio/model";
-import {output} from "../studio/paint";
+import {movementPrintDocument} from "../lib/templatePrintData";
 const title:Record<MovementStep["kind"]|"credit",string>={credit:"إشعار دائن",add:"إضافة بضاعة",increase:"زيادة كمية",return:"ترجيع بضاعة",price:"تعديل السعر والخصم"};
 const entryTitle=(r:InvoiceHistoryEntry)=>r.kind==="price"&&r.detail?.step?.discount?
  (r.origin==="correction"?"تصحيح الخصم":"تعديل الخصم") :r.origin==="correction"?({add:"تصحيح بند مفقود",increase:"تصحيح الكمية",return:"تصحيح الكمية",price:"تصحيح سعر أو خصم",credit:"تصحيح مبلغ"}[r.kind]):title[r.kind];
@@ -40,7 +38,7 @@ export default function InvoiceMovementsWorkspace({invoice,customers,products,se
  const [message,setMessage]=useState(""),[busy,setBusy]=useState(false),[detail,setDetail]=useState<{batch:MovementBatch;step?:MovementResult}|null>(null),[filter,setFilter]=useState<"all"|"credit"|MovementStep["kind"]>("all"),[group,setGroup]=useState(false);
  const [selecting,setSelecting]=useState(false),[originFilter,setOriginFilter]=useState<"all"|"correction"|"customer">("customer"),[selected,setSelected]=useState<string[]>([]),[cancelPanel,setCancelPanel]=useState(false),[cancelReason,setCancelReason]=useState(""),[cancelId,setCancelId]=useState(""),[cancelExpected,setCancelExpected]=useState("");
  const [cancelReview,setCancelReview]=useState(false),[cancelAt,setCancelAt]=useState("");
- const movementTemplate=useMemo(()=>{try{return captureKind(settings,"invoiceMovements")}catch{return null}},[settings]);
+ const [printRequest,setPrintRequest]=useState<MovementPrintRequest|null>(null);
  const base=getInvoiceLedgerTotals(invoice);
  const legacy=useLegacyReturns(currentUser?.uid);
  const records=invoiceHistory(invoice,legacy);
@@ -75,24 +73,12 @@ export default function InvoiceMovementsWorkspace({invoice,customers,products,se
  }catch(e){setMessage(e instanceof Error?e.message:"تعذر الإلغاء.");setCancelReview(false)}finally{setBusy(false)}};
  filtered.reverse(); // newest first; reverse stable ordering for steps in the same batch
  if(group)filtered.sort((a,b)=>entryTitle(a).localeCompare(entryTitle(b),"ar"));
- const print=async(rows:{batch:MovementBatch;step:MovementResult}[],kind:"print"|"pdf",single=false)=>{
-   if(!single&&(!filtered.length))return;
-   const d:Doc=invoiceMovementDocument(invoice,rows,single,base);
-   if(!single){
-     d.rows=movementHistoryRows(filtered);
-     d.tableGroups=movementHistoryGroups(filtered);
-     d.date=filtered[0].at;
-     d.totals![0]=["صافي الحركات",Math.round(filtered.reduce((sum,r)=>sum+r.delta,0)*100)/100];
-   }
-   const template=single?rows[0].batch.printSnapshot??movementTemplate:movementTemplate;
-   const design=template?.design??preset("statement");
-   // Preserve explicitly chosen column widths. Default movement report gives
-   // descriptive names more breathing room than the numeric columns.
-   const reportDesign={...design,blocks:design.blocks.map(b=>single&&b.type==="table"&&!Object.keys(b.columns).length?{...b,columns:{"2":{...column(),width:2.2,align:"right"},"1":{...column(),width:1.3},"0":{...column(),width:1.2}}}:b)};
-   try{await output(reportDesign,d,template?invoicePrintSettings(template,settings):settings,kind)}catch(e){setMessage(String(e))}
+ const print=(entries:InvoiceHistoryEntry[],mode:"print"|"pdf",single=false)=>{
+   if(!entries.length)return;
+   setPrintRequest({doc:movementPrintDocument(invoice,entries,single,base),mode});
  };
- const printable=filtered.flatMap(r=>r.detail?[r.detail]:[]);
  return <div dir="rtl" style={{fontFamily:'"Noto Sans Arabic", sans-serif'}} className="mx-auto max-w-5xl min-w-0 space-y-3 p-2 sm:p-4" onKeyDown={e=>{if(e.key==="Escape")setMenu(null)}}>
+  {printRequest&&<MovementPrintDialog request={printRequest} settings={settings} close={()=>setPrintRequest(null)}/>}
   {message&&<p role="status" className="rounded-xl border border-blue-200 bg-blue-50 p-3 text-sm text-blue-950">{message}</p>}
   {screen==="history"&&<>
    <section className="grid grid-cols-3 gap-1 rounded-xl border border-blue-200 bg-blue-50 p-2 text-center">{[["قيمة الفاتورة الحالية",base.sales],["المسدّد",base.paid],["المتبقي",base.remaining],...(base.paid>base.sales?[["رصيد لصالح العميل",base.paid-base.sales]]:[])].map(([label,value])=><div key={label} className="min-w-0 p-1"><p className="text-[11px] text-slate-600">{label}</p><b className="text-sm">{number(Number(value))}</b></div>)}</section>
@@ -105,8 +91,8 @@ export default function InvoiceMovementsWorkspace({invoice,customers,products,se
     <div role="toolbar" aria-label="أدوات السجل" className="grid grid-cols-[1fr_1fr_1fr_1fr_auto] items-center gap-0 sm:flex sm:justify-start sm:gap-2">
      <button type="button" className={control} aria-expanded={searchOpen} disabled={locked} onClick={()=>{setSearchOpen(!searchOpen);setMenu(null)}}><Search size={15} aria-hidden="true"/>بحث{search&&<span className="h-1.5 w-1.5 rounded-full bg-slate-500"/>}</button>
      <button type="button" className={control} aria-expanded={filtersOpen} disabled={locked} onClick={()=>{setFiltersOpen(!filtersOpen);setMenu(null)}}><SlidersHorizontal size={15} aria-hidden="true"/>تصفية{(filter!=="all"||day||actor||group)&&<span className="h-1.5 w-1.5 rounded-full bg-slate-500"/>}</button>
-     <button type="button" className={control} disabled={!filtered.length} onClick={()=>void print(printable,"print")}><Printer size={15} aria-hidden="true"/>طباعة</button>
-     <button type="button" className={control} disabled={!filtered.length} onClick={()=>void print(printable,"pdf")}><FileText size={15} aria-hidden="true"/><span dir="ltr">PDF</span></button>
+     <button type="button" className={control} disabled={!filtered.length} onClick={()=>print(filtered,"print")}><Printer size={15} aria-hidden="true"/>طباعة</button>
+     <button type="button" className={control} disabled={!filtered.length} onClick={()=>print(filtered,"pdf")}><FileText size={15} aria-hidden="true"/><span dir="ltr">PDF</span></button>
      <div className="relative"><button type="button" className={control+" !px-2"} aria-label="المزيد من أدوات السجل" aria-expanded={menu==="toolbar"} onClick={()=>setMenu(menu==="toolbar"?null:"toolbar")}><MoreVertical size={19}/></button>
      {menu==="toolbar"&&<div className="absolute left-0 top-full z-20 min-w-44 rounded-xl border border-slate-200 bg-white p-1 shadow-lg">
       <button type="button" className={menuItem} disabled={!selectable.length||locked||selecting} onClick={()=>{setMenu(null);setSelecting(true)}}>تحديد للإلغاء</button>
@@ -146,7 +132,7 @@ export default function InvoiceMovementsWorkspace({invoice,customers,products,se
        <div className="relative shrink-0"><button type="button" className="rounded-lg p-1 text-slate-500 hover:bg-slate-50" aria-label={"إجراءات "+entryTitle(r)+" "+r.name} aria-expanded={menu===r.id} onClick={()=>setMenu(menu===r.id?null:r.id)}><MoreVertical size={19}/></button>
         {menu===r.id&&<div className="absolute left-0 top-full z-20 w-44 rounded-xl border border-slate-200 bg-white p-1 shadow-lg">
          <button type="button" className={menuItem} onClick={()=>showDetail(r)}>{r.detail?"عرض التفاصيل":"عرض المستند"}</button>
-         {r.detail&&<><button type="button" className={menuItem} onClick={()=>{setMenu(null);void print([r.detail!],"print",true)}}>طباعة المستند</button><button type="button" className={menuItem} onClick={()=>{setMenu(null);void print([r.detail!],"pdf",true)}}>تنزيل PDF</button></>}
+         <><button type="button" className={menuItem} onClick={()=>{setMenu(null);print([r],"print",true)}}>طباعة المستند</button><button type="button" className={menuItem} onClick={()=>{setMenu(null);print([r],"pdf",true)}}>تنزيل PDF</button></>
          {r.canCancel&&<button type="button" disabled={locked} className={menuItem+" text-rose-700"} onClick={()=>selectOne(r)}>تحديد هذه الحركة للإلغاء</button>}
         </div>}</div>
       </div>
@@ -179,6 +165,6 @@ export default function InvoiceMovementsWorkspace({invoice,customers,products,se
      <InvoiceEdition baseline original={original} entry={historical&&original?undefined:initial} invoice={invoice} settings={settings}/></div>}
    </div></section>
   </>}
-  {screen==="detail"&&detail&&<section className={panel}><button className={neutral} onClick={()=>{setScreen("history");setDetail(null)}}>رجوع للسجل</button><h3 className="text-lg font-bold">{detail.step?entryTitle({kind:detail.step.kind,origin:detail.batch.origin} as InvoiceHistoryEntry):detail.batch.steps.length>1?"مجموعة حركات":"حركة الفاتورة"}</h3><p className="text-xs text-slate-500">{detail.step?.id||detail.batch.id} · {detail.batch.at.slice(0,10)} · {detail.batch.reason}</p>{(detail.step?[detail.step]:detail.batch.steps).map(r=><div className="rounded-xl border p-3 space-y-2" key={r.id}><b>{entryTitle({kind:r.kind,origin:detail.batch.origin} as InvoiceHistoryEntry)} · {r.name}{r.cancelled?" · ملغاة":""}</b>{r.cancelled&&<p className="rounded-lg bg-rose-50 p-2 text-xs">سبب الإلغاء: {r.cancelled.reason} · {r.cancelled.at.slice(0,10)}</p>}<div className="grid grid-cols-2 gap-2 text-sm"><p>الكمية قبل: {quantityNumber(r.invoiceQuantityBefore??r.quantityBefore)}</p><p>الكمية بعد: {quantityNumber(r.invoiceQuantityAfter??r.quantityAfter)}</p><p>السعر قبل: {number(r.unitPriceBefore)}</p><p>السعر بعد: {number(r.unitPriceAfter)}</p><p>قيمة الفاتورة قبل: {number(r.before)}</p><p>بعد: {number(r.after)}</p><p>فرق المبلغ: {signed(r.delta)}</p><p>المسدد: {number(r.paid)}</p><p>دخول المخزون: {number(r.stockIn)}</p><p>خروج المخزون: {number(r.stockOut)}</p></div>{r.invoiceQuantityBefore!==undefined&&<p className="text-xs text-slate-500">الكمية أعلاه تخص البند الموحّد؛ الجزء المتأثر بالحركة: {quantityNumber(r.quantityBefore)} ← {quantityNumber(r.quantityAfter)}</p>}{r.returnId&&!r.cancelled&&detail.batch.origin!=="correction"&&<button className={neutral} onClick={()=>openReturns(r.returnId)}>المستند المرتبط</button>} <button className={neutral} onClick={()=>void print([{batch:detail.batch,step:r}],"print",true)}>طباعة المستند</button> <button className={neutral} onClick={()=>void print([{batch:detail.batch,step:r}],"pdf",true)}>تنزيل PDF</button></div>)}<p className="text-sm">القيمة بعد المجموعة {number(detail.batch.after)} · المتبقي {number(detail.batch.remaining)} · الرصيد {number(detail.batch.credit)}</p></section>}
+  {screen==="detail"&&detail&&<section className={panel}><button className={neutral} onClick={()=>{setScreen("history");setDetail(null)}}>رجوع للسجل</button><h3 className="text-lg font-bold">{detail.step?entryTitle({kind:detail.step.kind,origin:detail.batch.origin} as InvoiceHistoryEntry):detail.batch.steps.length>1?"مجموعة حركات":"حركة الفاتورة"}</h3><p className="text-xs text-slate-500">{detail.step?.id||detail.batch.id} · {detail.batch.at.slice(0,10)} · {detail.batch.reason}</p>{(detail.step?[detail.step]:detail.batch.steps).map(r=><div className="rounded-xl border p-3 space-y-2" key={r.id}><b>{entryTitle({kind:r.kind,origin:detail.batch.origin} as InvoiceHistoryEntry)} · {r.name}{r.cancelled?" · ملغاة":""}</b>{r.cancelled&&<p className="rounded-lg bg-rose-50 p-2 text-xs">سبب الإلغاء: {r.cancelled.reason} · {r.cancelled.at.slice(0,10)}</p>}<div className="grid grid-cols-2 gap-2 text-sm"><p>الكمية قبل: {quantityNumber(r.invoiceQuantityBefore??r.quantityBefore)}</p><p>الكمية بعد: {quantityNumber(r.invoiceQuantityAfter??r.quantityAfter)}</p><p>السعر قبل: {number(r.unitPriceBefore)}</p><p>السعر بعد: {number(r.unitPriceAfter)}</p><p>قيمة الفاتورة قبل: {number(r.before)}</p><p>بعد: {number(r.after)}</p><p>فرق المبلغ: {signed(r.delta)}</p><p>المسدد: {number(r.paid)}</p><p>دخول المخزون: {number(r.stockIn)}</p><p>خروج المخزون: {number(r.stockOut)}</p></div>{r.invoiceQuantityBefore!==undefined&&<p className="text-xs text-slate-500">الكمية أعلاه تخص البند الموحّد؛ الجزء المتأثر بالحركة: {quantityNumber(r.quantityBefore)} ← {quantityNumber(r.quantityAfter)}</p>}{r.returnId&&!r.cancelled&&detail.batch.origin!=="correction"&&<button className={neutral} onClick={()=>openReturns(r.returnId)}>المستند المرتبط</button>} <button className={neutral} onClick={()=>print(records.filter(x=>x.id===r.id),"print",true)}>طباعة المستند</button> <button className={neutral} onClick={()=>print(records.filter(x=>x.id===r.id),"pdf",true)}>تنزيل PDF</button></div>)}<p className="text-sm">القيمة بعد المجموعة {number(detail.batch.after)} · المتبقي {number(detail.batch.remaining)} · الرصيد {number(detail.batch.credit)}</p></section>}
  </div>
 }

@@ -1,6 +1,7 @@
+import {readyMovementTemplate,movementPresetKey,movementSample,movementPresets,movementPresetDesign} from "../studio/movementPresets";
 import ReturnTemplateGallery from "./ReturnTemplateGallery";
 import {readyReturnTemplate,returnPresetKey,returnSample,returnPresets} from "../studio/returnPresets";
-import {returnPrintPreset,captureReturnPrint,captureInvoicePrint,isInvoiceKind,savePrintDesign,defaultInvoicePrintTemplate} from "../studio/invoiceDesign";
+import {returnPrintPreset,captureReturnPrint,captureMovementPrint,captureInvoicePrint,isInvoiceKind,savePrintDesign,defaultInvoicePrintTemplate} from "../studio/invoiceDesign";
 import Studio from "../studio/Studio";
 import Preview from "../studio/Preview";
 import {output} from "../studio/paint";
@@ -39,7 +40,8 @@ const printIcons = {pos:ReceiptText,orders:ClipboardList,statement:FileText,shee
 type PrintGroup={id:string;title:string;detail:string;kinds:PrintKind[]};
 const printGroups:PrintGroup[]=[
   {id:"ledger",title:"الكشوف والقوائم الحسابية",detail:"تصاميم الحساب العمودي والقائمة الحسابية",kinds:["statement","sheets"]},
-  {id:"sale",title:"عروض الأسعار والفواتير",detail:"تصاميم فواتير البيع والعروض والأوامر.",kinds:["sales","pos","quotes","orders","invoiceMovements"]},
+  {id:"sale",title:"عروض الأسعار والفواتير",detail:"تصاميم فواتير البيع والعروض والأوامر.",kinds:["sales","pos","quotes","orders"]},
+  {id:"invoiceMovement",title:"كشف الحركات",detail:"عشرة تصاميم لجميع حركات الفاتورة: الإضافة والترجيع والتصحيحات وتعديل السعر.",kinds:["invoiceMovements"]},
   {id:"saleReturns",title:"الفواتير المرتجعة",detail:"عشرة تصاميم مستقلة لمرتجعات المبيعات، قابلة للتحرير الكامل.",kinds:["salesReturns"]},
   {id:"purchase",title:"فواتير الشراء",detail:"تصاميم فواتير الشراء والأوامر والاستلام والمرتجعات.",kinds:["purchases","purchaseOrders","purchaseReceipt","purchaseReturns"]},
   {id:"expenses",title:"المصروفات",detail:"تصميم قسائم الصرف من قيود المصروف الفعلية.",kinds:["expenses"]},
@@ -111,14 +113,15 @@ export default function TemplatesWorkspace(p:Props) {
       }
     }catch{setError("تعذّر قراءة بعض المستندات المحلية.");}
   },[p.uid,p.page,modules]);
-  const kinds=(Object.keys(printKinds) as PrintKind[]).filter(k=>(printKinds[k][1].every(x=>modules.includes(x)) || k==="salesReturns"&&modules.includes("receivables")) &&
+  const kinds=(Object.keys(printKinds) as PrintKind[]).filter(k=>(printKinds[k][1].every(x=>modules.includes(x)) || (k==="salesReturns"||k==="invoiceMovements")&&modules.includes("receivables")) &&
     (k!=="appointments"||clientAllowed("client-calendar",p.settings)));
   const selectedKind=kind&&kinds.includes(kind)?kind:kinds[0];
   const work=useWorkOrders(p.uid,p.page==="template-print"&&kinds.includes("workOrders"));
   const group=printGroups.find(g=>selectedKind&&g.kinds.includes(selectedKind));
-  const designs=(store.print||[]).filter(t=>t.documentKind===selectedKind||(selectedKind!=="salesReturns"&&!t.documentKind));
+  const movementKind=selectedKind==="invoiceMovements",specialKind=selectedKind==="salesReturns"||movementKind;
+  const designs=(store.print||[]).filter(t=>t.documentKind===selectedKind||(!specialKind&&!t.documentKind));
   const currentDefault=selectedKind?defaultInvoicePrintTemplate(p.settings,selectedKind):undefined;
-  const returnPreview=React.useMemo(()=>selectedKind==="salesReturns"?captureReturnPrint(p.settings,print.id||undefined):null,[selectedKind,p.settings,print.id]);
+  const returnPreview=React.useMemo(()=>selectedKind==="salesReturns"?captureReturnPrint(p.settings,print.id||undefined):selectedKind==="invoiceMovements"?captureMovementPrint(p.settings,print.id||undefined):null,[selectedKind,p.settings,print.id]);
   const previewDesign=returnPreview?.design??(print.id&&isInvoiceKind(print.documentKind)?captureInvoicePrint(p.settings,print)?.design:print.design);
   const compatible=isInvoiceKind(selectedKind)?(store.print||[]).filter(t=>!t.archived&&isInvoiceKind(t.documentKind)):designs;
   const chooseKind=(next:PrintKind)=>{
@@ -130,7 +133,7 @@ export default function TemplatesWorkspace(p:Props) {
     appointments:p.customers.flatMap(c=>(c.clientEvents||[]).filter(e=>e.type==="موعد"||e.type==="تذكير").map(e=>({
       customer:c.name,entry:{id:c.id+"-"+e.id,title:e.type,date:e.date,notes:e.note,time:e.alert?.split("T")[1]}}))),
   }):[];
-  const doc=documents.find(d=>d.id===docId)??(selectedKind==="salesReturns"&&docId==="demo"?returnSample():undefined);
+  const doc=documents.find(d=>d.id===docId)??(specialKind&&docId==="demo"?(movementKind?movementSample():returnSample()):undefined);
   let expensePreview="";
   if(doc&&selectedKind==="expenses"&&print.expenseText)try{
     const r=doc.rows[0];
@@ -185,20 +188,20 @@ export default function TemplatesWorkspace(p:Props) {
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div><button type="button" className={button} onClick={()=>{setKind(undefined);setDocId("");setPrintEditor(false);}}>الرجوع إلى قوالب الطباعة</button>
           <h2 className="mt-2 text-lg font-black">تصاميم {printKinds[selectedKind][0]}</h2></div>
-          <button type="button" className={primary} onClick={()=>openStudio({...defaultPrintTemplate,name:"",...(selectedKind==="salesReturns"?{documentKind:"salesReturns",design:returnPrintPreset()}: {})})}>{selectedKind==="sales"?"مصمّم الفاتورة · تصميم جديد":"تصميم جديد"}</button>
+          <button type="button" className={primary} onClick={()=>openStudio({...defaultPrintTemplate,name:"",...(selectedKind==="salesReturns"?{documentKind:"salesReturns",design:returnPrintPreset()}:movementKind?{documentKind:"invoiceMovements",design:movementPresetDesign()}: {})})}>{selectedKind==="sales"?"مصمّم الفاتورة · تصميم جديد":"تصميم جديد"}</button>
         </div>
         {!!group&&group.kinds.length>1&&<div className="flex flex-wrap gap-2" aria-label={group.title}>
           {group.kinds.filter(k=>kinds.includes(k)).map(k=><button type="button" aria-pressed={k===selectedKind}
             key={k} className={k===selectedKind?primary:button} onClick={()=>chooseKind(k)}>{printKinds[k][0]}</button>)}
         </div>}
-        {selectedKind==="salesReturns"&&<>
-          <p className="rounded-xl bg-blue-50 p-3 text-sm text-blue-900">القالب الافتراضي للمرتجعات: <b>{currentDefault?.name||"ماستر الأزرق العصري"}</b> · مستقل عن فواتير البيع.</p>
-          <ReturnTemplateGallery settings={p.settings} edit={openStudio} busy={busy} currentDefault={currentDefault} makeDefault={id=>void run(async()=>{
-            const key=returnPresetKey(id);
-            const existing=(store.print||[]).find(t=>t.documentKind==="salesReturns"&&t.builtinKey===key&&!t.archived);
-            const next={...(existing??{...readyReturnTemplate(id),id:crypto.randomUUID()}),isDefault:true};
+        {specialKind&&<>
+          <p className="rounded-xl bg-blue-50 p-3 text-sm text-blue-900">القالب الافتراضي {movementKind?"لكشف الحركات":"للمرتجعات"}: <b>{currentDefault?.name||"ماستر الأزرق العصري"}</b> · مستقل عن فواتير البيع.</p>
+          <ReturnTemplateGallery movement={movementKind} settings={p.settings} edit={openStudio} busy={busy} currentDefault={currentDefault} makeDefault={id=>void run(async()=>{
+            const key=(movementKind?movementPresetKey:returnPresetKey)(id);
+            const existing=(store.print||[]).find(t=>t.documentKind===selectedKind&&t.builtinKey===key&&!t.archived);
+            const next={...(existing??{...(movementKind?readyMovementTemplate:readyReturnTemplate)(id),id:crypto.randomUUID()}),isDefault:true};
             await persist("print",savePrintDesign(store.print||[],next));setPrint(next);
-          },"تم تعيين القالب الافتراضي للمرتجعات.")}/>
+          },movementKind?"تم تعيين القالب الافتراضي لكشف الحركات.":"تم تعيين القالب الافتراضي للمرتجعات.")}/>
         </>}
         {["sales","pos","quotes","orders","purchases","purchaseOrders","purchaseReturns","sheets","statement"].includes(selectedKind)&&
           <section className="rounded-xl bg-blue-50 p-3"><h3 className="mb-2 font-bold">قوالب جاهزة قابلة للتعديل</h3>
@@ -226,7 +229,7 @@ export default function TemplatesWorkspace(p:Props) {
             <div className="flex flex-wrap gap-2">
               <button type="button" className={button} onClick={()=>{setPrint(t);setPrintEditor(false);document.querySelector("#template-document-picker")?.scrollIntoView({block:"start"});}}>معاينة</button>
               <button type="button" className={button} onClick={()=>openStudio(t)}>تعديل</button>
-              <button type="button" className={button} onClick={()=>openStudio({...t,id:"",name:(t.name+" - نسخة").slice(0,90),isDefault:false,...(selectedKind==="salesReturns"?{builtinKey:undefined}:{})})}>نسخ</button>
+              <button type="button" className={button} onClick={()=>openStudio({...t,id:"",name:(t.name+" - نسخة").slice(0,90),isDefault:false,...(specialKind?{builtinKey:undefined}:{})})}>نسخ</button>
               {!t.archived&&!t.isDefault&&<button type="button" className={button} disabled={busy} onClick={()=>void run(async()=>{
                 const next={...t,isDefault:true};
                 await persist("print",savePrintDesign(store.print||[],next));
@@ -278,12 +281,12 @@ export default function TemplatesWorkspace(p:Props) {
       <section className={panel} id="template-document-picker">
         <h2 className="font-black">معاينة {printKinds[selectedKind][0]}</h2>
         {selectedKind==="workOrders"&&<button type="button" className={button} onClick={()=>p.navigate("work-orders")}>إدارة أوامر الشغل</button>}
-        <label className="block">تصميم المستند<select className={field} value={print.id} onChange={e=>{const id=e.target.value;const ready=selectedKind==="salesReturns"?returnPresets.find(p=>returnPresetKey(p.id)===id):undefined;setPrint(compatible.find(t=>t.id===id)??(ready?{...readyReturnTemplate(ready.id),id}:defaultPrintTemplate));setPrintEditor(false);}}>
-          <option value="">{selectedKind==="salesReturns"?"القالب الافتراضي للمرتجعات":"التصميم الأساسي"}</option>{compatible.filter(t=>!t.archived).map(t=><option key={t.id} value={t.id}>{t.name}</option>)}{selectedKind==="salesReturns"&&returnPresets.map(p=><option key={p.id} value={returnPresetKey(p.id)}>{p.name} · جاهز</option>)}
+        <label className="block">تصميم المستند<select className={field} value={print.id} onChange={e=>{const id=e.target.value;const ready=specialKind?returnPresets.find(p=>(movementKind?movementPresetKey:returnPresetKey)(p.id)===id):undefined;setPrint(compatible.find(t=>t.id===id)??(ready?{...(movementKind?readyMovementTemplate:readyReturnTemplate)(ready.id),id}:defaultPrintTemplate));setPrintEditor(false);}}>
+          <option value="">{movementKind?"القالب الافتراضي لكشف الحركات":selectedKind==="salesReturns"?"القالب الافتراضي للمرتجعات":"التصميم الأساسي"}</option>{compatible.filter(t=>!t.archived).map(t=><option key={t.id} value={t.id}>{t.name}</option>)}{specialKind&&returnPresets.map(p=><option key={p.id} value={(movementKind?movementPresetKey:returnPresetKey)(p.id)}>{p.name} · جاهز</option>)}
         </select></label>
-        {!kinds.length||(!documents.length&&selectedKind!=="salesReturns")?<p className="text-sm text-slate-600">لا توجد مستندات مسجّلة من هذا النوع.</p>:<>
+        {!kinds.length||(!documents.length&&!specialKind)?<p className="text-sm text-slate-600">لا توجد مستندات مسجّلة من هذا النوع.</p>:<>
           <label className="block">بحث عن مستند<input className={field} value={filter} onChange={e=>setFilter(e.target.value)}/></label>
-          <label className="block">المستند<select value={docId} className={field} onChange={e=>setDocId(e.target.value)}><option value="">اختر مستنداً</option>{selectedKind==="salesReturns"&&<option value="demo">مثال توضيحي للمرتجع</option>}
+          <label className="block">المستند<select value={docId} className={field} onChange={e=>setDocId(e.target.value)}><option value="">اختر مستنداً</option>{specialKind&&<option value="demo">{movementKind?"مثال توضيحي لكشف الحركات":"مثال توضيحي للمرتجع"}</option>}
             {documents.filter(d=>d.id===docId||d.label.toLowerCase().includes(filter.trim().toLowerCase())).slice(0,150).map(d=><option key={d.id} value={d.id}>{d.label}</option>)}</select></label>
         </>}
         {doc&&<>

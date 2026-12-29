@@ -418,7 +418,8 @@ function flow(d:LayoutDesign,doc:Doc,s:SystemSettings,ctx:Measure,limits?:Limits
          left-=n;if(left>0)continued()
        }
      }
-     const last=row[doc.headers.length-1];if(typeof last==="number")cumulative+=last
+     const amountIndex=data.headers.indexOf("الفرق");
+     const last=row[amountIndex>=0?amountIndex:data.headers.length-1];if(typeof last==="number")cumulative+=last
    }
    if(summary){
      if(y+summary.h>bottom&&y>top)next();
@@ -455,6 +456,12 @@ function flow(d:LayoutDesign,doc:Doc,s:SystemSettings,ctx:Measure,limits?:Limits
    if(b.type==="break"){next();return}
    if(b.type==="table"&&doc.tableGroups?.length){
      doc.tableGroups.forEach((group,index)=>{
+       // A common schema permits full customization. Preserve the selected
+       // labels, column visibility/order, widths and styles on every group.
+       if(group.headers.length===doc.headers.length&&group.headers.every((h,j)=>h===doc.headers[j])){
+         table({...b,placement:index===0?b.placement:"flow",minimum:0,only:"",gap:Math.max(3,b.gap)},w,x,group);
+         return;
+       }
        // Map template formatting by column meaning; the new quantity-of-change
        // column has no corresponding old index and receives a sensible default.
        const aliases:Record<string,string>={"سعر المفرد":"السعر قبل","مبلغ المرتجع":"الفرق","مبلغ الإضافة":"الفرق","فرق المبلغ":"الفرق","المبلغ الدائن":"الفرق","البيان":"الصنف","الكمية":"الكمية قبل"};

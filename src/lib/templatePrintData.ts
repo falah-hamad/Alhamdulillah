@@ -1,4 +1,7 @@
-import {currentSheet,type InvoiceHistoryEntry} from "./invoiceViews";
+import {movementPrintHeaders} from "./movementPrintSchema";
+import {customerEmbeddedReturnInvoices,nativeReturnInvoice} from "./embeddedReturnInvoice";
+import {getInvoiceLedgerTotals} from "./debtLedgerSources";
+import {currentSheet,invoiceHistory,type InvoiceHistoryEntry} from "./invoiceViews";
 import {invoicePaper} from "./invoicePaper";
 import type {MovementBatch,MovementResult} from "./invoiceMovements";
 import type {SalesReturnRecord} from "./salesReturns";
@@ -16,7 +19,7 @@ export const printKinds: Record<PrintKind, [string, AppModule[]]> = {
   sheets:["القوائم الحسابية",["receivables"]],statement:["كشف الحساب العمودي",["receivables"]],
   pos:["فواتير نقاط البيع",["sales"]], orders:["طلبات العملاء",["sales"]],
   sales:["فواتير البيع",["sales"]], quotes:["عروض الأسعار",["sales"]],
-  salesReturns:["الفواتير المرتجعة",["sales"]], invoiceMovements:["حركات الفاتورة",["sales"]], purchases:["فواتير الشراء",["inventory","suppliers"]],
+  salesReturns:["الفواتير المرتجعة",["sales"]], invoiceMovements:["كشف الحركات",["sales"]], purchases:["فواتير الشراء",["inventory","suppliers"]],
   purchaseOrders:["أوامر الشراء",["inventory","suppliers"]], purchaseReceipt:["مذكرات استلام البضاعة",["inventory","suppliers"]],
   purchaseReturns:["مرتجعات المشتريات",["inventory","suppliers"]],
   receipts:["سندات القبض",["sales"]], customerPayments:["مدفوعات العملاء",["sales"]], expenses:["المصروفات",["finance"]], supplierPayments:["سندات دفع الموردين",["inventory","suppliers"]],
@@ -105,6 +108,53 @@ export function movementHistoryGroups(records:InvoiceHistoryEntry[]):DocumentTab
    summaryValue:kind==="return"||kind==="credit"?-delta:delta};
  });
 }
+/**
+ * Read-only document for the print designer. Use one column schema even when
+ * a report mixes different movement kinds, so a custom column name/width
+ * refers to the same value in every group. Retain one row per item and one
+ * group total per operation, not a repeated amount per row.
+ */
+export function movementPrintDocument(invoice:{id:string;invoiceNumber:string;customerName:string},records:InvoiceHistoryEntry[],single=false,summary?:{sales:number;paid:number;remaining:number}):PrintableDocument & {fields:Record<string,string|number>}{
+ const first=records[0],step=first?.detail?.step;
+ const titleOf=(r:InvoiceHistoryEntry)=>(r.origin==="correction"?correctionLabels[r.kind]:historyLabels[r.kind])+(r.cancelled?" · ملغاة":"");
+ const heading=single&&first?titleOf(first):"كشف حركات الفاتورة";
+ const unknown="غير متوفر",qty=(n:number)=>Math.round(n*1e8)/1e8;
+ const rowsFor=(r:InvoiceHistoryEntry):PrintableDocument["rows"]=>{
+   const prefix=[r.at.slice(0,10),titleOf(r)];
+   const st=r.detail?.step;
+   if(st){
+     const before=st.invoiceQuantityBefore??st.quantityBefore,after=st.invoiceQuantityAfter??st.quantityAfter;
+     return [[...prefix,st.name,before,after,st.unitPriceBefore,st.unitPriceAfter,st.delta,qty(after-before),r.kind==="return"?(r.lines?.[0]?.discount??unknown):st.discount]];
+   }
+   const lines=r.lines||[];
+   if(!lines.length)return [[...prefix,r.name,unknown,unknown,unknown,unknown,r.delta,unknown,unknown]];
+   const rows:PrintableDocument["rows"]=lines.map(l=>{
+     const physical=!l.financialOnly&&r.kind!=="credit";
+     const diff=!physical?"—":l.quantityBefore!=null&&l.quantityAfter!=null?qty(l.quantityAfter-l.quantityBefore):l.quantity!=null&&r.kind==="return"?-l.quantity:unknown;
+     return [...prefix,l.name+(l.financialOnly?" (تعويض مالي)":""),physical?l.quantityBefore??unknown:"—",physical?l.quantityAfter??unknown:"—",l.unitPrice??unknown,unknown,l.delta,diff,l.discount??unknown];
+   });
+   const difference=roundMoney(r.delta-lines.reduce((sum,l)=>sum+l.delta,0));
+   if(difference)rows.push([...prefix,"فرق تسوية المستند","—","—","—","—",difference,"—","—"]);
+   return rows;
+ };
+ const rows=records.flatMap(rowsFor),sum=roundMoney(records.reduce((n,r)=>n+r.delta,0));
+ const groups:{key:string;entries:InvoiceHistoryEntry[]}[]=[];
+ if(!single)for(const r of records){
+   const key=r.detail?r.detail.batch.id+"|"+r.kind:r.id;
+   const previous=groups.at(-1);if(previous?.key===key)previous.entries.push(r);else groups.push({key,entries:[r]});
+ }
+ const tableGroups=groups.map(({entries},index)=>{
+   const f=entries[0],delta=roundMoney(entries.reduce((n,r)=>n+r.delta,0));
+   return {heading:titleOf(f)+" رقم "+(index+1)+"  |  "+f.at.slice(0,10),headers:movementPrintHeaders,rows:entries.flatMap(rowsFor),summaryLabel:"صافي فرق الحركة",summaryValue:delta};
+ });
+ const steps=records.flatMap(r=>r.detail?[r.detail.step]:[]);
+ const stockKnown=steps.length===records.length;
+ return {id:single&&first?first.id:invoice.id+"-movements",title:heading,label:invoice.customerName+" · "+heading,reference:single&&first?first.id:invoice.invoiceNumber,party:invoice.customerName,date:first?.at,
+  headers:movementPrintHeaders,rows,...(tableGroups.length?{tableGroups}:{}),
+  totals:[["صافي الحركات",sum],...(single&&step?[["القيمة قبل",step.before],["القيمة بعد",step.after],["المسدد عند الحركة",step.paid],["المتبقي عند الحركة",Math.max(0,step.after-step.paid)],["رصيد لصالح العميل عند الحركة",Math.max(0,step.paid-step.after)]] as [string,number][]:summary&&!single?[["قيمة الفاتورة الحالية",summary.sales],["المسدد",summary.paid],["المتبقي",summary.remaining],["رصيد لصالح العميل",Math.max(0,summary.paid-summary.sales)]] as [string,number][]:[])],
+  fields:{"رقم الفاتورة الأصلية":invoice.invoiceNumber,"نوع الحركة":heading,"رقم الحركة":single&&first?first.id:"","سبب الحركة":single&&first?first.reason:"","دخول المخزون":stockKnown?steps.reduce((n,r)=>n+r.stockIn,0):unknown,"خروج المخزون":stockKnown?steps.reduce((n,r)=>n+r.stockOut,0):unknown,"عدد الحركات":records.length},
+  note:"الفاتورة: "+invoice.invoiceNumber+(single&&first?" · "+first.reason:" · الحركات المعتمدة المعروضة فقط")};
+}
 export function templateDocuments(k:PrintKind,s:Sources):PrintableDocument[] {
   const details = (items:InvoiceItem[]) => items.filter(i=>!i.isSeparator&&!i.isPaymentRow&&!i.isRefundRow)
     .map(i=>[i.details,i.sheetReference||i.isDiscountRow?"":i.quantity,i.sheetReference||i.isDiscountRow?"":i.unitPrice,statementAmount(i)]);
@@ -140,9 +190,12 @@ export function templateDocuments(k:PrintKind,s:Sources):PrintableDocument[] {
       return [...new Map([...legacy,...legacyRefunds,...actual].map(d=>[d.id,d])).values()];
     }
     case "invoiceMovements": {
-      const native=s.invoices.filter(i=>!i.isDeleted).flatMap(i=>(i.invoiceMovements||[]).flatMap(batch=>batch.steps.filter(step=>!step.cancelled).map(step=>invoiceMovementDocument(i,[{batch,step}],true))));
-      const embedded=s.customers.filter(c=>!c.isDeleted).flatMap(c=>getCustomerAccountingSheets(c).flatMap(sheet=>(sheet.invoiceMovements||[]).flatMap(batch=>batch.steps.filter(step=>!step.cancelled).map(step=>invoiceMovementDocument({id:sheet.id,invoiceNumber:sheet.name,customerName:c.name},[{batch,step}],true)))));
-      return [...native,...embedded];
+      const sources=[...s.invoices.filter(i=>!i.isDeleted).map(nativeReturnInvoice),...customerEmbeddedReturnInvoices(s.customers.filter(c=>!c.isDeleted))];
+      const docs=sources.flatMap(i=>{
+        const all=invoiceHistory(i,s.records).filter(r=>!r.cancelled).reverse();
+        return all.length?[movementPrintDocument(i,all,false,getInvoiceLedgerTotals(i)),...all.map(r=>movementPrintDocument(i,[r],true))]:[];
+      });
+      return [...new Map(docs.map(d=>[d.id,d])).values()];
     }
     case "receipts": case "customerPayments": return s.receipts.filter(p=>k==="receipts"||!!p.invoiceId).map(receiptDoc);
     case "purchases": case "purchaseOrders": case "purchaseReceipt": case "purchaseReturns": case "supplierPayments":
