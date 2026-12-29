@@ -16,7 +16,7 @@ export const printKinds: Record<PrintKind, [string, AppModule[]]> = {
   sheets:["القوائم الحسابية",["receivables"]],statement:["كشف الحساب العمودي",["receivables"]],
   pos:["فواتير نقاط البيع",["sales"]], orders:["طلبات العملاء",["sales"]],
   sales:["فواتير البيع",["sales"]], quotes:["عروض الأسعار",["sales"]],
-  salesReturns:["مرتجعات المبيعات",["sales"]], invoiceMovements:["حركات الفاتورة",["sales"]], purchases:["فواتير الشراء",["inventory","suppliers"]],
+  salesReturns:["الفواتير المرتجعة",["sales"]], invoiceMovements:["حركات الفاتورة",["sales"]], purchases:["فواتير الشراء",["inventory","suppliers"]],
   purchaseOrders:["أوامر الشراء",["inventory","suppliers"]], purchaseReceipt:["مذكرات استلام البضاعة",["inventory","suppliers"]],
   purchaseReturns:["مرتجعات المشتريات",["inventory","suppliers"]],
   receipts:["سندات القبض",["sales"]], customerPayments:["مدفوعات العملاء",["sales"]], expenses:["المصروفات",["finance"]], supplierPayments:["سندات دفع الموردين",["inventory","suppliers"]],
@@ -24,7 +24,7 @@ export const printKinds: Record<PrintKind, [string, AppModule[]]> = {
   stock:["حركات وأذون المخزون",["inventory"]], journals:["القيود اليومية",["finance"]],
   appointments:["مواعيد العملاء",["customers"]], workOrders:["أوامر الشغل",["sales","customers"]],
 };
-export type SalesPrintRecord = { id:string; kind:"quote"|"order"|"return"; customerName:string; createdAt:string; items:InvoiceItem[]; amount:number; note?:string };
+export type SalesPrintRecord = { id:string; kind:"quote"|"order"|"return"; customerName:string; createdAt:string; items:InvoiceItem[]; amount:number; note?:string; invoiceId?:string };
 export type DocumentTableGroup={heading:string;headers:string[];rows:(string|number)[][];summaryLabel:string;summaryValue:number};
 export type PrintableDocument = {tableGroups?:DocumentTableGroup[]; id:string; title:string; label:string; date?:string; party?:string; headers:string[]; rows:(string|number)[][]; totals?:[string,string|number][]; note?:string; reference?:string };
 type Appointment = { id:string; title?:string; date?:string; time?:string; notes?:string };
@@ -121,10 +121,23 @@ export function templateDocuments(k:PrintKind,s:Sources):PrintableDocument[] {
         id:r.id,title:printKinds[k][0],label:r.customerName+" · "+r.createdAt.slice(0,10)+" · "+r.id.slice(-6),party:r.customerName,date:r.createdAt,
         headers:itemHeaders,rows:details(r.items),totals:[["الإجمالي",r.amount]] as [string,number][],note:r.note}));
       if(k!=="salesReturns")return listed;
-      return [...listed,...s.invoices.flatMap(i=>(i.salesReturns||[]).filter(r=>r.origin!=="correction").map(salesReturnDocument)),...s.customers.flatMap(c=>getCustomerAccountingSheets(c).flatMap(s=>(s.salesReturns||[]).filter(r=>r.origin!=="correction").map(salesReturnDocument))),...s.invoices.flatMap(i=>(i.items||[]).filter(r=>r.isRefundRow&&!r.salesReturnId).map(r=>({
-        id:i.id+"-"+r.id,title:"رد مبلغ على فاتورة",label:i.invoiceNumber+" · "+i.customerName,party:i.customerName,date:r.createdAt||i.date,
-        headers:["البيان","المبلغ المردود"],rows:[[r.details,Math.abs(r.total)]]
-      })))];
+      // Older return documents use four columns. Map only recorded values into
+      // the same layout as documented returns; never infer quantity/discount.
+      const legacy=s.records.filter(r=>r.kind==="return").map(r=>({
+        id:r.id,reference:r.id,title:"فاتورة مرتجعة",label:r.customerName+" · "+r.createdAt.slice(0,10)+" · "+r.id.slice(-6),party:r.customerName,date:r.createdAt,
+        headers:["البيان","الكمية","سعر الوحدة الأصلي","الخصم","حالة البضاعة","الصافي"],
+        rows:details(r.items).map(([name,qty,price,total])=>[name,qty,price,"","",total]),
+        totals:[["قيمة المرتجع",r.amount]] as [string,number][],note:r.note,
+        fields:{"رقم الفاتورة الأصلية":s.invoices.find(i=>i.id===r.invoiceId)?.invoiceNumber??r.invoiceId??"غير متوفر","رقم المرتجع":r.id,"سبب المرتجع":r.note??"","طريقة رد المبلغ":""}
+      }));
+      const actual=[...s.invoices.flatMap(i=>(i.salesReturns||[]).filter(r=>r.origin!=="correction").map(salesReturnDocument)),...s.customers.flatMap(c=>getCustomerAccountingSheets(c).flatMap(s=>(s.salesReturns||[]).filter(r=>r.origin!=="correction").map(salesReturnDocument)))];
+      // Native and embedded views may expose the same recorded return.
+      const legacyRefunds=s.invoices.flatMap(i=>(i.items||[]).filter(r=>r.isRefundRow&&!r.salesReturnId).map(r=>({
+        id:i.id+"-"+r.id,reference:i.id+"-"+r.id,title:"رد مبلغ على فاتورة",label:i.invoiceNumber+" · "+i.customerName,party:i.customerName,date:r.createdAt||i.date,
+        headers:["البيان","الكمية","سعر الوحدة الأصلي","الخصم","حالة البضاعة","الصافي"],rows:[[r.details,"","","","",Math.abs(r.total)]],
+        totals:[["المبلغ المردود",Math.abs(r.total)]] as [string,number][],fields:{"رقم الفاتورة الأصلية":i.invoiceNumber}
+      })));
+      return [...new Map([...legacy,...legacyRefunds,...actual].map(d=>[d.id,d])).values()];
     }
     case "invoiceMovements": {
       const native=s.invoices.filter(i=>!i.isDeleted).flatMap(i=>(i.invoiceMovements||[]).flatMap(batch=>batch.steps.filter(step=>!step.cancelled).map(step=>invoiceMovementDocument(i,[{batch,step}],true))));

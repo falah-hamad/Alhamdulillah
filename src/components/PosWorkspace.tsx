@@ -109,9 +109,9 @@ export default function PosWorkspace({account,owner,page,navigate,invoices,retur
   const replacement=products.find(p=>p.id===swap);
   const returnPrint=React.useMemo(()=>captureKind(settings,"salesReturns"),[settings]);
   function returnDoc(i:Invoice,a:Adjustment):Doc{
-    return {id:a.id,reference:i.invoiceNumber,title:"مرتجع نقطة بيع",label:a.description,date:a.at,party:i.customerName,
-      headers:["البيان","الكمية","سعر الوحدة","المبلغ"],rows:[[a.description,"","",a.returned]],
-      totals:[["قيمة المرتجع",a.returned],["قيمة البديل",a.replacement],[a.change<0?"المردود للعميل":"المحصّل",Math.abs(a.change)]],note:a.method};
+    return {id:a.id,reference:a.id,title:"مرتجع نقطة بيع",label:a.description,date:a.at,party:i.customerName,
+      headers:["البيان","الكمية","سعر الوحدة الأصلي","الخصم","حالة البضاعة","الصافي"],rows:[[a.description,"","","","",a.returned]],
+      totals:[["قيمة المرتجع",a.returned],["قيمة البديل",a.replacement],[a.change<0?"المردود للعميل":"المحصّل",Math.abs(a.change)]],note:a.method,fields:{"رقم الفاتورة الأصلية":i.invoiceNumber,"رقم المرتجع":a.id,"طريقة رد المبلغ":a.method}};
   }
   let returnDraft:Doc|undefined;
   const adjust=()=>{

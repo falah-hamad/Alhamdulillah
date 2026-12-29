@@ -1,3 +1,4 @@
+import {findReturnPreset,returnPresetDesign,returnPresetKey,readyReturnTemplate,returnPresets} from "./returnPresets";
 import {normalizeReceiptDesign} from "./receiptDesign";
 import {design as defaultsForSheet} from "./model";
 import type { PrintTemplate } from "../lib/documentTemplates";
@@ -11,8 +12,9 @@ export type InvoicePrintSnapshot = { templateId: string; name: string; design: D
 
 export function templateDesign(t:PrintTemplate,k:PrintKind){
  if(t.design){const d={...defaultsForSheet(),...t.design,blocks:t.design.blocks.map(a=>({...block(a.type),...a}))};return {...d,settlementDesign:normalizeReceiptDesign(d.settlementDesign,d)}}
- const d=preset(k,t.color==="green"?"زمرد":t.color==="gray"?"كلاسيكي":"ماستر");
- if(t.title)d.blocks.find(b=>b.heading)!.text=t.title+" {{الرقم}}";
+ const name=t.color==="green"?"زمرد":t.color==="gray"?"كلاسيكي":"ماستر";
+ const d=k==="salesReturns"?returnPrintPreset(name):preset(k,name);
+ if(t.title){const heading=d.blocks.find(b=>b.heading)||d.blocks.find(b=>b.text.includes("{{العنوان}}"));if(heading)heading.text=t.title+" {{الرقم}}";}
  if(t.footer)d.blocks.at(-1)!.text=t.footer;
  if(!t.contact)d.blocks=d.blocks.filter(b=>!b.text.includes("هاتف المؤسسة"));
  if(t.compact)d.blocks=d.blocks.map(b=>({...b,gap:1,row:6,pad:.5,size:Math.min(10,b.size)}));
@@ -66,15 +68,15 @@ export function resolvedInvoicePrint(invoice: Invoice | undefined, settings: Sys
  * heading or with columns from an unrelated document. Preserve the configured
  * return design; otherwise use a dedicated safe form with the active branding. */
 export function returnPrintPreset(name="ماستر"):Design{
- const design=preset("salesReturns",name);
- const heading=design.blocks.find(b=>b.heading);if(heading){heading.text="{{العنوان}}";heading.h=9}
- const index=design.blocks.findIndex(b=>b.type==="table");
- design.blocks.splice(Math.max(0,index),0,{...block("text","رقم المستند: {{الرقم}}"),size:9,h:8,gap:1},{...block("text","الفاتورة الأصلية: {{رقم الفاتورة الأصلية}}"),size:10,h:7,gap:1});
- return design;
+ return returnPresetDesign(name);
+}
+export function returnPrintChoices(settings:SystemSettings){
+ return [...(settings.documentTemplates?.print||[]).filter(t=>t.documentKind==="salesReturns"&&!t.archived).map(t=>({id:t.id,name:t.name})),...returnPresets.map(p=>({id:returnPresetKey(p.id),name:p.name+" · جاهز"}))];
 }
 export function captureReturnPrint(settings:SystemSettings,chosenId?:string):InvoicePrintSnapshot {
  const returns=settings.documentTemplates?.print?.filter(t=>t.documentKind==="salesReturns"&&!t.archived)??[];
- const chosen=returns.find(t=>t.id===chosenId)??returns.find(t=>t.isDefault);
+ const builtIn=chosenId?findReturnPreset(chosenId.startsWith("builtin-sales-return")?chosenId:""):undefined;
+ const chosen=returns.find(t=>t.id===chosenId)??(builtIn?{...readyReturnTemplate(builtIn.id),id:returnPresetKey(builtIn.id)}:returns.find(t=>t.isDefault));
  if(chosen){try{const stored=captureInvoicePrint(settings,chosen);if(stored?.design.blocks?.length)return stored;}catch{/* retain user settings; use the safe return form for this operation */}}
  const {companyName,companyPhone,companyAddress,companyDescription,logoUrl,currency}=settings;
  const design=returnPrintPreset();
