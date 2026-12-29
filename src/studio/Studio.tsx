@@ -1,4 +1,4 @@
-import {movementSummaryFields} from "../lib/movementPrintSummary";
+import {movementSummaryFields,orderedMovementSummaryFields,moveMovementSummaryField} from "../lib/movementPrintSummary";
 import {readyMovementTemplate,movementSample,movementPresets} from "./movementPresets";
 import {returnPresets,returnSample,readyReturnTemplate} from "./returnPresets";
 import FloatingTools from "./FloatingTools";
@@ -224,13 +224,24 @@ export default function Studio({kind,settings,account,initial,documents,docId,cl
  const print=(mode:Output,test=false)=>run(()=>output(d,test?(kind==="salesReturns"?returnSample():kind==="invoiceMovements"?movementSample():sample()):doc,settings,mode,range,copies));
  const button=(label:string,fn:()=>unknown,active=false,disabled=false)=><button key={label} disabled={disabled||busy} type="button" className={active?"ps-on":""} onClick={()=>void fn()}><Glyph name={label}/>{label}</button>;
  const toggle=(label:string,v:boolean,fn:(b:boolean)=>void)=><label key={label}><input type="checkbox" checked={!!v} onChange={e=>fn(e.target.checked)}/>{label}</label>;
- const movementSummaryControls=(a:Block)=> <div className="ps-movement-summary-options"><div className="ps-movement-summary-actions">{list("النمط",a.layout,["عمودي","أفقي"],layout=>update({layout},[a.id]))}
-   {button("إظهار الكل",()=>update({only:""},[a.id]))}{button("إخفاء الكل",()=>update({only:"—"},[a.id]))}</div><div className="ps-movement-summary-grid">
-   {movementSummaryFields.map(k=>toggle(k,!a.only||a.only.split("|").includes(k),v=>{
-     const selectedFields=a.only?a.only.split("|"):movementSummaryFields;
-     update({only:(v?[...new Set([...selectedFields.filter(x=>x!=="—"),k])]:selectedFields.filter(x=>x!==k)).join("|")||"—"},[a.id]);
-   }))}
+ const movementSummaryControls=(a:Block)=>{
+  const order=orderedMovementSummaryFields(a.summaryOrder);
+  const visible=a.only?a.only.split("|"):movementSummaryFields;
+  return <div className="ps-movement-summary-options"><div className="ps-movement-summary-actions">{list("النمط",a.layout,["عمودي","أفقي"],layout=>update({layout},[a.id]))}
+   {button("إظهار الكل",()=>update({only:""},[a.id]))}{button("إخفاء الكل",()=>update({only:"—"},[a.id]))}
+   {button("استعادة الترتيب",()=>update({summaryOrder:""},[a.id]),false,!a.summaryOrder)}</div>
+   <div className="ps-movement-summary-hint">رتّب الإجماليات بالأعلى والأسفل، وأخفِ أي قيمة بدون فقدان ترتيبها.</div>
+   <div className="ps-movement-summary-grid">
+   {order.map((k,i)=><div key={k} className="ps-movement-summary-row">
+     {toggle(k,visible.includes(k),v=>update({only:(v?[...new Set([...visible.filter(x=>x!=="—"),k])]:visible.filter(x=>x!==k)).join("|")||"—"},[a.id]))}
+     <span className="ps-summary-order-buttons">
+       <button type="button" aria-label={"نقل "+k+" للأعلى"} title="نقل للأعلى" disabled={i===0||busy} onClick={()=>update({summaryOrder:moveMovementSummaryField(a.summaryOrder,k,-1)},[a.id])}>↑</button>
+       <button type="button" aria-label={"نقل "+k+" للأسفل"} title="نقل للأسفل" disabled={i===order.length-1||busy} onClick={()=>update({summaryOrder:moveMovementSummaryField(a.summaryOrder,k,1)},[a.id])}>↓</button>
+     </span>
+   </div>)}
    </div></div>;
+ };
+
 
  const list=(label:string,v:string,items:string[],fn:(s:string)=>void)=><label key={label}>{label}<select aria-label={label} value={v} onChange={e=>fn(e.target.value)}>{items.map(x=><option key={x} value={x}>{x||"تلقائي"}</option>)}</select></label>;
  const input=(label:string,v:string,fn:(s:string)=>void)=><label key={label}>{label}<input value={v} onChange={e=>fn(e.target.value)}/></label>;

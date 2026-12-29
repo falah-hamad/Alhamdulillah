@@ -16,6 +16,17 @@ export const movementSummaryLabels={
  customerCredit:"رصيد لصالح العميل",
 } as const;
 export const movementSummaryFields=Object.values(movementSummaryLabels);
+/** Explicit order is independent of visibility; missing/new fields are appended. */
+export function orderedMovementSummaryFields(order:string):string[]{
+ const valid=new Set<string>(movementSummaryFields);
+ return [...new Set([...(order||"").split("|").filter(k=>valid.has(k)),...movementSummaryFields])];
+}
+export function moveMovementSummaryField(order:string,field:string,direction:-1|1):string{
+ const fields=orderedMovementSummaryFields(order),i=fields.indexOf(field),j=i+direction;
+ if(i<0||j<0||j>=fields.length)return order;
+ [fields[i],fields[j]]=[fields[j],fields[i]];
+ return fields.join("|");
+}
 export type MovementBalance={sales:number;paid:number;remaining:number};
 export type SummaryRow=[string,string|number];
 const m=(v:number)=>Math.round(v*100)/100;

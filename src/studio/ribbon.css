@@ -103,14 +103,20 @@
 .ps-editor .ps-commands .ps-movement-summary-actions>button {min-height:34px;padding:3px 7px;font-size:11px;flex-direction:row;gap:3px;border:1px solid #dbe5f3;background:#f8fafc}
 .ps-editor .ps-commands .ps-movement-summary-actions>button svg{width:15px;height:15px}
 .ps-editor .ps-commands .ps-movement-summary-actions>label:not(.ps-file){flex-direction:row;align-items:center;font-size:11px}
+.ps-editor .ps-movement-summary-hint{font-size:11px;color:#64748b;line-height:1.5}
 .ps-editor .ps-movement-summary-grid {
- display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:4px 7px;
- max-height:172px;overflow-y:auto;overscroll-behavior-y:contain;padding:2px;scrollbar-width:thin;
+ display:grid;grid-template-columns:minmax(0,1fr);gap:4px;
+ max-height:205px;overflow-y:auto;overscroll-behavior-y:contain;padding:2px;scrollbar-width:thin;
 }
-.ps-editor .ps-commands .ps-movement-summary-grid>label:not(.ps-file) {
+.ps-editor .ps-movement-summary-row {
+ display:flex;align-items:center;justify-content:space-between;gap:5px;
+ min-width:0;min-height:38px;padding:3px 5px;border:1px solid #e2e8f0;border-radius:6px;
+}
+.ps-editor .ps-commands .ps-movement-summary-row>label:not(.ps-file) {
  display:flex;flex-direction:row;align-items:center;justify-content:flex-start;
- gap:6px;min-width:0;min-height:34px;white-space:normal;padding:4px;
- font-size:11px;line-height:1.5;text-align:right;border:1px solid #e2e8f0;border-radius:6px;
+ gap:6px;flex:1;min-width:0;white-space:normal;font-size:11px;line-height:1.5;text-align:right;
 }
-.ps-editor .ps-commands .ps-movement-summary-grid input[type=checkbox]{flex-shrink:0;accent-color:#1d60c7;width:16px;height:16px}
-@media(min-width:760px){.ps-editor .ps-movement-summary-grid{grid-template-columns:repeat(3,minmax(0,1fr));max-height:122px}}
+.ps-editor .ps-movement-summary-grid input[type=checkbox]{flex-shrink:0;accent-color:#1d60c7;width:16px;height:16px}
+.ps-editor .ps-summary-order-buttons{display:flex;gap:4px;flex-shrink:0}
+.ps-editor .ps-commands .ps-summary-order-buttons>button{width:34px;min-width:34px;min-height:34px;padding:0;font-size:18px;line-height:1;border:1px solid #dbe5f3;border-radius:6px;color:#1d60c7;background:#f8fafc}
+.ps-editor .ps-commands .ps-summary-order-buttons>button:disabled{opacity:.35}

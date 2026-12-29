@@ -29,6 +29,10 @@ export function source(b:Block,doc:Doc):DataTable{
    if(doc.fields?.["مرجع الإجماليات"]&&selected.includes(current)&&!rows.some(([k])=>k===current||k===after)&&typeof doc.fields[current]==="number"){
      const paid=rows.findIndex(([k])=>k==="المسدّد");rows.splice(paid<0?rows.length:paid,0,[current,doc.fields[current]]);
    }
+   if(b.summaryOrder&&doc.fields?.["مرجع الإجماليات"]){
+     const order=new Map(b.summaryOrder.split("|").map((key,index)=>[key,index]));
+     rows.sort(([a],[c])=>(order.get(a)??Infinity)-(order.get(c)??Infinity));
+   }
    return b.layout==="أفقي"?{headers:rows.map(r=>r[0]),rows:rows.length?[rows.map(r=>r[1])]:[]}:{headers:["البيان","القيمة"],rows}
  }
  return (b.type==="payments"?doc.payments:doc.plan)||{headers:[],rows:[]}

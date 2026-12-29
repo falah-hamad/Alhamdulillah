@@ -6,7 +6,7 @@ import {readyReturnTemplate} from "../src/studio/returnPresets";
 import {defaultPrintTemplate} from "../src/lib/documentTemplates";
 import {layout} from "../src/studio/layout";
 import {dimensions,parseDesign,preset} from "../src/studio/model";
-import {movementSummaryLabels as labels,movementSummaryFields,movementSummary,normalizeMovementSummarySelection} from "../src/lib/movementPrintSummary";
+import {movementSummaryLabels as labels,movementSummaryFields,movementSummary,normalizeMovementSummarySelection,orderedMovementSummaryFields,moveMovementSummaryField} from "../src/lib/movementPrintSummary";
 import {source} from "../src/studio/layout";
 import {movementPrintDocument} from "../src/lib/templatePrintData";
 import type {InvoiceHistoryEntry} from "../src/lib/invoiceViews";
@@ -131,4 +131,41 @@ test("multi-page movement totals appear once after the goods",()=>{
  assert.equal(boxes.filter(b=>b.lines.join(" ").includes(labels.before)).length,1);
  assert.equal(boxes.filter(b=>b.lines.join(" ").includes(labels.remaining)).length,1);
  assert.ok(pages[0].boxes.every(b=>b.b.type!=="totals"));
+});
+
+test("movement summary order is independent from visibility and persists for both layouts",()=>{
+ const d=movementPresetDesign("modern"),b=d.blocks.find(b=>b.type==="totals")!;
+ assert.equal(moveMovementSummaryField("",labels.before,-1),"");
+ assert.equal(moveMovementSummaryField("",labels.customerCredit,1),"");
+ b.summaryOrder=moveMovementSummaryField("",labels.additions,-1);
+ assert.deepEqual(orderedMovementSummaryFields(b.summaryOrder).slice(0,2),[labels.additions,labels.before]);
+ b.summaryOrder=moveMovementSummaryField(b.summaryOrder,labels.additions,1);
+ assert.equal(orderedMovementSummaryFields(b.summaryOrder)[0],labels.before);
+ b.summaryOrder=[labels.remaining,labels.paid,labels.before,labels.returns].join("|");
+ b.only=[labels.before,labels.paid,labels.remaining,labels.returns].join("|");
+ const saved=parseDesign(JSON.stringify(d)),block=saved.blocks.find(b=>b.type==="totals")!;
+ assert.equal(block.summaryOrder,b.summaryOrder);
+ for(const n of [1,4]){
+  const doc=movementSample(n);
+  const expected=[labels.remaining,labels.paid,labels.before,labels.returns];
+  assert.deepEqual(source(block,doc).rows.map(r=>r[0]),expected);
+  const h=source({...block,layout:"أفقي"},doc);
+  assert.deepEqual(h.headers,expected);
+  assert.deepEqual(h.rows[0],expected.map(k=>Object.fromEntries(doc.totals!)[k]));
+  // Shared preview and print renderer must consume the same reordered rows.
+  for(const mode of ["عمودي","أفقي"]){
+   const design={...saved,blocks:saved.blocks.map(item=>item.id===block.id?{...block,layout:mode}:item)};
+   const boxes=layout(design,doc,settings,ctx).pages.flatMap(p=>p.boxes).filter(x=>x.b.type==="totals");
+   const printed=boxes.flatMap(x=>x.lines).join(" ");
+   assert.ok(printed.indexOf(labels.remaining)>=0);
+   assert.ok(printed.indexOf(labels.remaining)<printed.indexOf(labels.paid));
+   assert.ok(printed.indexOf(labels.paid)<printed.indexOf(labels.before));
+  }
+  assert.deepEqual(source({...block,only:[labels.before,labels.remaining].join("|")},doc).rows.map(r=>r[0]),[labels.remaining,labels.before]);
+  assert.deepEqual(source({...block,only:"—"},doc).rows,[]);
+  assert.deepEqual(source({...block,summaryOrder:""},doc).rows.map(r=>r[0]),[labels.before,labels.returns,labels.paid,labels.remaining]);
+ }
+ // Old designs use canonical order, new fields append, unknown keys are ignored in the editor.
+ assert.equal(orderedMovementSummaryFields("unknown|"+labels.paid+"|"+labels.paid).length,movementSummaryFields.length);
+ assert.equal(orderedMovementSummaryFields("unknown|"+labels.paid)[0],labels.paid);
 });
