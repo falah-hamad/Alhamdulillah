@@ -1,3 +1,4 @@
+import {movementSummaryFields} from "../lib/movementPrintSummary";
 import {readyMovementTemplate,movementSample,movementPresets} from "./movementPresets";
 import {returnPresets,returnSample,readyReturnTemplate} from "./returnPresets";
 import FloatingTools from "./FloatingTools";
@@ -223,6 +224,14 @@ export default function Studio({kind,settings,account,initial,documents,docId,cl
  const print=(mode:Output,test=false)=>run(()=>output(d,test?(kind==="salesReturns"?returnSample():kind==="invoiceMovements"?movementSample():sample()):doc,settings,mode,range,copies));
  const button=(label:string,fn:()=>unknown,active=false,disabled=false)=><button key={label} disabled={disabled||busy} type="button" className={active?"ps-on":""} onClick={()=>void fn()}><Glyph name={label}/>{label}</button>;
  const toggle=(label:string,v:boolean,fn:(b:boolean)=>void)=><label key={label}><input type="checkbox" checked={!!v} onChange={e=>fn(e.target.checked)}/>{label}</label>;
+ const movementSummaryControls=(a:Block)=> <div className="ps-movement-summary-options"><div className="ps-movement-summary-actions">{list("النمط",a.layout,["عمودي","أفقي"],layout=>update({layout},[a.id]))}
+   {button("إظهار الكل",()=>update({only:""},[a.id]))}{button("إخفاء الكل",()=>update({only:"—"},[a.id]))}</div><div className="ps-movement-summary-grid">
+   {movementSummaryFields.map(k=>toggle(k,!a.only||a.only.split("|").includes(k),v=>{
+     const selectedFields=a.only?a.only.split("|"):movementSummaryFields;
+     update({only:(v?[...new Set([...selectedFields.filter(x=>x!=="—"),k])]:selectedFields.filter(x=>x!==k)).join("|")||"—"},[a.id]);
+   }))}
+   </div></div>;
+
  const list=(label:string,v:string,items:string[],fn:(s:string)=>void)=><label key={label}>{label}<select aria-label={label} value={v} onChange={e=>fn(e.target.value)}>{items.map(x=><option key={x} value={x}>{x||"تلقائي"}</option>)}</select></label>;
  const input=(label:string,v:string,fn:(s:string)=>void)=><label key={label}>{label}<input value={v} onChange={e=>fn(e.target.value)}/></label>;
  const num=(label:string,v:number,fn:(n:number)=>void,min=0,max=500,step=.5)=><label key={label}>{label}<NumberTool v={v} min={min} max={max} step={step} fn={fn}/></label>;
@@ -389,6 +398,7 @@ export default function Studio({kind,settings,account,initial,documents,docId,cl
  if(n===6)return <>{fields([["الطرف","رقم العميل","هاتف العميل","عنوان العميل","الكفيل"],["الطرف","هاتف المورد","عنوان المورد"],["الرقم","التاريخ","الاستحقاق","العنوان"],["حالة السداد","طريقة الدفع","نوع البيع"],["الموظف"],["نقطة البيع","الفرع","المخزن"],Object.keys(data)][i])}{insert("text","نص مخصص",sub)}</>;
  if(n===7)return tableTools(sub);
  if(n===8){
+   if(i===6&&kind==="invoiceMovements"){const a=selected?.type==="totals"?selected:d.blocks.find(b=>b.type==="totals"&&!b.hidden);return a?<>{movementSummaryControls(a)}{selected?.id===a.id&&position}</>:insert("totals","إدراج ملخص الإجماليات");}
    if(i===6)return <>{selected?.type!=="totals"&&insert("totals")}{selected?.type==="totals"&&<>{list("النمط",selected.layout,["عمودي","أفقي"],layout=>update({layout}))}{(doc.totals||[]).map(([k])=>toggle(k,!selected.only||selected.only.split("|").includes(k),v=>{const arr=selected.only?selected.only.split("|"):(doc.totals||[]).map(([s])=>s);update({only:v?[...arr,k].join("|"):arr.filter((s:string)=>s!==k).join("|")||"—"})}))}{position}</>}</>;
    if(i===7)return selected?<>{formatting}{looks}</>:need;
    return <>{i===0&&insert("totals")}{fields([moneyFields,["الخصم","قبل الخصم","الصافي"],["الضريبة","النقل","التوصيل"],["المسدّد","دفعة مقدمة","المتبقي"],["الرصيد السابق","الرصيد الكلي","المتبقي"],["تفقيط الإجمالي","تفقيط المتبقي"]][i])}{i===2&&insert("text","بيان إضافي","ملاحظات التوصيل")}{dp("إخفاء الأصفار","hideZero")}</>
@@ -900,7 +910,7 @@ export default function Studio({kind,settings,account,initial,documents,docId,cl
     case "الإطارات والخلفيات":return seq(0,3,5,6);
     case "رأس المستند":return seq(0,1,2,3,4,5);
     case "الجداول":return <>{group("إنشاء الجدول",<>{customTable}{insert("table")}{insert("totals")}{insert("payments")}{insert("plan")}</>)}{isTable&&selected&&picked.length===1?seq(1,2,3,4,5,6,7,9,10):group("الجداول الموجودة",d.blocks.filter(a=>tables.includes(a.type)).map((a,i)=>button(kinds[a.type]+" "+(i+1),()=>{choose(a);locate(a)})))}</>;
-    case "الإجماليات":return seq(0,1,2,3,4,5,...(selected?.type==="totals"?[6,7]:[]));
+    case "الإجماليات":return kind==="invoiceMovements"?<>{group("إظهار وإخفاء قيم ملخص الإجماليات",controls("الإجماليات",tabs["الإجماليات"][6]))}{group("حقول الإجماليات",fields(movementSummaryFields))}{seq(0,4,5,...(selected?.type==="totals"?[7]:[]))}</>:seq(0,1,2,3,4,5,...(selected?.type==="totals"?[6,7]:[]));
     case "التسديدات والأقساط":return <>{group("عرض التسديدات",controls("التسديدات والأقساط","عرض التسديدات"))}{group("بيانات التسديدات الظاهرة",controls("التسديدات والأقساط","بيانات التسديدات الظاهرة"))}{group("تنسيق عرض التسديدات",controls("التسديدات والأقساط","تنسيق عرض التسديدات"))}{group("التسديدات",insert("payments"))}{group("الأقساط",insert("plan"))}{group("ملخص الدفع",fields(["حالة السداد","عدد الأقساط","المسدّد","المتبقي","الاستحقاق"]))}</>;
     case "التذييل والتواقيع":return seq(0,2,5,6);
     case "التصميم والسمات":return <>
@@ -966,7 +976,7 @@ export default function Studio({kind,settings,account,initial,documents,docId,cl
     {dp("السماح بتقسيم الصف","splitRows")}{dp("ترحيل المجموع","carry")}
    </>)}
    {group("الملخص الحسابي",<>
-    {list("الظهور",d.summaryMode,["الأخيرة","الكل"],summaryMode=>patch({summaryMode}))}
+    {kind==="invoiceMovements"?<span>الظهور: نهاية الكشف فقط</span>:list("الظهور",d.summaryMode,["الأخيرة","الكل"],summaryMode=>patch({summaryMode}))}
     {list("الموقع",d.summaryBottom?"أسفل الوسط":"بعد المحتوى",["بعد المحتوى","أسفل الوسط"],v=>patch({summaryBottom:v==="أسفل الوسط"}))}
    </>)}</>:<>
    {group(z,<>
@@ -1217,6 +1227,8 @@ export default function Studio({kind,settings,account,initial,documents,docId,cl
    case "إعداد الصفحة":
     pack("المناطق",zones.map(z=>button(z,()=>enterZone(z))));
     pack("الورقة",<>{links("حجم الورقة","الاتجاه","الهوامش","الأبعاد","الخلفية","إطار الصفحة")}</>);break;
+   case "الإجماليات":
+    if(kind==="invoiceMovements"){tools.push(direct("إظهار وإخفاء قيم ملخص الإجماليات"));pack("تخصيص",links("حقول الإجماليات","المجموع","الأرصدة","التفقيط","التنسيق"));}break;
    case "التصميم والسمات":
     pack("تصميم",<>{links("السمات الجاهزة","الهوية التجارية","أنماط الجداول","السمة")}</>);break;
    case "العرض والمعاينة":
@@ -1329,7 +1341,7 @@ export default function Studio({kind,settings,account,initial,documents,docId,cl
   <div className="ps-topline">
    <button aria-label="بحث في الأدوات" aria-pressed={open&&panel==="all"} onClick={()=>{setMode("");setPanel(panel==="all"?"detail":"all");setQuery("");expand(true)}}><Search/></button>
    <Rail label="التبويبات الرئيسية" variant="ps-primary" active={activeTab}>
-    {officeTabs.filter(name=>["ملف","التنسيق","إدراج","إعداد الصفحة","التصميم والسمات","العرض والمعاينة","الطباعة والتصدير"].includes(name)||name==="التسديدات والأقساط"&&["sales","sheets","statement","pos"].includes(kind)).map(name=>{
+    {officeTabs.filter(name=>["ملف","التنسيق","إدراج","إعداد الصفحة","التصميم والسمات","العرض والمعاينة","الطباعة والتصدير"].includes(name)||name==="التسديدات والأقساط"&&["sales","sheets","statement","pos"].includes(kind)||name==="الإجماليات"&&kind==="invoiceMovements").map(name=>{
      const Icon=icons[name];
      return <button key={name} aria-pressed={activeTab===name} onClick={()=>{board.current?.querySelector?.(".ps-office .ps-track")?.scrollTo?.(0,0);nav(name)}}><Icon/>{({"التنسيق":"الرئيسية","إعداد الصفحة":"الصفحة","التصميم والسمات":"تصميم","العرض والمعاينة":"عرض","الطباعة والتصدير":"طباعة","التسديدات والأقساط":"التسديدات والأقساط"} as Record<string,string>)[name]||labelOf(name)}</button>
     })}

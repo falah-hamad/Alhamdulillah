@@ -20,7 +20,15 @@ export function source(b:Block,doc:Doc):DataTable{
    const [headers,...rows]=b.text.split("\n").map(x=>x.split("|"));return {headers,rows};
  }
  if(b.type==="totals"){
-   const rows=(doc.totals||[]).filter(([k])=>!b.only||b.only.split("|").includes(k));
+   const selected=(b.only||"").split("|");
+   const rows=(doc.totals||[]).filter(([k])=>!b.only||selected.includes(k));
+   // If explicitly selecting the current invoice value alone, respect that
+   // choice even when it equals the historical end value (normally omitted
+   // from the default summary to avoid repeating identical figures).
+   const current="قيمة الفاتورة الحالية",after="قيمة الفاتورة بعد الحركات";
+   if(doc.fields?.["مرجع الإجماليات"]&&selected.includes(current)&&!rows.some(([k])=>k===current||k===after)&&typeof doc.fields[current]==="number"){
+     const paid=rows.findIndex(([k])=>k==="المسدّد");rows.splice(paid<0?rows.length:paid,0,[current,doc.fields[current]]);
+   }
    return b.layout==="أفقي"?{headers:rows.map(r=>r[0]),rows:rows.length?[rows.map(r=>r[1])]:[]}:{headers:["البيان","القيمة"],rows}
  }
  return (b.type==="payments"?doc.payments:doc.plan)||{headers:[],rows:[]}

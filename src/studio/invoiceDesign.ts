@@ -1,3 +1,4 @@
+import {normalizeMovementSummarySelection} from "../lib/movementPrintSummary";
 import {movementPresets,movementPresetKey,movementPresetDesign,readyMovementTemplate} from "./movementPresets";
 import {findReturnPreset,returnPresetDesign,returnPresetKey,readyReturnTemplate,returnPresets} from "./returnPresets";
 import {normalizeReceiptDesign} from "./receiptDesign";
@@ -12,7 +13,11 @@ type Branding = Pick<SystemSettings, "companyName" | "companyPhone" | "companyAd
 export type InvoicePrintSnapshot = { templateId: string; name: string; design: Design; branding: Branding };
 
 export function templateDesign(t:PrintTemplate,k:PrintKind){
- if(t.design){const d={...defaultsForSheet(),...t.design,blocks:t.design.blocks.map(a=>({...block(a.type),...a}))};return {...d,settlementDesign:normalizeReceiptDesign(d.settlementDesign,d)}}
+ if(t.design){
+  const d={...defaultsForSheet(),...t.design,blocks:t.design.blocks.map(a=>({...block(a.type),...a}))};
+  if(k==="invoiceMovements"){d.summaryMode="الأخيرة";d.blocks=d.blocks.map(b=>b.type==="totals"?{...b,only:normalizeMovementSummarySelection(b.only)}:b);}
+  return {...d,settlementDesign:normalizeReceiptDesign(d.settlementDesign,d)}
+ }
  const name=t.color==="green"?"زمرد":t.color==="gray"?"كلاسيكي":"ماستر";
  const d=k==="salesReturns"?returnPrintPreset(name):k==="invoiceMovements"?movementPresetDesign(findReturnPreset(name)?.id??"modern"):preset(k,name);
  if(t.title){const heading=d.blocks.find(b=>b.heading)||d.blocks.find(b=>b.text.includes("{{العنوان}}"));if(heading)heading.text=t.title+" {{الرقم}}";}

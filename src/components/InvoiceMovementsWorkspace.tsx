@@ -75,7 +75,7 @@ export default function InvoiceMovementsWorkspace({invoice,customers,products,se
  if(group)filtered.sort((a,b)=>entryTitle(a).localeCompare(entryTitle(b),"ar"));
  const print=(entries:InvoiceHistoryEntry[],mode:"print"|"pdf",single=false)=>{
    if(!entries.length)return;
-   setPrintRequest({doc:movementPrintDocument(invoice,entries,single,base),mode});
+   setPrintRequest({doc:movementPrintDocument(invoice,entries,single,base,records),mode});
  };
  return <div dir="rtl" style={{fontFamily:'"Noto Sans Arabic", sans-serif'}} className="mx-auto max-w-5xl min-w-0 space-y-3 p-2 sm:p-4" onKeyDown={e=>{if(e.key==="Escape")setMenu(null)}}>
   {printRequest&&<MovementPrintDialog request={printRequest} settings={settings} close={()=>setPrintRequest(null)}/>}

@@ -6,6 +6,8 @@ import {readyReturnTemplate} from "../src/studio/returnPresets";
 import {defaultPrintTemplate} from "../src/lib/documentTemplates";
 import {layout} from "../src/studio/layout";
 import {dimensions,parseDesign,preset} from "../src/studio/model";
+import {movementSummaryLabels as labels,movementSummaryFields,movementSummary,normalizeMovementSummarySelection} from "../src/lib/movementPrintSummary";
+import {source} from "../src/studio/layout";
 import {movementPrintDocument} from "../src/lib/templatePrintData";
 import type {InvoiceHistoryEntry} from "../src/lib/invoiceViews";
 import type {SystemSettings} from "../src/types";
@@ -59,7 +61,7 @@ test("mixed movement report uses same columns and accurate signed totals for leg
  assert.deepEqual(doc.rows.map(r=>r[7]),[-15000,9000,-1600]);
  assert.deepEqual(doc.rows.map(r=>r[8]),[-5,3,0]);
  assert.equal(doc.rows[0][3],"غير متوفر");
- assert.equal(doc.totals?.[0][1],-7600);
+ assert.equal(Object.fromEntries(doc.totals||[])[labels.net],-7600);
  assert.ok(doc.tableGroups!.every(g=>JSON.stringify(g.headers)===JSON.stringify(doc.headers)));
  assert.deepEqual(doc.tableGroups!.map(g=>g.summaryValue),[-15000,9000,-1600]);
  assert.equal(movementPrintDocument(ref,[items[2]],true).title,"تعديل السعر والخصم");
@@ -77,4 +79,56 @@ test("grouped movement print keeps custom labels, hidden columns, widths and ord
  assert.ok(heads.some(b=>b.lines.join(" ").includes("الكمية المتغيرة")));
  assert.ok(!heads.some(b=>b.index===3||b.index===0||b.index===1));
  assert.ok(heads.filter(b=>b.index===2).length===4);
+});
+
+test("summary explains chronological before/after and separates corrections and filtered gaps",()=>{
+ const base={at:"2026-12-29",name:"صبانة حجم 20",reason:"اختبار"};
+ function entry(id:string,kind:"return"|"increase"|"price"|"add",before:number,delta:number,origin:"customer"|"correction"="customer",paid=100000):InvoiceHistoryEntry{
+  const step={id,kind,lineId:"l",name:base.name,quantityBefore:10,quantityAfter:5,unitPriceBefore:3000,unitPriceAfter:3000,discount:0,delta,before,after:before+delta,paid,stockIn:0,stockOut:0};
+  return {...base,id,kind,delta,origin,detail:{batch:{...base,id,requestKey:id,origin,steps:[step],before,after:before+delta,paid,remaining:Math.max(0,before+delta-paid),credit:Math.max(0,paid-before-delta),refund:0},step}};
+ }
+ const a=entry("a","return",330000,-15000),b=entry("b","increase",315000,20000),c=entry("c","price",335000,-5000),d=entry("d","price",330000,-2000,"correction");
+ const history=[a,b,c,d],balance={sales:328000,paid:100000,remaining:228000};
+ const full=Object.fromEntries(movementSummary(history.slice().reverse(),false,balance,history).totals);
+ assert.equal(full[labels.before],330000);assert.equal(full[labels.after],328000);
+ assert.equal(full[labels.additions],20000);assert.equal(full[labels.returns],-15000);
+ assert.equal(full[labels.price],-5000);assert.equal(full[labels.corrections],-2000);
+ assert.equal(full[labels.net],-2000);assert.equal(full[labels.remaining],228000);
+ const filtered=Object.fromEntries(movementSummary([c,a],false,balance,history).totals);
+ assert.equal(filtered[labels.before],330000);assert.equal(filtered[labels.after],330000);
+ assert.equal(filtered[labels.other],20000);assert.equal(filtered[labels.current],328000);
+ assert.equal(filtered[labels.net],-20000);
+ const single=Object.fromEntries(movementSummary([a],true,balance,history).totals);
+ assert.equal(single[labels.before],330000);assert.equal(single[labels.after],315000);
+ assert.equal(single[labels.remaining],215000);assert.equal(single[labels.current],undefined);
+ const credit=entry("e","return",100000,-30000,"customer",90000);
+ const over=Object.fromEntries(movementSummary([credit],true).totals);
+ assert.equal(over[labels.remaining],0);assert.equal(over[labels.customerCredit],20000);
+ const legacy={...a,detail:undefined};
+ const unknown=Object.fromEntries(movementSummary([legacy],true,balance).totals);
+ assert.equal(unknown[labels.before],"غير متوفر");assert.equal(unknown[labels.paid],"غير متوفر");
+});
+test("summary visibility applies to single and grouped, and survives saving",()=>{
+ const d=movementPresetDesign("modern"),b=d.blocks.find(b=>b.type==="totals")!;
+ b.only=[labels.before,labels.paid,labels.remaining].join("|");
+ const saved=parseDesign(JSON.stringify(d));
+ for(const n of [1,4]){
+  const doc=movementSample(n),block=saved.blocks.find(b=>b.type==="totals")!;
+  assert.deepEqual(source(block,doc).rows.map(r=>r[0]),[labels.before,labels.paid,labels.remaining]);
+  const printed=layout(saved,doc,settings,ctx).pages.flatMap(p=>p.boxes).filter(x=>x.b.type==="totals").flatMap(x=>x.lines).join(" ");
+  assert.match(printed,/قيمة الفاتورة قبل الحركات/);
+  assert.ok(!printed.includes(labels.returns));
+  assert.equal(source({...block,only:"—"},doc).rows.length,0);
+ }
+ assert.ok(movementSummaryFields.includes(labels.customerCredit));
+ assert.equal(normalizeMovementSummarySelection("صافي الحركات|المسدد عند الحركة"),labels.net+"|"+labels.paid);
+});
+test("multi-page movement totals appear once after the goods",()=>{
+ const d=movementPresetDesign("modern");
+ const pages=layout(d,movementSample(60),settings,ctx).pages;
+ assert.ok(pages.length>1);
+ const boxes=pages.flatMap(p=>p.boxes).filter(b=>b.b.type==="totals");
+ assert.equal(boxes.filter(b=>b.lines.join(" ").includes(labels.before)).length,1);
+ assert.equal(boxes.filter(b=>b.lines.join(" ").includes(labels.remaining)).length,1);
+ assert.ok(pages[0].boxes.every(b=>b.b.type!=="totals"));
 });
