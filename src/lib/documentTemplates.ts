@@ -18,6 +18,7 @@ export interface PrintTemplate {
   expenseText?: string;
 }
 export interface DocumentTemplateSettings {
+  openAccountInitialized?:boolean;
   ready?: ReadyInvoiceTemplate[];
   print?: PrintTemplate[];
   email?: TextTemplate[];

@@ -47,7 +47,7 @@ export function ReturnSourcePicker({invoice,settings,customers,products,selectio
   const customer=customers?.find(c=>c.id===invoice.customerId)??{id:invoice.customerId,name:invoice.customerName,phone:invoice.customerPhone,address:invoice.customerAddress,createdAt:invoice.createdAt};
   const sheet=invoice.embeddedSheetId?getCustomerAccountingSheets(customer).find(s=>s.id===invoice.embeddedSheetId):undefined;
   const doc=invoice.pos?sale(original,customer,products||[]):sheetDoc(customer,sheet||invoicePaper(original));
-  let snapshot=invoice.printSnapshot;try{snapshot=captureKind(settings,invoice.pos?"pos":"sales")??snapshot}catch{/* recover locally from invalid settings */}
+  let snapshot=invoice.printSnapshot;try{snapshot=captureKind(settings,invoice.documentMode==="openAccount"?"openAccount":invoice.pos?"pos":"sales")??snapshot}catch{/* recover locally from invalid settings */}
   if(!snapshot?.design?.blocks?.length)snapshot=null;
   const design=snapshot?.design??preset("sales");
   return {doc,design,settings:snapshot?invoicePrintSettings(snapshot,settings):settings,name:snapshot?.name||"تصميم الفاتورة الأساسي",historical:!!base};

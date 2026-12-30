@@ -156,6 +156,7 @@ export interface AccountingInvoiceExtras {
 }
 
 export interface AccountingSheet {
+  documentMode?: "invoice" | "openAccount";
   salesReturns?: import("./lib/salesReturns").SalesReturnRecord[];
   salesReturnBase?: import("./lib/salesReturns").ReturnBase;
   invoiceMovements?: import("./lib/invoiceMovements").MovementBatch[];
@@ -368,6 +369,7 @@ export interface InvoiceInstallment {
 }
 
 export interface Invoice {
+  documentMode?: "invoice" | "openAccount";
   deletionProof?: import("./lib/invoiceDeletion").InvoiceDeletionProof;
   /** Read-only adapter for the customer-owned ledger invoice. Never persist as a second invoice. */
   embeddedSheetId?: string;

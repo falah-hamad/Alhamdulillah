@@ -41,7 +41,7 @@ export function design(){
   accent:palettes["ماستر"],font:fonts[0],currency:true,currencyFirst:false,digits:false,decimals:2,separator:true,hideZero:false,
   sections:false,headMode:"الأولى",footMode:"الأخيرة",headPages:"1",footPages:"1",summaryMode:"الأخيرة",summaryBottom:false,
   numberStyle:"رقم من المجموع",numberAlign:"center",numberSize:9,splitRows:false,
-  settlementDisplay:false,settlementLayout:"داخل الجدول",settlementRepeat:"بعد كل تسديد",settlementFields:"رقم التسديد|تاريخ التسديد|المجموع|المسدّد|المتبقي قبل التسديد|المتبقي بعد التسديد",
+  paymentPlacement:"",totalsPlacement:"",settlementDisplay:false,settlementLayout:"داخل الجدول",settlementRepeat:"بعد كل تسديد",settlementFields:"رقم التسديد|تاريخ التسديد|المجموع|المسدّد|المتبقي قبل التسديد|المتبقي بعد التسديد",
   settlementDesign:null as ReceiptDesign|null,settlementBg:"#e8f2ff",settlementColor:"#1e3a5f",settlementBorder:"#9bb9df",settlementFont:"",settlementSize:10,settlementRadius:1,settlementGap:1,settlementBold:true,
   pageNumbers:true,footer:9,head:0,carry:false,gray:false,blocks:[] as Block[]};
 }
@@ -63,7 +63,7 @@ export function preset(kind:PrintKind,name="ماستر"){
  put("text","{{الطرف}}      {{التاريخ}}",{bold:true});
  put("table","",{stripes:name!=="اقتصادي",rules:thermal?"أفقية":"كاملة"});
  put("totals","",{bold:true,w:thermal?100:55,align:"right"});
- if(kind==="sales"||kind==="pos"){put("payments","");put("plan","")}
+ if(kind==="openAccount"||kind==="sales"||kind==="pos"){put("payments","");put("plan","")}
  put("field","ملاحظات");put("text","شكراً لتعاملكم معنا",{align:"center",size:thermal?8:10});
  if(name==="كشف الحساب"||name==="القائمة الحسابية"){
   const vertical=name==="كشف الحساب", table=d.blocks.find(b=>b.type==="table")!;
@@ -71,7 +71,7 @@ export function preset(kind:PrintKind,name="ماستر"){
   d.accent=vertical?"#006455":"#0924a4";
   d.frameColor=vertical?"#b3d6d0":"#d6dfeb";
   d.blocks.find(b=>b.type==="field")!.color=d.accent;
-  table.only="التسلسل"+(!vertical&&["sales","pos","statement"].includes(kind)?"|الوحدة":"");
+  table.only="التسلسل"+(!vertical&&["sales","openAccount","pos","statement"].includes(kind)?"|الوحدة":"");
   table.rules=vertical?"أفقية":"كاملة";
   table.stripes=false;
   const sheet=kind==="sheets";
@@ -138,7 +138,7 @@ export function sale(i:Invoice,c?:Customer,products:Product[]|Map<string,Product
  if(amount.paid>recorded+.005)receipts.push({id:"historical-"+i.id,amount:amount.paid-recorded});
  const timeline:SettlementTimeline={lines:items.map((r,index)=>({index,id:r.id||"line-"+index,amount:statementAmount(r),discount:r.isDiscountRow?Math.abs(statementAmount(r)):0,at:r.createdAt||(!x&&!statement?i.date:undefined)})),receipts,net:amount.sales,paid:amount.paid,discount:discount+(x?Math.max(0,items.reduce((sum,r)=>sum+statementAmount(r),0)-amount.sales):0),
  untimedAdjustment:!!x?.discountValue||items.some(r=>r.sheetReference?.placement==="summary")};
- return {settlementTimeline:timeline,lineStyles:items,id:i.id,label:i.invoiceNumber+" · "+i.customerName,title:"فاتورة بيع",party:i.customerName,date:i.date,note:i.notes,reference:i.invoiceNumber,
+ return {settlementTimeline:timeline,lineStyles:items,id:i.id,label:i.invoiceNumber+" · "+i.customerName,title:i.documentMode==="openAccount"?"الحساب المفتوح":"فاتورة بيع",party:i.customerName,date:i.date,note:i.notes,reference:i.invoiceNumber,
  extra:{headers:["الوحدة","الباركود","التصنيف","تاريخ التسليم","تاريخ الشراء"],rows:items.map(x=>{const product=Array.isArray(products)?products.find(p=>p.id===x.productId):products.get(x.productId||"");return [x.unit||"",product?.barcode||"",product?.category||"",x.deliveryDate||"",dayTime(x.createdAt||(!i.invoiceExtras&&!statement?i.date:undefined)).day||"غير مسجل"]})},
  headers:["البيان","الكمية","سعر الوحدة","المبلغ"],rows:items.map(x=>[x.details,x.isDiscountRow||x.sheetReference?"":x.quantity,x.isDiscountRow||x.sheetReference?"":x.unitPrice,statementAmount(x)]),
  totals:[["الإجمالي",amount.sales],["المسدّد",amount.paid],["المتبقي",remaining]],
@@ -153,7 +153,7 @@ export function sheetDoc(c:Customer,s:AccountingSheet):Doc{
  const itemRows=s.rows.filter(r=>!r.isSeparator);
  const receipts:ReceiptMovement[]=[...(a?.downPayment?[{id:"advance-"+a.id,amount:a.downPayment,date:a.createdAt?.slice(0,10)}]:[]),...ps.map(p=>p.ledgerDateUnknown||s.printUndatedReceiptIds?.includes(p.id)?{...p,date:undefined}:p),...(historical?[{id:"historical-"+s.id,amount:historical}]:[])];
  const timeline:SettlementTimeline={lines:itemRows.map((r,index)=>({index,id:r.id||"line-"+index,amount:sheetLineAmount(r),at:r.createdAt})),receipts,net:t.netTotal,paid,discount:t.discountAmount,untimedAdjustment:!!t.discountAmount||itemRows.some(r=>r.sheetReference?.placement==="summary")};
- return {settlementTimeline:timeline,lineStyles:itemRows,id:s.id,title:"فاتورة بيع",label:c.name+" · "+name,reference:name,party:c.name,date:s.createdAt,note:x?.notes,
+ return {settlementTimeline:timeline,lineStyles:itemRows,id:s.id,title:s.documentMode==="openAccount"?"الحساب المفتوح":"فاتورة بيع",label:c.name+" · "+name,reference:name,party:c.name,date:s.createdAt,note:x?.notes,
  extra:{headers:["تاريخ الشراء"],rows:itemRows.map(r=>[dayTime(r.createdAt).day||"غير مسجل"])},
  headers:["البيان","الكمية","الوحدة","السعر","المبلغ"],rows:s.rows.filter(r=>!r.isSeparator).map(r=>[r.details,r.quantity,r.unit||"",r.unitPrice,r.sheetReference?.amount??r.total]),
  fields:{"الخصم":t.discountAmount,"قبل الخصم":t.total,"الصافي":t.netTotal,"هاتف العميل":c.phone,"عنوان العميل":c.address||"","الشروط":x?.terms||"","الاستحقاق":x?.dueDate||"","دفعة مقدمة":a?.downPayment||0},
@@ -163,6 +163,9 @@ export function sheetDoc(c:Customer,s:AccountingSheet):Doc{
   ] as [string,number][]:[]),["الإجمالي",t.netTotal],["المسدّد",paid],["المتبقي",Math.max(0,t.netTotal-paid)]],
  payments:{headers:paymentHeaders,rows:[...(a?.downPayment?[[a.createdAt.slice(0,10),"دفعة مقدمة",a.downPayment,""]]:[]),...ps.map(p=>[p.date,p.method||"",p.amount,p.notes||""])]},
  plan:{headers:planHeaders,rows:a?allocateInstallmentPayments(a,ps).map((r,j)=>part(j+1,r.dueDate,r.amount,r.remaining)):[]}};
+}
+export function openAccountSample(n=3):Doc{
+ return {...sample(n),title:"الحساب المفتوح"};
 }
 export function sample(n=3):Doc{
  const total=n*24000;
@@ -192,7 +195,10 @@ export function parseDesign(raw:string):Design{
     }
    }return base;
  }
- const d=read(design(),data);
+ const d:Design=read(design(),data);
+ if(data.invoiceSchema==="sheet"||data.invoiceSchema==="invoice")d.invoiceSchema=data.invoiceSchema;
+ if(!["","بين الأصناف","نهاية الجدول","جدول مستقل","إخفاء التسديدات"].includes(d.paymentPlacement)||
+    !["","عند كل تسديد","نهاية الجدول","عند كل تسديد وفي النهاية","إخفاء الإجماليات"].includes(d.totalsPlacement))throw Error("راجع مواضع التسديدات والإجماليات");
  d.settlementDesign=normalizeReceiptDesign(data.settlementDesign,d);
  if(!["داخل الجدول","أفقي","عمودي"].includes(d.settlementLayout)||
  !["بعد كل تسديد","نهاية الكشف","بعد كل تسديد ونهاية الكشف"].includes(d.settlementRepeat)||

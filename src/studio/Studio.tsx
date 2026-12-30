@@ -14,9 +14,11 @@ import {selectionKeys,selectCells} from "./tableSelection";
 import TableHandles from "./TableHandles";
 import {pattern,styles,resizeColumns,type Stroke,type Region} from "./tableEditing";
 import LedgerColorPicker from "../components/LedgerColorPicker";
-import { templateDesign,isInvoiceKind,savePrintDesign } from "./invoiceDesign";
+import { templateDesign,savePrintDesign } from "./invoiceDesign";
 import {bounds,translate,handles,resizeBox,units,contexts,type Rect} from "./geometry";
 import {Glyph,group,officeTabs,labelOf} from "./Commands";
+import {paymentPlacements,totalsPlacements,placement} from "./documentPlacement";
+import {openAccountSample} from "./model";
 import {cellStyle} from "./model";
 import {defaultReceiptDesign,normalizeReceiptDesign,reorderReceipt,toggleReceiptField,editReceiptText,receiptModes,receiptField, type ReceiptDesign,type ReceiptSelection,type ReceiptText,type ReceiptPart,type ReceiptMode} from "./receiptDesign";
 import {receiptPresets,applyReceiptPreset} from "./receiptPresets";
@@ -132,7 +134,7 @@ export default function Studio({kind,settings,account,initial,documents,docId,cl
  const [writing,write]=useState("");
  const [textCode,code]=useState("");
  const index=useInvoiceFonts(d);
- const doc:Doc=React.useMemo(()=>documents.find(r=>r.id===docKey)||(kind==="salesReturns"?returnSample:kind==="invoiceMovements"?movementSample:sample)(docKey==="multi"?300:docKey==="long"?100:docKey==="one"?1:3),[documents,docKey,kind]);
+ const doc:Doc=React.useMemo(()=>documents.find(r=>r.id===docKey)||(kind==="salesReturns"?returnSample:kind==="invoiceMovements"?movementSample:kind==="openAccount"?openAccountSample:sample)(docKey==="multi"?300:docKey==="long"?100:docKey==="one"?1:3),[documents,docKey,kind]);
  const data=values(doc,settings);
  const selected:Block|undefined=d.blocks.find((b:Block)=>b.id===ids[0]);
  const isTable=selected&&tables.includes(selected.type);
@@ -221,7 +223,7 @@ export default function Studio({kind,settings,account,initial,documents,docId,cl
   setT(item);mark(false);setDraft(null);localStorage.removeItem(key+":draft");status(state==="pending"?"حُفظ محلياً والمزامنة معلّقة":"تم حفظ "+name);
   if(local(":history",JSON.stringify(old)))history(old)
  }
- const print=(mode:Output,test=false)=>run(()=>output(d,test?(kind==="salesReturns"?returnSample():kind==="invoiceMovements"?movementSample():sample()):doc,settings,mode,range,copies));
+ const print=(mode:Output,test=false)=>run(()=>output(d,test?(kind==="salesReturns"?returnSample():kind==="invoiceMovements"?movementSample():kind==="openAccount"?openAccountSample():sample()):doc,settings,mode,range,copies));
  const button=(label:string,fn:()=>unknown,active=false,disabled=false)=><button key={label} disabled={disabled||busy} type="button" className={active?"ps-on":""} onClick={()=>void fn()}><Glyph name={label}/>{label}</button>;
  const toggle=(label:string,v:boolean,fn:(b:boolean)=>void)=><label key={label}><input type="checkbox" checked={!!v} onChange={e=>fn(e.target.checked)}/>{label}</label>;
  const movementSummaryControls=(a:Block)=>{
@@ -330,7 +332,24 @@ export default function Studio({kind,settings,account,initial,documents,docId,cl
    <option value="multi">مثال · 300 بند</option><option value="demo">مثال · 3 بنود</option><option value="one">مثال · بند</option><option value="long">مثال · 100 بند</option>
    {documents.filter(r=>r.id===docKey||r.label.includes(filter)).map(r=><option key={r.id} value={r.id}>{r.label}</option>)}</select></>;
  const meta=(x:Partial<PrintTemplate>)=>{setT({...t,...x});mark(true)};
- const defaults=toggle(isInvoiceKind(kind)?"الافتراضي لجميع الفواتير القديمة والجديدة":"الافتراضي لهذا النوع",!!t.isDefault,isDefault=>meta({isDefault}));
+ function placementControls(){
+  const {payment,totals}=placement(d);
+  function choose(paymentPlacement:string,totalsPlacement:string){
+   const inline=paymentPlacement===paymentPlacements[0]||paymentPlacement===paymentPlacements[1]||totalsPlacement.startsWith("عند");
+   if(inline&&!d.blocks.some(b=>b.type==="table"&&!b.hidden&&areaOf(b)===zones[1])){
+    status("أدرج جدول البنود أولاً");return;
+   }
+   patch({paymentPlacement,totalsPlacement,settlementDisplay:inline,settlementRepeat:"بعد كل تسديد",
+     ...(inline&&!d.settlementDesign?{settlementDesign:defaultReceiptDesign({...d,settlementFields:
+       d.settlementFields===preset("sales","فارغ").settlementFields?"المتبقي قبل التسديد|المسدّد|المتبقي بعد التسديد":d.settlementFields})}:{})});
+   if(!inline)setReceiptSelection(null);
+  }
+  return <>
+   {list("مكان التسديدات",d.paymentPlacement||"",["",...paymentPlacements],v=>v?choose(v,totals):patch({paymentPlacement:"",totalsPlacement:""}))}
+   {list("مكان الإجماليات",d.totalsPlacement||"",["",...totalsPlacements],v=>v?choose(payment,v):patch({paymentPlacement:"",totalsPlacement:""}))}
+  </>;
+ }
+ const defaults=toggle("الافتراضي لهذا النوع",!!t.isDefault,isDefault=>meta({isDefault}));
  const logo=d.blocks.find(b=>b.type==="logo"&&(!d.sections||areaOf(b)===(zone||zones[1])));
  function putLogo(src:string){
   multiple(false);
@@ -418,7 +437,8 @@ export default function Studio({kind,settings,account,initial,documents,docId,cl
   const mainTable=d.blocks.find(b=>b.type==="table"&&!b.hidden&&areaOf(b)===zones[1]);
   const hasTable=!!mainTable;
   return <>
-   {toggle("عرض التسديدات مع حركات الحساب",d.settlementDisplay,v=>{
+   {placementControls()}
+   {!d.paymentPlacement&&toggle("عرض التسديدات مع حركات الحساب",d.settlementDisplay,v=>{
      if(v&&!hasTable){status("أدرج جدول البنود أولاً");return}
      patch({settlementDisplay:v,...(v&&!d.settlementDesign?{settlementDesign:defaultReceiptDesign(d)}:{})});if(!v)setReceiptSelection(null)
    })}
@@ -427,7 +447,7 @@ export default function Studio({kind,settings,account,initial,documents,docId,cl
     {button("تحرير تصميم التسديد",()=>openReceiptEditor())}
     {button("أنماط جاهزة",()=>showReceiptGallery(true))}
     {!d.settlementDesign&&list("نمط العرض",d.settlementLayout,["داخل الجدول","أفقي","عمودي"],settlementLayout=>patch({settlementLayout}))}
-    {list("مكان العرض",d.settlementRepeat,["بعد كل تسديد","نهاية الكشف","بعد كل تسديد ونهاية الكشف"],settlementRepeat=>patch({settlementRepeat}))}
+    {!d.paymentPlacement&&list("مكان العرض",d.settlementRepeat,["بعد كل تسديد","نهاية الكشف","بعد كل تسديد ونهاية الكشف"],settlementRepeat=>patch({settlementRepeat}))}
    </>}
    <small>تنسيق للطباعة والمعاينة فقط، لا يغيّر التسديدات أو الأرصدة.</small>
   </>
@@ -1049,7 +1069,7 @@ export default function Studio({kind,settings,account,initial,documents,docId,cl
       })}
       {list("نمط التصميم",r.mode,[...receiptModes],v=>change({mode:v as ReceiptMode}))}
       {toggle("إظهار رؤوس الحقول",r.showLabels,v=>{change({showLabels:v});if(!v&&hit.part==="label")setReceiptSelection({field:hit.field,part:"value"})})}
-      {list("مكان العرض",d.settlementRepeat,["بعد كل تسديد","نهاية الكشف","بعد كل تسديد ونهاية الكشف"],settlementRepeat=>patch({settlementRepeat}))}</>)}
+      {placementControls()}</>)}
     {group("المقاسات",<>{num("عرض الشريط %",r.width,v=>change({width:v}),30,100,1)}
       {list("محاذاة الشريط",alignLabels[aligns.indexOf(r.align)],alignLabels,v=>change({align:aligns[alignLabels.indexOf(v)]}))}
       {r.mode==="جدول عمودي"&&<>{num("عرض عمود العناوين %",r.labelWidth,v=>change({labelWidth:v}),8,92,1)}{list("مكان عمود القيم",r.valueFirst?"يمين":"يسار",["يمين","يسار"],v=>change({valueFirst:v==="يمين"}))}</>}
@@ -1352,7 +1372,7 @@ export default function Studio({kind,settings,account,initial,documents,docId,cl
   <div className="ps-topline">
    <button aria-label="بحث في الأدوات" aria-pressed={open&&panel==="all"} onClick={()=>{setMode("");setPanel(panel==="all"?"detail":"all");setQuery("");expand(true)}}><Search/></button>
    <Rail label="التبويبات الرئيسية" variant="ps-primary" active={activeTab}>
-    {officeTabs.filter(name=>["ملف","التنسيق","إدراج","إعداد الصفحة","التصميم والسمات","العرض والمعاينة","الطباعة والتصدير"].includes(name)||name==="التسديدات والأقساط"&&["sales","sheets","statement","pos"].includes(kind)||name==="الإجماليات"&&kind==="invoiceMovements").map(name=>{
+    {officeTabs.filter(name=>["ملف","التنسيق","إدراج","إعداد الصفحة","التصميم والسمات","العرض والمعاينة","الطباعة والتصدير"].includes(name)||name==="التسديدات والأقساط"&&["sales","openAccount","sheets","statement","pos"].includes(kind)||name==="الإجماليات"&&kind==="invoiceMovements").map(name=>{
      const Icon=icons[name];
      return <button key={name} aria-pressed={activeTab===name} onClick={()=>{board.current?.querySelector?.(".ps-office .ps-track")?.scrollTo?.(0,0);nav(name)}}><Icon/>{({"التنسيق":"الرئيسية","إعداد الصفحة":"الصفحة","التصميم والسمات":"تصميم","العرض والمعاينة":"عرض","الطباعة والتصدير":"طباعة","التسديدات والأقساط":"التسديدات والأقساط"} as Record<string,string>)[name]||labelOf(name)}</button>
     })}

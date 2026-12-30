@@ -2,6 +2,7 @@ import {readyMovementTemplate,movementPresetKey,movementSample,movementPresets,m
 import ReturnTemplateGallery from "./ReturnTemplateGallery";
 import {readyReturnTemplate,returnPresetKey,returnSample,returnPresets} from "../studio/returnPresets";
 import {returnPrintPreset,captureReturnPrint,captureMovementPrint,captureInvoicePrint,isInvoiceKind,savePrintDesign,defaultInvoicePrintTemplate} from "../studio/invoiceDesign";
+import NewPrintTemplate from "./NewPrintTemplate";
 import Studio from "../studio/Studio";
 import Preview from "../studio/Preview";
 import {output} from "../studio/paint";
@@ -34,13 +35,14 @@ const pretty=(v:string|number)=>typeof v==="number"?v.toLocaleString("en-US",{ma
 const safeName=(raw:string)=>raw.replace(/[\\/]/g,"_").slice(0,140);
 const dateSpan=(raw?:string)=>raw?.slice(0,10)||"";
 const previewId="master-template-preview";
-const printIcons = {pos:ReceiptText,orders:ClipboardList,statement:FileText,sheets:FileText,sales:ReceiptText,quotes:FileText,salesReturns:RotateCcw,invoiceMovements:ClipboardList,purchases:ShoppingBag,purchaseOrders:ClipboardList,purchaseReceipt:Package,purchaseReturns:RotateCcw,
+const printIcons = {openAccount:BookOpen,pos:ReceiptText,orders:ClipboardList,statement:FileText,sheets:FileText,sales:ReceiptText,quotes:FileText,salesReturns:RotateCcw,invoiceMovements:ClipboardList,purchases:ShoppingBag,purchaseOrders:ClipboardList,purchaseReceipt:Package,purchaseReturns:RotateCcw,
   receipts:HandCoins,customerPayments:Wallet,supplierPayments:ArrowUpRight,expenses:Wallet,customers:Users,count:ClipboardList,
   stock:Package,journals:BookOpen,appointments:CalendarDays,workOrders:ClipboardList};
 type PrintGroup={id:string;title:string;detail:string;kinds:PrintKind[]};
 const printGroups:PrintGroup[]=[
   {id:"ledger",title:"الكشوف والقوائم الحسابية",detail:"تصاميم الحساب العمودي والقائمة الحسابية",kinds:["statement","sheets"]},
   {id:"sale",title:"عروض الأسعار والفواتير",detail:"تصاميم فواتير البيع والعروض والأوامر.",kinds:["sales","pos","quotes","orders"]},
+  {id:"openAccount",title:"الحساب المفتوح",detail:"قوالب الحساب المفتوح ومواقع التسديدات والإجماليات.",kinds:["openAccount"]},
   {id:"invoiceMovement",title:"كشف الحركات",detail:"عشرة تصاميم لجميع حركات الفاتورة: الإضافة والترجيع والتصحيحات وتعديل السعر.",kinds:["invoiceMovements"]},
   {id:"saleReturns",title:"الفواتير المرتجعة",detail:"عشرة تصاميم مستقلة لمرتجعات المبيعات، قابلة للتحرير الكامل.",kinds:["salesReturns"]},
   {id:"purchase",title:"فواتير الشراء",detail:"تصاميم فواتير الشراء والأوامر والاستلام والمرتجعات.",kinds:["purchases","purchaseOrders","purchaseReceipt","purchaseReturns"]},
@@ -73,7 +75,7 @@ export default function TemplatesWorkspace(p:Props) {
     try{await task();setNotice(pending.current?"حُفظ على هذا الجهاز، والمزامنة بعد الاتصال.":success);}catch(e){setError(e instanceof Error?e.message:"تعذّر إكمال العملية.");}finally{setBusy(false);}
   }
   async function persist<K extends keyof DocumentTemplateSettings>(key:K,next:NonNullable<DocumentTemplateSettings[K]>) {
-    if(next.length>30)throw Error("يمكنك حفظ 30 عنصراً في هذا القسم.");
+    if(Array.isArray(next)&&next.length>30)throw Error("يمكنك حفظ 30 عنصراً في هذا القسم.");
     pending.current=(await p.save(key,next))==="pending";
   }
   const [readySource,setReadySource]=useState(""),[readyName,setReadyName]=useState(""),[editingReady,setEditingReady]=useState<string|null>(null);
@@ -88,6 +90,7 @@ export default function TemplatesWorkspace(p:Props) {
   const readyGross=readyLines.reduce((n,l)=>n+(Number(l.quantity)*Number(l.price)||0),0);
   const [print,setPrint]=useState<PrintTemplate>(defaultPrintTemplate);
   const [kind,setKind]=useState<PrintKind>(p.initialPrintKind);
+  const [newTemplate,showNewTemplate]=useState(false);
   const [studio,openStudio]=useState<PrintTemplate|null>(null);
   const [archive,showArchive]=useState(false);
   const [printEditor,setPrintEditor]=useState(false);
@@ -113,17 +116,17 @@ export default function TemplatesWorkspace(p:Props) {
       }
     }catch{setError("تعذّر قراءة بعض المستندات المحلية.");}
   },[p.uid,p.page,modules]);
-  const kinds=(Object.keys(printKinds) as PrintKind[]).filter(k=>(printKinds[k][1].every(x=>modules.includes(x)) || (k==="salesReturns"||k==="invoiceMovements")&&modules.includes("receivables")) &&
+  const kinds=(Object.keys(printKinds) as PrintKind[]).filter(k=>(printKinds[k][1].every(x=>modules.includes(x)) || (k==="salesReturns"||k==="invoiceMovements"||k==="openAccount")&&modules.includes("receivables")) &&
     (k!=="appointments"||clientAllowed("client-calendar",p.settings)));
   const selectedKind=kind&&kinds.includes(kind)?kind:kinds[0];
   const work=useWorkOrders(p.uid,p.page==="template-print"&&kinds.includes("workOrders"));
   const group=printGroups.find(g=>selectedKind&&g.kinds.includes(selectedKind));
   const movementKind=selectedKind==="invoiceMovements",specialKind=selectedKind==="salesReturns"||movementKind;
-  const designs=(store.print||[]).filter(t=>t.documentKind===selectedKind||(!specialKind&&!t.documentKind));
+  const designs=(store.print||[]).filter(t=>t.documentKind===selectedKind||(selectedKind==="sales"&&!t.documentKind));
   const currentDefault=selectedKind?defaultInvoicePrintTemplate(p.settings,selectedKind):undefined;
   const returnPreview=React.useMemo(()=>selectedKind==="salesReturns"?captureReturnPrint(p.settings,print.id||undefined):selectedKind==="invoiceMovements"?captureMovementPrint(p.settings,print.id||undefined):null,[selectedKind,p.settings,print.id]);
-  const previewDesign=returnPreview?.design??(print.id&&isInvoiceKind(print.documentKind)?captureInvoicePrint(p.settings,print)?.design:print.design);
-  const compatible=isInvoiceKind(selectedKind)?(store.print||[]).filter(t=>!t.archived&&isInvoiceKind(t.documentKind)):designs;
+  const previewDesign=returnPreview?.design??(print.id&&(isInvoiceKind(print.documentKind)||print.documentKind==="openAccount")?captureInvoicePrint(p.settings,print)?.design:print.design);
+  const compatible=designs.filter(t=>!t.archived);
   const chooseKind=(next:PrintKind)=>{
     setKind(next);setDocId("");setFilter("");setPrintEditor(false);
     setPrint(defaultInvoicePrintTemplate(p.settings,next)||defaultPrintTemplate);
@@ -188,7 +191,9 @@ export default function TemplatesWorkspace(p:Props) {
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div><button type="button" className={button} onClick={()=>{setKind(undefined);setDocId("");setPrintEditor(false);}}>الرجوع إلى قوالب الطباعة</button>
           <h2 className="mt-2 text-lg font-black">تصاميم {printKinds[selectedKind][0]}</h2></div>
-          <button type="button" className={primary} onClick={()=>openStudio({...defaultPrintTemplate,name:"",...(selectedKind==="salesReturns"?{documentKind:"salesReturns",design:returnPrintPreset()}:movementKind?{documentKind:"invoiceMovements",design:movementPresetDesign()}: {})})}>{selectedKind==="sales"?"مصمّم الفاتورة · تصميم جديد":"تصميم جديد"}</button>
+          <button type="button" className={primary} onClick={()=>showNewTemplate(true)}>إنشاء قالب جديد</button>
+          {newTemplate&&<NewPrintTemplate kind={selectedKind} settings={p.settings} allowed={kinds}
+            close={()=>showNewTemplate(false)} onOpen={t=>{setDocId("");showNewTemplate(false);openStudio(t)}}/>}
         </div>
         {!!group&&group.kinds.length>1&&<div className="flex flex-wrap gap-2" aria-label={group.title}>
           {group.kinds.filter(k=>kinds.includes(k)).map(k=><button type="button" aria-pressed={k===selectedKind}
@@ -203,12 +208,12 @@ export default function TemplatesWorkspace(p:Props) {
             await persist("print",savePrintDesign(store.print||[],next));setPrint(next);
           },movementKind?"تم تعيين القالب الافتراضي لكشف الحركات.":"تم تعيين القالب الافتراضي للمرتجعات.")}/>
         </>}
-        {["sales","pos","quotes","orders","purchases","purchaseOrders","purchaseReturns","sheets","statement"].includes(selectedKind)&&
+        {["sales","openAccount","pos","quotes","orders","purchases","purchaseOrders","purchaseReturns","sheets","statement"].includes(selectedKind)&&
           <section className="rounded-xl bg-blue-50 p-3"><h3 className="mb-2 font-bold">قوالب جاهزة قابلة للتعديل</h3>
             {["كشف الحساب","القائمة الحسابية"].map(name=><div key={name} className="mb-2 flex flex-wrap gap-2"><button type="button" className={button}
               onClick={()=>openStudio({...defaultPrintTemplate,name,documentKind:selectedKind,design:preset(selectedKind,name)})}>
                 <span aria-hidden="true" style={{color:name==="كشف الحساب"?"#006455":"#e51e61"}}>● </span>{name} · تخصيص</button>
-                {isInvoiceKind(selectedKind)&&<button type="button" disabled={busy} className={button} onClick={()=>void run(async()=>{
+                {(isInvoiceKind(selectedKind)||["openAccount","purchases","purchaseReturns"].includes(selectedKind))&&<button type="button" disabled={busy} className={button} onClick={()=>void run(async()=>{
                   const id="builtin-"+selectedKind+"-"+(name==="كشف الحساب"?"green":"orange");
                   const next={...defaultPrintTemplate,id:crypto.randomUUID(),name,documentKind:selectedKind,design:preset(selectedKind,name),isDefault:true,builtinKey:id};
                   const original=(store.print||[]).find(x=>x.builtinKey===id);
@@ -221,7 +226,7 @@ export default function TemplatesWorkspace(p:Props) {
         <div className="flex flex-wrap gap-2"><button className={button} onClick={()=>openStudio({...defaultPrintTemplate,name:"تصميم فارغ",documentKind:selectedKind,design:preset(selectedKind,"فارغ")})}>ورقة فارغة</button>
         <button className={button} onClick={()=>showArchive(!archive)}>{archive?"القوالب النشطة":"الأرشيف"}</button>
         <button className={button} onClick={()=>{setPrint({...defaultPrintTemplate,name:""});setPrintEditor(true)}}>المحرر المبسط</button></div>
-        {currentDefault&&isInvoiceKind(selectedKind)&&<p className="rounded-xl bg-green-50 p-3 text-green-900">القالب الافتراضي للفواتير القديمة والجديدة · {currentDefault.name}</p>}
+        {currentDefault&&currentDefault.documentKind===selectedKind&&<p className="rounded-xl bg-green-50 p-3 text-green-900">القالب الافتراضي لهذا النوع · {currentDefault.name}</p>}
         {!currentDefault&&!designs.length && <p className="text-sm text-slate-600">ماكو تصاميم مخصصة لهذا النوع بعد. تگدر تستخدم التصميم الأساسي مباشرةً.</p>}
         {!!designs.length && <ul className="divide-y rounded-xl border border-slate-200">
           {designs.filter(t=>!!t.archived===archive).sort((a,b)=>Number(!!b.favorite)-Number(!!a.favorite)).map(t=><li className="flex flex-wrap items-center justify-between gap-2 p-3" key={t.id}>
@@ -234,7 +239,7 @@ export default function TemplatesWorkspace(p:Props) {
                 const next={...t,isDefault:true};
                 await persist("print",savePrintDesign(store.print||[],next));
                 setPrint(next);
-              },"تم تعيين التصميم الافتراضي.")}>{isInvoiceKind(selectedKind)?"تعيين افتراضي لكل الفواتير":"تعيين افتراضي"}</button>}
+              },"تم تعيين التصميم الافتراضي.")}>تعيين افتراضي</button>}
               <button type="button" className={button} disabled={busy} onClick={()=>{
                 if(!window.confirm("حذف هذا التصميم فقط؟ لن تُحذف المستندات."))return;
                 void run(async()=>{await persist("print",(store.print||[]).filter(x=>x.id!==t.id));
@@ -266,7 +271,7 @@ export default function TemplatesWorkspace(p:Props) {
           <label>تذييل التصميم<input className={field} value={print.footer} maxLength={260} onChange={e=>setPrint({...print,footer:e.target.value})}/></label>
           <label><input type="checkbox" checked={print.compact} onChange={e=>setPrint({...print,compact:e.target.checked})}/> جدول مضغوط</label>
           <label><input type="checkbox" checked={print.contact} onChange={e=>setPrint({...print,contact:e.target.checked})}/> إظهار عنوان ورقم المؤسسة</label>
-          <label><input type="checkbox" checked={!!print.isDefault} onChange={e=>setPrint({...print,isDefault:e.target.checked})}/> {isInvoiceKind(selectedKind)?"افتراضي لجميع الفواتير القديمة والجديدة":"افتراضي لهذا النوع"}</label>
+          <label><input type="checkbox" checked={!!print.isDefault} onChange={e=>setPrint({...print,isDefault:e.target.checked})}/> افتراضي لهذا النوع</label>
           {selectedKind==="expenses"&&<div className="space-y-2 sm:col-span-2">
             <label className="block">نص قسيمة المصروف (اختياري)<textarea rows={5} maxLength={1600} className={field}
               value={print.expenseText||""} onChange={e=>setPrint({...print,expenseText:e.target.value})}/></label>

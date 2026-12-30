@@ -1,3 +1,4 @@
+import {placement,preparePlacement,receiptPart} from "./documentPlacement";
 import {receiptField,type ReceiptDesign,type ReceiptText,type ReceiptSelection} from "./receiptDesign";
 import {settlementTimeline,selectedSettlementFields,closingFieldLabel,closingFields,type PaymentDisplay} from "./settlementPresentation";
 import {areaOf,matches,zones,numberSpace} from "./zones";
@@ -101,10 +102,13 @@ function canFollow(b:Block){
 type LayoutDesign=Design & {__settlementTable?:string|null};
 export function layout(d:LayoutDesign,doc:Doc,s:SystemSettings,ctx:Measure){
  if(d.__settlementTable===undefined){
+  if((d.paymentPlacement||d.totalsPlacement)&&doc.settlementTimeline){
+   const resolved=preparePlacement(d,doc);d=resolved.design;doc=resolved.doc;
+  }
   const mapped=invoiceColumns(d.invoiceSchema,doc),fields=values(doc,s);
   const picked=d.settlementDisplay&&doc.settlementTimeline&&(d.settlementDesign?.fields.length||selectedSettlementFields(d.settlementFields).length)?d.blocks.find(b=>b.type==="table"&&!b.hidden&&areaOf(b)===zones[1]&&source(b,mapped).headers.some((_,j)=>!b.columns[j]?.hidden)&&
    ({"دائماً":true,"عند الخصم":!!fields["الخصم"],"عند وجود دين":Number(fields["المتبقي"])>0,"عند السداد الكامل":fields["المتبقي"]===0,"عند التقسيط":!!doc.plan?.rows.length,"عند وجود تسديد":!!doc.payments?.rows.length}[b.condition]??true)):undefined;
-  d={...d,__settlementTable:picked?.id??null,blocks:picked?d.blocks.filter(b=>b.type!=="payments"):d.blocks};
+  d={...d,__settlementTable:picked?.id??null,blocks:picked&&d.paymentPlacement!=="جدول مستقل"?d.blocks.filter(b=>b.type!=="payments"):d.blocks};
  }
  const anchors=new Set(d.blocks.filter(b=>b.type==="table"&&!b.hidden&&areaOf(b)===zones[1]).map(b=>b.id));
  const pinned=d.blocks.filter(b=>b.tableAnchor==="pinned"&&b.placement==="free"&&tables.includes(b.type)&&areaOf(b)===zones[1]);
@@ -162,7 +166,7 @@ function flow(d:LayoutDesign,doc:Doc,s:SystemSettings,ctx:Measure,limits?:Limits
  const baseEnabled=(b:Block)=>!b.hidden&&({"دائماً":true,"عند الخصم":!!fields["الخصم"],"عند وجود دين":Number(fields["المتبقي"])>0,"عند السداد الكامل":fields["المتبقي"]===0,"عند التقسيط":!!doc.plan?.rows.length,"عند وجود تسديد":!!doc.payments?.rows.length}[b.condition]??true);
  const settlementTarget=d.settlementDisplay&&doc.settlementTimeline&&(d.settlementDesign?.fields.length||selectedSettlementFields(d.settlementFields).length)?d.blocks.find(b=>b.id===d.__settlementTable&&b.type==="table"&&areaOf(b)===zones[1]&&baseEnabled(b)&&source(b,doc).headers.some((_,j)=>!b.columns[j]?.hidden)):undefined;
  const presentation=settlementTarget&&doc.settlementTimeline?settlementTimeline(doc.settlementTimeline):undefined;
- const enabled=(b:Block)=>baseEnabled(b)&&!(presentation&&b.type==="payments");
+ const enabled=(b:Block)=>baseEnabled(b)&&!(presentation&&d.paymentPlacement!=="جدول مستقل"&&b.type==="payments");
  const lines=(b:Block,t:string,w:number)=>{
    ctx.font=font(b,d);const [l,r]=pads(b);
    return b.wrap?wrap(t,Math.max(w-l-r,1),v=>ctx.measureText(v).width+Math.max(0,v.length-1)*(b.tracking||0)):t.split("\n");
@@ -235,6 +239,8 @@ function flow(d:LayoutDesign,doc:Doc,s:SystemSettings,ctx:Measure,limits?:Limits
     if(need<=bottom-top&&need>bottom-y)next()
    }
    const enhanced=!group&&b.id===settlementTarget?.id?presentation:undefined;
+   const explicit=!!(d.paymentPlacement||d.totalsPlacement);
+   const positions=placement(d);
    const each=d.settlementRepeat!=="نهاية الكشف";
    const finish=d.settlementRepeat!=="بعد كل تسديد";
    let started=false,headerPage:Paper|undefined;
@@ -352,17 +358,19 @@ function flow(d:LayoutDesign,doc:Doc,s:SystemSettings,ctx:Measure,limits?:Limits
      if(batch.length)draw(batch)
    }
    function displayPayment(display:PaymentDisplay,summary=false){
+     const fallback=display.values["المسدّد"]!==undefined?"المسدّد":"المتبقي بعد التسديد";
      if(d.settlementDesign){
        const r=d.settlementDesign;
        // If only transaction-specific fields (date, method, etc.) are selected,
        // still provide an honest closing total rather than silently omitting it.
        const effective=summary&&!r.fields.some(f=>display.values[f.key]!==undefined)
          ?{...r,fields:closingFields.map((k,i)=>receiptField(k,i,d))}
-         :r;
+         :explicit&&!r.fields.some(f=>display.values[f.key]!==undefined)?{...r,fields:[receiptField(fallback,0,d)]}:r;
        designedPayment(effective,display,summary);return
      }
      let fields=selectedSettlementFields(d.settlementFields).filter(k=>display.values[k]!==undefined);
      if(summary&&!fields.length)fields=closingFields;
+     if(explicit&&!fields.length)fields=[fallback];
      if(!fields.length)return;
      const style={...b,align:"center",bold:d.settlementBold,size:Math.max(6,Math.min(30,d.settlementSize)),font:d.settlementFont||b.font,
       bg:d.settlementBg,color:d.settlementColor,stroke:d.settlementBorder,radius:Math.max(0,Math.min(5,d.settlementRadius)),
@@ -412,7 +420,12 @@ function flow(d:LayoutDesign,doc:Doc,s:SystemSettings,ctx:Measure,limits?:Limits
    const sequence=enhanced&&each?enhanced.steps:Array.from({length:data.rows.length},(_,index)=>({kind:"item" as const,index,amount:0}));
    const actual=sequence.concat(Array.from({length:Math.max(0,b.minimum-data.rows.length)},(_,j)=>({kind:"item" as const,index:data.rows.length+j,amount:0})));
    for(const movement of actual){
-     if(movement.kind==="payment"){displayPayment(movement.display);continue}
+     if(movement.kind==="payment"){
+       if(!explicit)displayPayment(movement.display);
+       else if(positions.each||positions.payment==="بين الأصناف")
+         displayPayment(receiptPart(movement.display,positions.payment==="بين الأصناف",positions.each));
+       continue
+     }
      const i=movement.index;
      const row=data.rows[i]||[],cells=make(row,i),h=size(cells);
      const keep=summary&&i===data.rows.length-1&&h+summary.h+hh<=bottom-top?summary.h:0;
@@ -436,6 +449,9 @@ function flow(d:LayoutDesign,doc:Doc,s:SystemSettings,ctx:Measure,limits?:Limits
    if(summary){
      if(y+summary.h>bottom&&y>top)next();
      page.boxes.push({...summary,y});y+=summary.h;
+   }
+   if(enhanced&&explicit&&positions.payment==="نهاية الجدول"){
+     for(const step of enhanced.steps)if(step.kind==="payment")displayPayment(receiptPart(step.display,true,false));
    }
    if(enhanced&&finish)displayPayment(enhanced.summary,true);
    if(enhanced&&each&&enhanced.warning){

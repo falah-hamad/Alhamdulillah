@@ -3,14 +3,14 @@ import {movementPresets,movementPresetKey,movementPresetDesign,readyMovementTemp
 import {findReturnPreset,returnPresetDesign,returnPresetKey,readyReturnTemplate,returnPresets} from "./returnPresets";
 import {normalizeReceiptDesign} from "./receiptDesign";
 import {design as defaultsForSheet} from "./model";
-import type { PrintTemplate } from "../lib/documentTemplates";
+import {defaultPrintTemplate,type PrintTemplate} from "../lib/documentTemplates";
 import type { PrintKind } from "../lib/templatePrintData";
 import type { Invoice, SystemSettings } from "../types";
 import { block, preset, type Design } from "./model";
 
 type Branding = Pick<SystemSettings, "companyName" | "companyPhone" | "companyAddress" | "companyDescription" | "logoUrl" | "currency">;
 
-export type InvoicePrintSnapshot = { templateId: string; name: string; design: Design; branding: Branding };
+export type InvoicePrintSnapshot = { documentKind?:PrintKind; templateId: string; name: string; design: Design; branding: Branding };
 
 export function templateDesign(t:PrintTemplate,k:PrintKind){
  if(t.design){
@@ -27,15 +27,15 @@ export function templateDesign(t:PrintTemplate,k:PrintKind){
  return d
 }
 
-// Ordinary invoices share a default. Sales returns are independent documents.
-const invoiceKinds:PrintKind[]=["sales","statement","sheets","pos","purchases","purchaseReturns"];
+// Keep legacy sales layouts available for older accounts.
+const invoiceKinds:PrintKind[]=["sales","statement","sheets","pos"];
 export function isInvoiceKind(kind?:PrintKind){
   return !!kind && invoiceKinds.includes(kind);
 }
 export function savePrintDesign(saved:PrintTemplate[], item:PrintTemplate){
   const others=saved.filter(t=>t.id!==item.id).map(t=>{
-    const same=t.documentKind===item.documentKind ||
-      (isInvoiceKind(item.documentKind)&&isInvoiceKind(t.documentKind));
+    const legacyLayouts=["statement","sheets"];
+    const same=t.documentKind===item.documentKind || (legacyLayouts.includes(item.documentKind||"")&&legacyLayouts.includes(t.documentKind||""));
     return same && item.isDefault && !item.archived && t.isDefault ? {...t,isDefault:false} : t;
   });
   return [...others,item];
@@ -43,9 +43,31 @@ export function savePrintDesign(saved:PrintTemplate[], item:PrintTemplate){
 
 export function defaultInvoicePrintTemplate(settings:SystemSettings,kind:PrintKind="sales"){
   const active=settings.documentTemplates?.print?.filter(t=>t.isDefault&&!t.archived)??[];
-  // Older accounts can have different defaults per kind. Respect these until the next selection.
+  // An explicit selection always wins over the legacy shared invoice fallback.
+  if(kind==="openAccount"){
+    return active.find(t=>t.documentKind===kind) ?? basicOpenAccount();
+  }
   return active.find(t=>t.documentKind===kind) ??
-    (isInvoiceKind(kind)?invoiceKinds.map(k=>active.find(t=>t.documentKind===k)).find(Boolean):undefined);
+    (isInvoiceKind(kind)||kind==="purchases"||kind==="purchaseReturns"?invoiceKinds.map(k=>active.find(t=>t.documentKind===k)).find(Boolean):undefined);
+}
+
+function basicOpenAccount():PrintTemplate{
+  return {...defaultPrintTemplate,id:"builtin-open-account",name:"الحساب المفتوح",documentKind:"openAccount",isDefault:true,design:preset("openAccount")};
+}
+
+// Materialize the independent copy in the same write as the next template change.
+// A persisted marker prevents recreating a template intentionally deleted by its owner.
+export function withOpenAccountTemplate(settings:SystemSettings):SystemSettings{
+  const store=settings.documentTemplates, print=store?.print??[];
+  if(store?.openAccountInitialized||print.some(t=>t.documentKind==="openAccount"))return settings;
+  const source=defaultInvoicePrintTemplate(settings,"sales");
+  const item=basicOpenAccount();
+  if(source&&(!source.design||Array.isArray(source.design.blocks)&&source.design.blocks.every(b=>b?.type))){
+    item.design=JSON.parse(JSON.stringify(templateDesign(source,source.documentKind??"sales")));
+    item.design!.invoiceSchema=source.documentKind==="sheets"?"sheet":"invoice";
+    item.name=("الحساب المفتوح · "+source.name).slice(0,90);
+  }
+  return {...settings,documentTemplates:{...store,openAccountInitialized:true,print:[...print,item]}};
 }
 
 export function invoicePrintSettings(snapshot: InvoicePrintSnapshot, settings: SystemSettings): SystemSettings {
@@ -58,16 +80,17 @@ export function captureInvoicePrint(settings: SystemSettings, template = default
   const branding = { companyName: companyName ?? "", companyPhone: companyPhone ?? "", companyAddress: companyAddress ?? "", companyDescription: companyDescription ?? "", logoUrl: logoUrl ?? "", currency };
   // Invoice storage is JSON. Clone every nested style and position instead of keeping a reference to settings.
   const design:Design=templateDesign(template,template.documentKind??"sales");
+  if(template.documentKind==="openAccount") design.invoiceSchema??="invoice";
   if(isInvoiceKind(template.documentKind)) design.invoiceSchema=template.documentKind==="sheets"?"sheet":"invoice";
-  return JSON.parse(JSON.stringify({ templateId: template.id, name: template.name, design, branding }));
+  return JSON.parse(JSON.stringify({ documentKind:template.documentKind,templateId: template.id, name: template.name, design, branding }));
 }
 
 export function resolvedInvoicePrint(invoice: Invoice | undefined, settings: SystemSettings, override = "") {
   if (!invoice || override === "builtin") return null;
   if (override==="saved") return invoice.printSnapshot ?? null;
-  const kind=invoice.pos?"pos":"sales";
-  const template=override && settings.documentTemplates?.print?.find(t=>isInvoiceKind(t.documentKind)&&!t.archived&&t.id===override);
-  return (template ? captureInvoicePrint(settings,template) : captureKind(settings,kind)) ?? invoice.printSnapshot ?? null;
+  const kind=invoice.documentMode==="openAccount"?"openAccount":invoice.pos?"pos":"sales";
+  const template=override && settings.documentTemplates?.print?.find(t=>(kind==="openAccount"?t.documentKind==="openAccount":isInvoiceKind(t.documentKind))&&!t.archived&&t.id===override);
+  return (template ? captureInvoicePrint(settings,template) : captureKind(settings,kind)) ?? (invoice.printSnapshot?.documentKind==="openAccount"?null:invoice.printSnapshot) ?? null;
 }
 
 /** Return documents must not be printed under a hard-coded sales-invoice

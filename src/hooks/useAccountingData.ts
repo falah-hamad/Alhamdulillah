@@ -13,7 +13,8 @@ import { applySalesReturn, settleReturnCredit, hasIncomingInvoiceReference, type
 import type { DocumentTemplateSettings } from "../lib/documentTemplates";
 import { applyRequestAction, readLocalRequests, REQUEST_STORAGE_KEY, type RequestAction, type PurchaseRequest } from "../lib/purchaseRequests";
 import { stockCountPatch } from "../lib/sidebarOperations";
-import { useState, useEffect, useRef } from "react";
+import {withOpenAccountTemplate} from "../studio/invoiceDesign";
+import { useState, useEffect, useRef, useMemo } from "react";
 import {
   Customer,
   CustomerFolder,
@@ -101,6 +102,7 @@ export function useAccountingData() {
   const [changeLogs, setChangeLogs] = useState<CustomerChangeLogItem[]>([]);
   const [cloudBackups, setCloudBackups] = useState<CloudBackupItem[]>([]);
   const [settings, setSettings] = useState<SystemSettings>(defaultSettings);
+  const displaySettings=useMemo(()=>withOpenAccountTemplate(settings),[settings]);
   const [loading, setLoading] = useState(true);
   const [isCloudSyncing, setIsCloudSyncing] = useState(false);
 
@@ -1868,18 +1870,19 @@ export function useAccountingData() {
   ): Promise<"local" | "synced" | "pending"> => {
     const uid = currentUser?.uid;
     const key = getScopedKey("settings", uid);
+    const initialized=kind==="print"?{openAccountInitialized:true}:{};
     const updateLocal = () => {
       if (activeUserIdRef.current !== (uid || null)) return;
       const prev = latestState.current.settings;
-      const next = { ...prev, documentTemplates: { ...prev.documentTemplates, [kind]: items } };
+      const next = { ...prev, documentTemplates: { ...prev.documentTemplates, ...initialized, [kind]: items } };
       localStorage.setItem(key, JSON.stringify(next));
       latestState.current.settings = next;
       setSettings(next);
     };
     if (!uid) { updateLocal(); return "local"; }
-    const patch = { documentTemplates: { [kind]: items } };
+    const patch = { documentTemplates: { ...initialized, [kind]: items } };
     const write = setDoc(doc(db, "users", uid, "settings", "general"), cleanForFirestore(patch), {
-      mergeFields: ["documentTemplates." + kind],
+      mergeFields: ["documentTemplates." + kind,...(kind==="print"?["documentTemplates.openAccountInitialized"]:[])],
     });
     let timer: ReturnType<typeof setTimeout> | undefined;
     try {
@@ -2386,7 +2389,7 @@ export function useAccountingData() {
     payments,
     changeLogs,
     cloudBackups,
-    settings,
+    settings: displaySettings,
     loading,
     isCloudSyncing,
     addFolder,

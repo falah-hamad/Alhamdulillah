@@ -49,7 +49,7 @@ export function unifiedInvoices(customers:Customer[],invoices:Invoice[]){
    const name=invoiceName(sheet.name,"فاتورة "+(index+1));
    const createdAt=sheet.createdAt||c.createdAt||"";
    const items=rows.filter(r=>!r.isSeparator).map(r=>({...r,total:sheetLineAmount(r)}));
-   const inv:Invoice={id,customerId:c.id,customerName:c.name,customerAddress:c.address||"",customerPhone:c.phone||"",
+   const inv:Invoice={id,documentMode:sheet.documentMode,customerId:c.id,customerName:c.name,customerAddress:c.address||"",customerPhone:c.phone||"",
     date:createdAt.slice(0,10),createdAt,displayName:name,invoiceNumber:name,items,
     grandTotal:t.netTotal,paidAmount:paid,remainingAmount:remaining,dueDate:extras?.dueDate,
     notes:extras?.notes,printSnapshot:sheet.printSnapshot};

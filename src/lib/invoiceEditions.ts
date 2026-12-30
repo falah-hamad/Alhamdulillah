@@ -17,9 +17,9 @@ export function freezeInvoice(i:Invoice,settings:SystemSettings,previous=false){
  const paper=sheetDoc(customer,sheet);
  const balance=getInvoiceLedgerTotals(i);
  paper.totals=[...(paper.totals||[]).slice(0,-3),["الإجمالي",balance.sales],["المسدّد",balance.paid],["المتبقي",balance.remaining]];
- const template=(previous&&i.printSnapshot)||captureKind(settings,"sales")||i.printSnapshot||{templateId:"builtin",name:"فاتورة",design:preset("sales"),branding:{companyName:settings.companyName,companyPhone:settings.companyPhone,companyAddress:settings.companyAddress,companyDescription:settings.companyDescription,logoUrl:settings.logoUrl,currency:settings.currency}};
+ const template=(previous&&i.printSnapshot)||captureKind(settings,i.documentMode==="openAccount"?"openAccount":"sales")||i.printSnapshot||{templateId:"builtin",name:"فاتورة",design:preset("sales"),branding:{companyName:settings.companyName,companyPhone:settings.companyPhone,companyAddress:settings.companyAddress,companyDescription:settings.companyDescription,logoUrl:settings.logoUrl,currency:settings.currency}};
  // Exclude audit chains and rollback data so each stored version has bounded depth.
- return {invoiceId:i.id,customerId:i.customerId,paper,template,balance,extras:i.invoiceExtras,installments:i.installments,items:i.items};
+ return {documentMode:i.documentMode,invoiceId:i.id,customerId:i.customerId,paper,template,balance,extras:i.invoiceExtras,installments:i.installments,items:i.items};
 }
 export type FrozenInvoice=ReturnType<typeof freezeInvoice>;
 export function recordEdition(before:Invoice,after:Invoice,batch:MovementBatch,req:MovementRequest,settings:SystemSettings,actor:string,store?:(id:string,json:string)=>void){

@@ -27,7 +27,7 @@ export function embeddedReturnInvoice(customer:Customer,sheet:AccountingSheet):I
  const blocked=customer.isDeleted?"العميل في سلة المحذوفات":
   (customer.accountingSheetPayments||[]).some(p=>p.amount>0)?"توجد تسديدات قديمة على مستوى العميل دون تخصيص واضح للفواتير. راجع تخصيصها قبل المرتجع.":
   sheet.rows.some(r=>r.sheetReference)||incoming?"هذه الفاتورة مرتبطة بكشف آخر. يلزم مراجعة الربط قبل المرتجع.":"";
- return {id:embeddedReturnKey(customer.id,sheet.id),embeddedSheetId:sheet.id,embeddedReturnBlocked:blocked,
+ return {documentMode:sheet.documentMode,id:embeddedReturnKey(customer.id,sheet.id),embeddedSheetId:sheet.id,embeddedReturnBlocked:blocked,
    customerId:customer.id,customerName:customer.name,customerPhone:customer.phone||"",customerAddress:customer.address,
    invoiceNumber:sheet.name,displayName:sheet.name,date:sheet.createdAt.slice(0,10),createdAt:sheet.createdAt,
    items:sheet.rows.map(r=>({...r})),grandTotal:t.netTotal,paidAmount:paid,remainingAmount:Math.max(0,Math.round((t.netTotal-paid)*100)/100),

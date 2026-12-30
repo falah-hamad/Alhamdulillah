@@ -32,7 +32,7 @@ export default function InvoiceEdition({invoice,settings,entry,baseline,original
   }catch(e){notify(e instanceof Error?e.message:String(e))}finally{wait(false)}
  }
  const selected=opened?.copies[opened.page];
- const snapshot=selected&&(modern?captureKind(settings,"sales")||selected.template:selected.template);
+ const snapshot=selected&&(modern?captureKind(settings,selected.documentMode==="openAccount"?"openAccount":"sales")||selected.template:selected.template);
  const compare=opened?.copies.length===2&&opened.page===2;
  return <div className="text-sm">
  <button type="button" disabled={busy} className={compact?"inline-flex items-center gap-1 rounded-lg px-2 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-50":button} onClick={show}>{busy?"جارٍ التحميل…":baseline?(original?"عرض الفاتورة الأصلية":"عرض النسخة المرجعية"):(compact?"📄 الإصدار ":"عرض الإصدار ")+entry?.number}</button>

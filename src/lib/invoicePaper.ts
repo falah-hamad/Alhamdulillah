@@ -16,7 +16,7 @@ export function invoicePaper(i:Invoice):AccountingSheet{
   return amount>0||managed?[{id,amount,...(managed?{returnSettlement:true,returnCreditTransfer:!!r.isReturnCreditTransfer,salesReturnId:r.salesReturnId}:{}),...(r.installmentId?{installmentId:r.installmentId}:{}),date:r.paidDate||i.date,...(!r.paidDate?{ledgerDateUnknown:true}:{}),time:r.paidTime||"",notes:r.paidNote||r.details||"",...(r.paymentMethod||r.method?{method:r.paymentMethod||r.method}:{}),...(r.createdAt?{recordedAt:r.createdAt}:{})}]:[];
  });
  if(!payments.length&&statementPaid(i)>0){undated.push("paid-"+i.id);payments.push({id:"paid-"+i.id,amount:statementPaid(i),date:i.date,ledgerDateUnknown:true})}
- return {printUndatedReceiptIds:i.invoiceExtras?[]:undated,id:statementKey(i.id),ownerAccountId:i.customerId,name:invoiceName(i.displayName,i.invoiceNumber||"فاتورة"),
+ return {...(i.documentMode?{documentMode:i.documentMode}:{}),printUndatedReceiptIds:i.invoiceExtras?[]:undated,id:statementKey(i.id),ownerAccountId:i.customerId,name:invoiceName(i.displayName,i.invoiceNumber||"فاتورة"),
   categoryId:i.verticalCategoryId,salesReturns:i.salesReturns,invoiceMovements:i.invoiceMovements,salesReturnBase:i.salesReturnBase,createdAt:i.date||i.createdAt,printSnapshot:i.printSnapshot,isPinned:i.isPinned,isFavorite:i.isFavorite,
   rows:items.filter(r=>!r.isPaymentRow&&!r.isSeparator&&!r.isRemainingRow).map((r,k)=>{
    const total=statementAmount(r),quantity=Number(r.quantity)||0;
@@ -82,7 +82,7 @@ export function paperAccount(c:Customer,all:Invoice[]){
    if(!after)removed.push(inv.id);
    else if(before&&accountingIdentity(after)!==accountingIdentity(before)){
     const contentChanged=accountingIdentity(after.rows)!==accountingIdentity(before.rows)||accountingIdentity(after.invoiceExtras??{})!==accountingIdentity(before.invoiceExtras??{});
-    changed.push(contentChanged?writePaper(inv,after):{...inv,displayName:after.name,verticalCategoryId:after.categoryId,isPinned:!!after.isPinned,isFavorite:!!after.isFavorite});
+    changed.push(contentChanged?writePaper(inv,after):{...inv,...(after.documentMode?{documentMode:after.documentMode}:{}),displayName:after.name,verticalCategoryId:after.categoryId,isPinned:!!after.isPinned,isFavorite:!!after.isFavorite});
    }
   }
   const own=incoming.filter(s=>!originals.has(s.id));

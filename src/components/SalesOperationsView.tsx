@@ -1,5 +1,6 @@
 import {invoiceInstallmentRemaining} from "../lib/returnInstallments";
 import BoundDocument from "../studio/BoundDocument";
+import DocumentModePicker,{type DocumentMode} from "./DocumentMode";
 import {captureKind,type InvoicePrintSnapshot} from "../studio/invoiceDesign";
 import {templateDocuments,type SalesPrintRecord} from "../lib/templatePrintData";
 import Preview from "../studio/Preview";
@@ -132,7 +133,8 @@ export default function SalesOperationsView({ mode, till, recurring, invoiceTemp
   },[creating,recurring,invoiceTemplate]);
   const [issuedInvoice, setIssuedInvoice] = useState<Invoice | null>(null);
   const [showPrintPreview, setShowPrintPreview] = useState(true);
-  const defaultTemplate = defaultInvoicePrintTemplate(settings,mode==="pos"?"pos":"sales");
+  const [documentMode,setDocumentMode]=useState<DocumentMode>("invoice");
+  const defaultTemplate = defaultInvoicePrintTemplate(settings,creating&&documentMode==="openAccount"?"openAccount":mode==="pos"?"pos":"sales");
   const draftPrint = useMemo(() => defaultTemplate ? captureInvoicePrint(settings, defaultTemplate) : null, [defaultTemplate, settings]);
   const recordKind=mode==="quotes"?"quotes":mode==="orders"?"orders":null;
   const recordPrint=useMemo(()=>recordKind?captureKind(settings,recordKind):null,[settings,recordKind]);
@@ -234,7 +236,7 @@ export default function SalesOperationsView({ mode, till, recurring, invoiceTemp
   const makeInvoice = (items: InvoiceItem[], amountPaid: number, customer: Customer, invoiceNote?: string, extra: Partial<Invoice> = {}) => {
     const amount = items.reduce((sum, item) => sum + item.total, 0);
     if(!approveCredit(customer,invoices,settings,amount-amountPaid,setMessage))return;
-    const invoice = { invoiceNumber: `INV-${Date.now().toString().slice(-8)}`, date: dayKey(), customerId: customer.id, customerName: customer.name, customerPhone: customer.phone || "", customerAddress: customer.address || "", items, grandTotal: amount, paidAmount: Math.max(0, Math.min(amount, amountPaid)), remainingAmount: Math.max(0, amount - amountPaid), notes: invoiceNote || "", ...extra, printSnapshot: draftPrint };
+    const invoice = { ...(creating?{documentMode}:{}), invoiceNumber: `INV-${Date.now().toString().slice(-8)}`, date: dayKey(), customerId: customer.id, customerName: customer.name, customerPhone: customer.phone || "", customerAddress: customer.address || "", items, grandTotal: amount, paidAmount: Math.max(0, Math.min(amount, amountPaid)), remainingAmount: Math.max(0, amount - amountPaid), notes: invoiceNote || "", ...extra, printSnapshot: draftPrint };
     assertInvoicePrintFits(invoice);
     return onAddInvoice(invoice);
   };
@@ -277,7 +279,7 @@ export default function SalesOperationsView({ mode, till, recurring, invoiceTemp
         if (salePaymentMode === "credit" && !creditDueDate) { setMessage("حدد تاريخ استحقاق البيع الآجل."); return; }
         const invoice = makeInvoice(finalItems, paid, selectedCustomer || till!.guest(), note, { ...(recurring ? {repeatSource: recurring.source.id, repeatDate: recurring.date} : {}), salePriceMode: priceMode, initialPaymentMethod: paymentMethod, installments, dueDate: firstDueDate || (salePaymentMode === "credit" ? creditDueDate : undefined) });
         if(!invoice)return;
-        if (creating) setIssuedInvoice(invoice);
+        if (creating) {setIssuedInvoice(invoice);setDocumentMode("invoice");}
         setMessage(`تم تسجيل فاتورة البيع رقم ${invoice.invoiceNumber}.`);
         setCart([]); setPaidAmount("0"); setNote(settings.salesDefaults?.note || ""); setDiscountAmount("0"); recurring?.finish(invoice);
       } else {
@@ -400,6 +402,7 @@ export default function SalesOperationsView({ mode, till, recurring, invoiceTemp
       {cart.length > 0 && priceModes.length > 1 && <p className="mt-1 text-xs text-slate-600">أفرغ السلة قبل تغيير نوع التسعير، حتى تبقى أسعار البنود الحالية ثابتة.</p>}
     </div>}
     {(creating || mode === "pos") && <div className="grid items-start gap-4 xl:grid-cols-[minmax(0,1.45fr)_minmax(330px,0.85fr)]">
+      {creating&&!recurring&&<DocumentModePicker value={documentMode} onChange={setDocumentMode}/>}
       {creating && !recurring && !!settings.documentTemplates?.ready?.length && <section className="space-y-3 rounded-2xl bg-white p-4">
         <label className="block font-bold">قالب فاتورة جاهز<select className={inputClass} value={chosenTemplate} onChange={e=>setChosenTemplate(e.target.value)}>
           <option value="">اختر قالباً</option>{settings.documentTemplates.ready.map(t=><option key={t.id} value={t.id}>{t.name}</option>)}
@@ -445,7 +448,7 @@ export default function SalesOperationsView({ mode, till, recurring, invoiceTemp
         <button type="button" aria-expanded={showPrintPreview} className="rounded-lg border px-3 py-2" onClick={() => setShowPrintPreview(!showPrintPreview)}>{showPrintPreview ? "إخفاء المعاينة" : "إظهار المعاينة"}</button>
       </div>
       {showPrintPreview && <><p className="text-xs text-slate-500">مسودة للمعاينة فقط. يُضاف رقم الفاتورة عند الإصدار.</p>
-        <Preview design={draftPrint.design} settings={invoicePrintSettings(draftPrint, settings)} doc={sale(draftDocument(), selectedCustomer, products)}/></>}
+        <Preview design={draftPrint.design} settings={invoicePrintSettings(draftPrint, settings)} doc={sale({...draftDocument(),...(creating?{documentMode}:{})}, selectedCustomer, products)}/></>}
     </section>}
     {creating && issuedInvoice?.printSnapshot && <section className="space-y-3 rounded-2xl bg-white p-4" aria-label="الفاتورة الصادرة">
       <h3 className="font-bold">الفاتورة الصادرة: {issuedInvoice.invoiceNumber} · {issuedInvoice.printSnapshot.name}</h3>

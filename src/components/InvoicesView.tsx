@@ -73,7 +73,7 @@ export default function InvoicesView({
   const [paymentStatus, setPaymentStatus] = useState<"all" | "paid" | "remaining" | "overdue">("all");
   const [previewInvoiceId, setPreviewInvoiceId] = useState<string | null>(null);
   const [designId,chooseDesign]=useState("");
-  const designs=(settings.documentTemplates?.print||[]).filter(t=>!t.archived&&isInvoiceKind(t.documentKind));
+
   const [failed,setFailed]=useState(false);
   const openPreview = (id: string) => { setFailed(false); chooseDesign(""); setPreviewInvoiceId(id); };
   const [isPrinting, setIsPrinting] = useState(false);
@@ -179,6 +179,7 @@ export default function InvoicesView({
         return row?[{...r,quantity:row.quantity,total:row.total,unitPrice:row.unitPrice}]:[];
       })};
   },[rawPreview,previewSheet]);
+  const designs=(settings.documentTemplates?.print||[]).filter(t=>!t.archived&&(previewInvoice?.documentMode==="openAccount"?t.documentKind==="openAccount":isInvoiceKind(t.documentKind)));
   const automatic = React.useMemo(()=>resolveInvoiceView(previewInvoice,settings),[previewInvoice,settings]);
   const {snapshot:printSnapshot,invalid} = React.useMemo(()=>designId?resolveInvoiceView(previewInvoice,settings,designId):automatic,[automatic,previewInvoice,settings,designId]);
   const design = printSnapshot?.design;
@@ -280,7 +281,7 @@ export default function InvoicesView({
                   onClick={()=>setExpanded(open?null:inv.id)}>
                   <span className="ih-client">
                     <span className="ih-state"><b>{inv.customerName}</b><span className={status}>{label}</span></span>
-                    <bdi dir="ltr">{inv.invoiceNumber}</bdi>
+                    <bdi dir="ltr">{inv.invoiceNumber}</bdi>{inv.documentMode==="openAccount"&&<small className="mx-1 text-emerald-700">حساب مفتوح</small>}
                     <bdi dir="ltr">{inv.date}</bdi>
                   </span>
                   {cards.map(({label,tone},i)=>{
@@ -333,7 +334,7 @@ export default function InvoicesView({
               <div className="flex items-center gap-2">
                 <FileText className="w-5 h-5 text-blue-600" />
                 <h3 className="font-extrabold text-slate-800 text-sm">
-                  وصل فاتورة مبيعات: {previewInvoice.invoiceNumber}
+                  {previewInvoice.documentMode==="openAccount"?"الحساب المفتوح":"وصل فاتورة مبيعات"} · {previewInvoice.invoiceNumber}
                 </h3>
               </div>
 

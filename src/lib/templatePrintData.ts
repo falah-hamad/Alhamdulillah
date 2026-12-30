@@ -15,8 +15,9 @@ import { purchaseTotals } from "./purchaseWorkflow";
 import { statementAmount } from "./sheetReferences";
 import type { ChartAccount, JournalEntry } from "./generalLedger";
 
-export type PrintKind = "pos"|"orders"|"sheets"|"statement"| "sales"|"quotes"|"salesReturns"|"invoiceMovements"|"purchases"|"purchaseOrders"|"purchaseReceipt"|"purchaseReturns"|"receipts"|"supplierPayments"|"customerPayments"|"expenses"|"customers"|"count"|"stock"|"journals"|"appointments"|"workOrders";
+export type PrintKind = "openAccount"|"pos"|"orders"|"sheets"|"statement"| "sales"|"quotes"|"salesReturns"|"invoiceMovements"|"purchases"|"purchaseOrders"|"purchaseReceipt"|"purchaseReturns"|"receipts"|"supplierPayments"|"customerPayments"|"expenses"|"customers"|"count"|"stock"|"journals"|"appointments"|"workOrders";
 export const printKinds: Record<PrintKind, [string, AppModule[]]> = {
+  openAccount:["الحساب المفتوح",["sales"]],
   sheets:["القوائم الحسابية",["receivables"]],statement:["كشف الحساب العمودي",["receivables"]],
   pos:["فواتير نقاط البيع",["sales"]], orders:["طلبات العملاء",["sales"]],
   sales:["فواتير البيع",["sales"]], quotes:["عروض الأسعار",["sales"]],
@@ -162,10 +163,14 @@ export function templateDocuments(k:PrintKind,s:Sources):PrintableDocument[] {
     .map(i=>[i.details,i.sheetReference||i.isDiscountRow?"":i.quantity,i.sheetReference||i.isDiscountRow?"":i.unitPrice,statementAmount(i)]);
   const itemHeaders=["البيان","الكمية","سعر الوحدة","المبلغ"];
   switch(k) {
+    case "openAccount":return [
+      ...templateDocuments("sales",s),
+      ...templateDocuments("sheets",s)
+    ].map(d=>({...d,title:"الحساب المفتوح"}));
     case "pos":case "sales":case "statement":{const byId=new Map(s.products.map(p=>[p.id,p]));return s.invoices.filter(i=>(k!=="pos"||i.pos)&&!i.isDeleted&&i.items?.length).map(i=>{
       const customer=s.customers.find(c=>c.id===i.customerId);
       const d=k==="sales"&&!i.pos&&customer&&(i.invoiceMovements?.length||i.salesReturns?.length)?sheetDoc(customer,currentSheet(invoicePaper(i))):sale(i,customer,byId,k==="statement");
-      return k==="statement"?{...d,title:"كشف حساب",reference:i.displayName||i.invoiceNumber}:d
+      return k==="statement"?{...d,title:"كشف حساب",reference:i.displayName||i.invoiceNumber}:k==="sales"?{...d,title:"فاتورة بيع"}:d
     });}
     case "sheets":return s.customers.filter(c=>!c.isDeleted).flatMap(c=>getCustomerAccountingSheets(c).map(sheet=>sheetDoc(c,currentSheet(sheet))));
     case "orders": case "quotes": case "salesReturns": {

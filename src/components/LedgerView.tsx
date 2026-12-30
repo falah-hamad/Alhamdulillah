@@ -19,6 +19,7 @@ import {invoiceKey,invoiceName,storedSheets} from "../lib/unifiedInvoices";
 import LedgerColorPicker from "./LedgerColorPicker";
 import InvoicePaper from "../studio/InvoicePaper";
 import {preset} from "../studio/model";
+import DocumentModePicker from "./DocumentMode";
 import {captureKind,invoicePrintSettings} from "../studio/invoiceDesign";
 import {output} from "../studio/paint";
 import {sale,sheetDoc} from "../studio/model";
@@ -2197,7 +2198,26 @@ ${folderCustomers
 
     return doc;
   };
-  const sheetPrint=sheetDefault??activeAccountingSheet?.printSnapshot;
+  const openDefault=React.useMemo(()=>captureKind(settings,"openAccount"),[settings]);
+  const sheetPrint=activeAccountingSheet?.documentMode==="openAccount"?openDefault:sheetDefault??(activeAccountingSheet?.printSnapshot?.documentKind==="openAccount"?null:activeAccountingSheet?.printSnapshot);
+  async function switchDocumentMode(documentMode:"invoice"|"openAccount"){
+    if(!activeAccountingSheet||!selectedCustomer||!updateCustomer||savingSheet.current)return;
+    if(accountingRowsDirty||accountingExtrasDirty||isInstallmentAgreementFormOpen||movementSession){
+      showToast("احفظ التعديلات أو ألغها قبل تغيير النمط.");return;
+    }
+    savingSheet.current=true;
+    setIsSavingAccountingInvoiceExtras(true);
+    try{
+      const original=projection?.originals.get(activeAccountingSheet.id);
+      if(original)await updateInvoice({...original,documentMode});
+      else {
+        const accountingSheets=currentAccountingSheets.map(s=>s.id===activeAccountingSheet.id?{...s,documentMode}:s);
+        await updateCustomer({...selectedCustomer,accountingSheets},{postAccountingStock:false});
+      }
+      showToast(documentMode==="openAccount"?"تم اختيار الحساب المفتوح":"تم اختيار الفاتورة");
+    }catch(error){showToast(error instanceof Error?error.message:"تعذر حفظ النمط")}
+    finally{savingSheet.current=false;setIsSavingAccountingInvoiceExtras(false)}
+  }
   const sheetSettings=sheetPrint?invoicePrintSettings(sheetPrint,settings):settings;
   const baseDesign=React.useMemo(()=>preset("sales"),[]);
   const printDesign=(kind:"statement"|"sheets")=>{
@@ -5711,9 +5731,15 @@ ${folderCustomers
                       <div className="mx-auto w-full max-w-5xl space-y-2" dir="rtl">
                         <div className="no-print space-y-2">
                           {/* نفس شريط وضع الورقة في سجل الحساب العمودي */}
+{showInvoice&&paperOnly&&updateCustomer&&!choosingReturn&&<DocumentModePicker
+ value={activeAccountingSheet.documentMode} disabled={isSavingAccountingInvoiceExtras||!!movementSession}
+ onChange={switchDocumentMode}/>}
 {showInvoice&&<div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-slate-200/90 bg-white/95 p-2 shadow-sm" dir="rtl">
 <div className="flex flex-wrap items-center gap-1.5">
                               <button type="button" id="accounting-mode-view" onClick={() => { if (accountingRowsDirty) { showToast("لديك تغييرات غير محفوظة؛ اختر حفظ التغييرات أو إلغاء."); return; } setAccountingSheetMode("view"); exitAccountingSelectionMode(); }} aria-pressed={accountingSheetMode === "view"} className={`inline-flex items-center gap-1.5 rounded-lg border px-3 py-2 text-xs font-bold ${accountingSheetMode === "view" ? "border-blue-600 bg-blue-600 text-white" : "border-slate-200 bg-white text-slate-700 hover:bg-slate-50"}`}><Eye className="h-4 w-4"/> عرض</button>
+                              {activeAccountingSheet.documentMode==="openAccount"&&accountingSheetMode==="view"&&!choosingReturn&&<button type="button"
+                                className="rounded-lg bg-emerald-700 px-3 py-2 text-xs font-bold text-white" disabled={isSavingAccountingInvoiceExtras}
+                                onClick={()=>supportsUnifiedEdit?beginMovementEditor("customer"):setAccountingSheetMode("edit")}>إضافة حركة</button>}
                               <button type="button" id="accounting-mode-edit" disabled={!!movementSession} onClick={() => { if(supportsUnifiedEdit){setEditChoice("invoice");}else setAccountingSheetMode("edit"); }} aria-pressed={accountingSheetMode === "edit"} className={`inline-flex items-center gap-1.5 rounded-lg border px-3 py-2 text-xs font-bold ${accountingSheetMode === "edit" ? "border-blue-600 bg-blue-600 text-white" : "border-slate-200 bg-white text-slate-700 hover:bg-slate-50"}`}><Pencil className="h-4 w-4"/> تعديل</button>
 </div>
                             {(accountingSheetMode === "edit" || invoiceExtrasDirty) && <div className="flex flex-wrap items-center gap-2">
