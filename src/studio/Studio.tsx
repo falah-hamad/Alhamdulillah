@@ -155,6 +155,7 @@ export default function Studio({kind,settings,account,initial,documents,docId,cl
   undo.current=[...undo.current.slice(-39),d];redo.current=[];set(next);mark(true);status("")
  }
  function moveHistory(back=true){
+  setReceiptSelection(null);
   const a=back?undo:redo,b=back?redo:undo,v=a.current.pop();if(v){b.current.push(d);set(v);select(ids.filter(id=>v.blocks.some(x=>x.id===id)));mark(true)}
  }
  function patch(x:Partial<Design>){
@@ -193,8 +194,27 @@ export default function Studio({kind,settings,account,initial,documents,docId,cl
   setReceiptSelection(null);
   setMode("");setSectionName("");setScope("جدول");setExtent(null);focusGroup("");select([b.id]);setRow(0);setTool(b.type==="custom"?"تخطيط الجدول":"");setPanel("context");expand(true)
  }
+ const supportsReceiptTotals=["sales","openAccount","sheets","statement","pos"].includes(kind);
+ function editTotals(b:Block,insert=false){
+   const totals={...b,receiptTotals:true};
+   const blocks=insert?[...d.blocks,totals]:d.blocks.map(a=>a.id===b.id?totals:a);
+   const settlementDesign=d.settlementDesign||defaultReceiptDesign({...d,settlementFields:
+     d.settlementFields===preset("sales","فارغ").settlementFields?"المتبقي قبل التسديد|المسدّد|المتبقي بعد التسديد":d.settlementFields});
+   const next={blocks,settlementDesign,settlementFields:settlementDesign.fields.map(f=>f.key).join("|")};
+   patch(next);
+   openReceiptEditor({part:"background",instance:"totals-"+b.id+"-1"},true);
+   try{
+     const pages=plan({...d,...next},doc,settings).pages;
+     const page=pages.findIndex(p=>p.boxes.some(q=>q.b.id===b.id));
+     if(page>=0)flip(page);
+   }catch{/* The preview shows validation errors. */}
+ }
  function add(type:ElementKind,text="",extra:Partial<Block>={}){
   const b=insertInto(place(d,paper,pageNo,{...block(type,text),...(["text","field"].includes(type)?{w:65,hideBlank:type!=="field"}:{}),...extra}));const blocks=[...d.blocks,b];
+  if(type==="totals"&&supportsReceiptTotals){
+    const existing=d.blocks.find(a=>a.type==="totals"&&a.receiptTotals&&!a.hidden&&!a.locked);
+    editTotals(existing??b,!existing);return;
+  }
   patch({blocks});multiple(false);chooseAfterInsert(b);pickCol(0);
   requestAnimationFrame(()=>area.current?.querySelector?.(".ps-picked,[data-grid-grip]")?.scrollIntoView({block:"nearest",inline:"nearest"}));
   if(b.placement==="free"){flip(pageNo);return}
@@ -342,7 +362,7 @@ export default function Studio({kind,settings,account,initial,documents,docId,cl
    patch({paymentPlacement,totalsPlacement,settlementDisplay:inline,settlementRepeat:"بعد كل تسديد",
      ...(inline&&!d.settlementDesign?{settlementDesign:defaultReceiptDesign({...d,settlementFields:
        d.settlementFields===preset("sales","فارغ").settlementFields?"المتبقي قبل التسديد|المسدّد|المتبقي بعد التسديد":d.settlementFields})}:{})});
-   if(!inline)setReceiptSelection(null);
+   if(!inline&&!d.blocks.some(b=>b.receiptTotals))setReceiptSelection(null);
   }
   return <>
    {list("مكان التسديدات",d.paymentPlacement||"",["",...paymentPlacements],v=>v?choose(v,totals):patch({paymentPlacement:"",totalsPlacement:""}))}
@@ -1028,14 +1048,15 @@ export default function Studio({kind,settings,account,initial,documents,docId,cl
   const next=normalizeReceiptDesign(r,d)!;
   patch({settlementDesign:next,settlementFields:next.fields.map(f=>f.key).join("|")});
  }
- function openReceiptEditor(hit:ReceiptSelection={part:"background"}){
-  if(!d.settlementDesign)changeReceipt(defaultReceiptDesign(d));
+ function openReceiptEditor(hit:ReceiptSelection={part:"background"},inserted=false){
+  if(!inserted&&!d.settlementDesign)changeReceipt(defaultReceiptDesign(d));
   select([]);setZone(null);write("");multiple(false);setSectionName("");focusGroup("");setPanel("detail");
-  main("التسديدات والأقساط");setReceiptSelection(hit);setReceiptTab(hit.field?"تنسيق المحدد":"التخطيط");expand(true);view(false);
+  main("التسديدات والأقساط");setReceiptSelection(hit);setReceiptTab(inserted?"البيانات":hit.field?"تنسيق المحدد":"التخطيط");expand(true);view(false);
  }
  function receiptTools(){
   const r=d.settlementDesign||defaultReceiptDesign(d),hit=receiptSelection||{part:"background"};
   const f=r.fields.find(f=>f.key===hit.field),part=hit.part==="label"?"label":"value",style=f?.[part==="label"?"labelStyle":"valueStyle"];
+  const totals=d.blocks.find(b=>b.type==="totals"&&b.receiptTotals&&hit.instance?.startsWith("totals-"+b.id+"-"));
   const change=(v:Partial<ReceiptDesign>)=>changeReceipt({...r,...v});
   const chooseField=(k:SettlementField,part:ReceiptPart="value")=>{setReceiptSelection({field:k,part,instance:receiptSelection?.instance});setReceiptTab("تنسيق المحدد")};
   const fieldPatch=(v:Partial<NonNullable<typeof f>>)=>{if(f)change({fields:r.fields.map(a=>a.key===f.key?{...a,...v}:a)})};
@@ -1047,7 +1068,7 @@ export default function Studio({kind,settings,account,initial,documents,docId,cl
   if(receiptTab==="البيانات")content=<>
     {group("الحقول الظاهرة",settlementFields.map(k=>toggle(k,r.fields.some(a=>a.key===k),v=>{
       const next=toggleReceiptField(r,k,v,d);if(next===r){status("اختر معلومة واحدة على الأقل");return}
-      changeReceipt(next);if(!v&&hit.field===k)setReceiptSelection({part:"background"})
+      changeReceipt(next);if(!v&&hit.field===k)setReceiptSelection({part:"background",instance:hit.instance})
     })))}
     {group("الترتيب",r.fields.map((a,i)=><div key={a.key} className="receipt-order-line">
       <button type="button" onClick={()=>chooseField(a.key)}>{i+1}. {a.label||a.key}</button>
@@ -1056,6 +1077,10 @@ export default function Studio({kind,settings,account,initial,documents,docId,cl
     </div>))}
   </>;
   else if(receiptTab==="التخطيط")content=<>
+    {totals&&group("الإجماليات",<>
+      {button("تحديد الإجماليات",()=>choose(totals))}
+      {button("حذف الإجماليات",()=>{patch({blocks:d.blocks.filter(b=>b.id!==totals.id)});dismiss()},false,totals.locked)}
+    </>)}
     {group("طريقة العرض",<>{button("أنماط جاهزة",()=>showReceiptGallery(true))}{button("نمط كشف مختصر",()=>{
         const keys=["المتبقي قبل التسديد","المسدّد","المتبقي بعد التسديد"] as const;
         const fields=keys.map((k,i)=>{
@@ -1065,10 +1090,10 @@ export default function Studio({kind,settings,account,initial,documents,docId,cl
           valueStyle:{...f.valueStyle,size:13,align:"right" as const,edges:i===2?"أعلى":"تلقائي"}}
         });
         changeReceipt({...r,mode:"جدول عمودي",fields,hiddenFields:[],showLabels:true,width:100,align:"right",labelWidth:35,rowHeight:6,bg:"#dff6ef",lineColor:"#168776",outer:false,horizontal:false,vertical:false,radius:1.5,padding:1.5,gap:1,image:"",shape:"مستطيل"});
-        setReceiptSelection({part:"background"})
+        setReceiptSelection({part:"background",instance:hit.instance})
       })}
       {list("نمط التصميم",r.mode,[...receiptModes],v=>change({mode:v as ReceiptMode}))}
-      {toggle("إظهار رؤوس الحقول",r.showLabels,v=>{change({showLabels:v});if(!v&&hit.part==="label")setReceiptSelection({field:hit.field,part:"value"})})}
+      {toggle("إظهار رؤوس الحقول",r.showLabels,v=>{change({showLabels:v});if(!v&&hit.part==="label")setReceiptSelection({field:hit.field,part:"value",instance:hit.instance})})}
       {placementControls()}</>)}
     {group("المقاسات",<>{num("عرض الشريط %",r.width,v=>change({width:v}),30,100,1)}
       {list("محاذاة الشريط",alignLabels[aligns.indexOf(r.align)],alignLabels,v=>change({align:aligns[alignLabels.indexOf(v)]}))}
@@ -1083,7 +1108,7 @@ export default function Studio({kind,settings,account,initial,documents,docId,cl
       {button("العنوان",()=>chooseField(f.key,"label"),part==="label",!r.showLabels)}
       {button("القيمة",()=>chooseField(f.key,"value"),part==="value")}
       {part==="label"&&<label>اسم العنوان<input aria-label="اسم عنوان التسديد" value={f.label} onChange={e=>fieldPatch({label:e.target.value})}/></label>}
-      {button("إخفاء الحقل",()=>{if(r.fields.length===1){status("اختر معلومة واحدة على الأقل");return}changeReceipt(toggleReceiptField(r,f.key,false,d));setReceiptSelection({part:"background"})})}</>)}
+      {button("إخفاء الحقل",()=>{if(r.fields.length===1){status("اختر معلومة واحدة على الأقل");return}changeReceipt(toggleReceiptField(r,f.key,false,d));setReceiptSelection({part:"background",instance:hit.instance})})}</>)}
     {group("الخط",<><InvoiceFontPicker title="خط المحدد" value={style.font} change={font=>partPatch({font})}/>
       {num("حجم خط المحدد",style.size,size=>partPatch({size}),4,40,1)}
       {toggle("غامق",style.bold,bold=>partPatch({bold}))}{toggle("مائل",style.italic,italic=>partPatch({italic}))}
@@ -1120,7 +1145,7 @@ export default function Studio({kind,settings,account,initial,documents,docId,cl
       {paintColor("لون الحدود",r.lineColor,lineColor=>change({lineColor}))}{num("سماكة الحدود",r.lineWidth,lineWidth=>change({lineWidth}),.1,3,.1)}</>)}
   </>;
   return <div className="receipt-designer-tools">
-    <div className="receipt-selection-bar"><strong>{f?(part==="label"?"عنوان: ":"قيمة: ")+f.label:"تصميم شريط التسديد"}</strong><small>{d.settlementRepeat==="نهاية الكشف"?"ملخص إجمالي مرة واحدة في نهاية الكشف":d.settlementRepeat==="بعد كل تسديد ونهاية الكشف"?"عند كل تسديد، وملخص إجمالي واحد في النهاية":"يتكرر هذا التصميم عند كل تسديد"}</small><button type="button" onClick={dismiss} aria-label="إنهاء تنسيق التسديد"><X size={16}/></button></div>
+    <div className="receipt-selection-bar"><strong>{f?(part==="label"?"عنوان: ":"قيمة: ")+f.label:"تصميم شريط التسديد"}</strong><small>{totals?"ملخص الإجماليات في موضعه على الورقة":d.settlementRepeat==="نهاية الكشف"?"ملخص إجمالي مرة واحدة في نهاية الكشف":d.settlementRepeat==="بعد كل تسديد ونهاية الكشف"?"عند كل تسديد، وملخص إجمالي واحد في النهاية":"يتكرر هذا التصميم عند كل تسديد"}</small><button type="button" onClick={dismiss} aria-label="إنهاء تنسيق التسديد"><X size={16}/></button></div>
     <Rail label="أدوات التسديد" variant="ps-secondary" active={receiptTab}>{tabs.map(name=><button key={name} type="button" aria-pressed={name===receiptTab} onClick={()=>setReceiptTab(name)}>{name}</button>)}</Rail>
     <Rail label="تنسيق شريط التسديد" variant="ps-body ps-office ps-emerald" key={receiptTab}>{content}</Rail>
   </div>;
@@ -1213,6 +1238,8 @@ export default function Studio({kind,settings,account,initial,documents,docId,cl
   if(contextual&&selected){
    if(picked.some(a=>a.locked)){tools.push(direct("التحديد"),direct("التحرير"))}
    else if(activeTab==="تصميم الجدول"){
+    if(supportsReceiptTotals&&selected.type==="totals")
+      pack("الإجماليات",button("تنسيق التسديد",()=>editTotals(selected)));
     pack("تصميم · "+scope,<>{scopeTools(selected,false,true)}{link("الأنماط")}{scopeTools(selected,true)}{link("الحدود")}</>);
     pack("رسم الحدود",<>
      {button("قلم",()=>setMode(mode==="رسم"?"":"رسم"),mode==="رسم")}
@@ -1372,7 +1399,7 @@ export default function Studio({kind,settings,account,initial,documents,docId,cl
   <div className="ps-topline">
    <button aria-label="بحث في الأدوات" aria-pressed={open&&panel==="all"} onClick={()=>{setMode("");setPanel(panel==="all"?"detail":"all");setQuery("");expand(true)}}><Search/></button>
    <Rail label="التبويبات الرئيسية" variant="ps-primary" active={activeTab}>
-    {officeTabs.filter(name=>["ملف","التنسيق","إدراج","إعداد الصفحة","التصميم والسمات","العرض والمعاينة","الطباعة والتصدير"].includes(name)||name==="التسديدات والأقساط"&&["sales","openAccount","sheets","statement","pos"].includes(kind)||name==="الإجماليات"&&kind==="invoiceMovements").map(name=>{
+    {officeTabs.filter(name=>["ملف","التنسيق","إدراج","إعداد الصفحة","التصميم والسمات","العرض والمعاينة","الطباعة والتصدير"].includes(name)||name==="التسديدات والأقساط"&&supportsReceiptTotals||name==="الإجماليات"&&kind==="invoiceMovements").map(name=>{
      const Icon=icons[name];
      return <button key={name} aria-pressed={activeTab===name} onClick={()=>{board.current?.querySelector?.(".ps-office .ps-track")?.scrollTo?.(0,0);nav(name)}}><Icon/>{({"التنسيق":"الرئيسية","إعداد الصفحة":"الصفحة","التصميم والسمات":"تصميم","العرض والمعاينة":"عرض","الطباعة والتصدير":"طباعة","التسديدات والأقساط":"التسديدات والأقساط"} as Record<string,string>)[name]||labelOf(name)}</button>
     })}

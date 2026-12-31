@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import {preset,parseDesign,sample,sheetDoc} from "../src/studio/model";
-import {defaultReceiptDesign} from "../src/studio/receiptDesign";
+import {block,preset,parseDesign,sample,sheetDoc} from "../src/studio/model";
+import {toggleReceiptField,defaultReceiptDesign} from "../src/studio/receiptDesign";
 import {paymentPlacements,totalsPlacements} from "../src/studio/documentPlacement";
 import {layout} from "../src/studio/layout";
 import {defaultPrintTemplate} from "../src/lib/documentTemplates";
@@ -68,5 +68,25 @@ test("all sixteen placement combinations survive saving and do not change data",
    else assert.equal(pos,-1);
    assert.equal(boxes.some(b=>b.receipt?.field==="المتبقي بعد التسديد"),j===0||j===2);
    assert.equal(JSON.stringify(doc),original);
+ }
+});
+
+test("standalone totals retain editable payment fields on blank sales and account designs",()=>{
+ for(const kind of ["sales","openAccount"] as const){
+  const d=preset(kind,"فارغ");
+  d.blocks.push({...block("totals"),receiptTotals:true});
+  d.settlementFields="المتبقي قبل التسديد|المسدّد|المتبقي بعد التسديد";
+  d.settlementDesign=defaultReceiptDesign(d);
+  for(const key of ["رقم التسديد","تاريخ التسديد"] as const)
+   d.settlementDesign=toggleReceiptField(d.settlementDesign,key,true,d);
+  const restored=parseDesign(JSON.stringify(d));
+  const boxes=layout(restored,sample(),settings,ctx).pages.flatMap(p=>p.boxes);
+  const values=boxes.filter(b=>b.receipt?.part==="value").map(b=>b.lines.join(" ")).join("|");
+  assert.match(values,/تسديد 1/);
+  assert.match(values,/2026-12-19/);
+  assert.match(values,/60,000/);
+  restored.paymentPlacement="إخفاء التسديدات";
+  const hidden=layout(restored,sample(),settings,ctx).pages.flatMap(p=>p.boxes);
+  assert.ok(!hidden.some(b=>b.receipt?.field==="رقم التسديد"||b.receipt?.field==="تاريخ التسديد"));
  }
 });

@@ -99,7 +99,7 @@ export function attachBelow(b:Block,y:number,page:number,ends:ReturnType<typeof 
 function canFollow(b:Block){
  return b.placement==="free"&&areaOf(b)===zones[1]&&b.type!=="table"&&b.type!=="break"&&b.tableAnchor!=="pinned"
 }
-type LayoutDesign=Design & {__settlementTable?:string|null};
+type LayoutDesign=Design & {__hasReceiptTotals?:boolean;__settlementTable?:string|null};
 export function layout(d:LayoutDesign,doc:Doc,s:SystemSettings,ctx:Measure){
  if(d.__settlementTable===undefined){
   if((d.paymentPlacement||d.totalsPlacement)&&doc.settlementTimeline){
@@ -108,7 +108,7 @@ export function layout(d:LayoutDesign,doc:Doc,s:SystemSettings,ctx:Measure){
   const mapped=invoiceColumns(d.invoiceSchema,doc),fields=values(doc,s);
   const picked=d.settlementDisplay&&doc.settlementTimeline&&(d.settlementDesign?.fields.length||selectedSettlementFields(d.settlementFields).length)?d.blocks.find(b=>b.type==="table"&&!b.hidden&&areaOf(b)===zones[1]&&source(b,mapped).headers.some((_,j)=>!b.columns[j]?.hidden)&&
    ({"دائماً":true,"عند الخصم":!!fields["الخصم"],"عند وجود دين":Number(fields["المتبقي"])>0,"عند السداد الكامل":fields["المتبقي"]===0,"عند التقسيط":!!doc.plan?.rows.length,"عند وجود تسديد":!!doc.payments?.rows.length}[b.condition]??true)):undefined;
-  d={...d,__settlementTable:picked?.id??null,blocks:picked&&d.paymentPlacement!=="جدول مستقل"?d.blocks.filter(b=>b.type!=="payments"):d.blocks};
+  d={...d,__hasReceiptTotals:!!d.settlementDesign&&d.blocks.some(b=>b.type==="totals"&&b.receiptTotals&&!b.hidden&&b.condition==="دائماً"),__settlementTable:picked?.id??null,blocks:picked&&d.paymentPlacement!=="جدول مستقل"?d.blocks.filter(b=>b.type!=="payments"):d.blocks};
  }
  const anchors=new Set(d.blocks.filter(b=>b.type==="table"&&!b.hidden&&areaOf(b)===zones[1]).map(b=>b.id));
  const pinned=d.blocks.filter(b=>b.tableAnchor==="pinned"&&b.placement==="free"&&tables.includes(b.type)&&areaOf(b)===zones[1]);
@@ -242,7 +242,7 @@ function flow(d:LayoutDesign,doc:Doc,s:SystemSettings,ctx:Measure,limits?:Limits
    const explicit=!!(d.paymentPlacement||d.totalsPlacement);
    const positions=placement(d);
    const each=d.settlementRepeat!=="نهاية الكشف";
-   const finish=d.settlementRepeat!=="بعد كل تسديد";
+   const finish=d.settlementRepeat!=="بعد كل تسديد"&&!d.__hasReceiptTotals;
    let started=false,headerPage:Paper|undefined;
    // Measure every label and value separately. The same physical boxes are used by
    // the Studio, paper view, printer and PDF renderer. No receipt is written here.
@@ -251,7 +251,7 @@ function flow(d:LayoutDesign,doc:Doc,s:SystemSettings,ctx:Measure,limits?:Limits
      if(!visible.length)return;
      const bandW=w*r.width/100,bandX=x+(r.align==="right"?w-bandW:r.align==="center"?(w-bandW)/2:0);
      const pad=Math.min(r.padding,bandW/8),inner=bandW-2*pad;
-     const groupId=summary?"summary":String(display.values["رقم التسديد"]||"receipt");
+     const groupId=summary?(b.receiptTotals?"totals-"+b.id:"summary"):String(display.values["رقم التسديد"]||"receipt");
      let serial=0;
      const base:Block={...b,type:"text",text:"",src:"",bg:"",stroke:"",radius:0,angle:0,opacity:1,shadow:false,heading:false,
       pad:Math.min(1,inner/20),padLeft:-1,padRight:-1,padTop:-1,padBottom:-1,spacing:1.3,paragraph:0,tracking:0,
@@ -402,6 +402,23 @@ function flow(d:LayoutDesign,doc:Doc,s:SystemSettings,ctx:Measure,limits?:Limits
        y+=gap;
      }
      if(summary) y+=gap;
+   }
+   // Standalone totals must work even before the author inserts an item table.
+   if(b.type==="totals"&&b.receiptTotals&&d.settlementDesign&&doc.settlementTimeline){
+     const timeline=settlementTimeline(doc.settlementTimeline);
+     const values={...timeline.summary.values};
+     // Keep monetary totals authoritative; selected receipt details follow the
+     // same filtered, chronological sequence as the payments between items.
+     const receipts=timeline.steps.filter(step=>step.kind==="payment");
+     for(const {key} of d.settlementDesign.fields){
+       if(values[key]!==undefined||d.paymentPlacement==="إخفاء التسديدات")continue;
+       values[key]=receipts.map(({display})=>{
+         const value=display.values[key];
+         return typeof value==="number"?amount(value):value??"—";
+       }).join("\n")||"—";
+     }
+     designedPayment(d.settlementDesign,{values},true);
+     return;
    }
    const bandStyle:Block={...b,align:"right",bold:true,heading:false,bg:b.stripeColor||"#eff5fb",color:d.accent,stroke:"",radius:0,angle:0,pad:1.5,padTop:-1,padBottom:-1,padLeft:-1,padRight:-1};
    const band=(label:string,style=bandStyle)=>{
